@@ -15,6 +15,25 @@ panel was empty for every step. STEP_LINK_CATEGORIES bridges the two, and
 STATUTORY_ROWS supplies the framework rows that have no external link.
 """
 
+import logging
+
+_log = logging.getLogger(__name__)
+
+
+class LegalCatalogUnavailable(RuntimeError):
+    """legal_instrument_catalog could not be read, or holds no rows at all.
+
+    There is deliberately NO built-in default list: showing (or sealing into an Agreement) a hand-copied list of Acts
+    that may be stale is worse than saying the catalogue is missing. `str(exc)` is a user-facing message, written to
+    be shown as-is in an error toast or an inline alert.
+    """
+
+
+LEGAL_CATALOG_MISSING_MSG = (
+    "The legal instruments catalogue is not loaded on this database, so the Acts / Rules / Bye-laws list cannot be "
+    "shown. Ask the platform operator to load it (python3 database/legal_reference.py, or re-run database/migrate.py)."
+)
+
 # key -> (area, governing provisions, requirement, coverage_ok, coverage_note)
 STATUTORY_ROWS = {
     "it_mutuality": (
@@ -189,7 +208,7 @@ STEP_INSTRUMENTS = {"Society Details", "Legal Regime Selection", "Apartment Char
 # renders (app/dash_apps/pages/portal_pages.py::_rwa_compliance_up_page), from
 # the same table — so an admin reads the governing provisions while setting
 # the fund rates / bases those provisions require. Rows are seeded from
-# database/seed.py::LEGAL_INSTRUMENTS_UP_AOA.
+# database/legal_reference.py::INSTRUMENTS (loaded by migrate.py / reset_database.py).
 
 DEFAULT_REGIME = "UP_AOA_2010"
 
@@ -361,27 +380,6 @@ def regime_for_society(society_id=None, state_code=None):
         return DEFAULT_REGIME
 
 
-def _seed_fallback_instruments(regime_code):
-    """LEGAL_INSTRUMENTS_UP_AOA rows as plain dicts, for a database where
-    legal_instrument_catalog hasn't been integrated yet."""
-    try:
-        from database.seed import LEGAL_INSTRUMENTS_UP_AOA
-    except Exception:  # noqa: BLE001
-        return []
-    out = []
-    for (rc, itype, title, year, authority, applicability, provisions,
-         source, order, status) in LEGAL_INSTRUMENTS_UP_AOA:
-        if rc != regime_code:
-            continue
-        out.append({
-            "instrument_type": itype, "title": title, "enactment_year": year,
-            "issuing_authority": authority, "applicability": applicability,
-            "key_provisions": provisions, "source_reference": source,
-            "display_order": order, "status": status, "last_verified_on": None,
-        })
-    return out
-
-
 # Instruments that must not be listed for a regime even if the catalog (or an older seed) still holds them.
 # The UP Co-operative Societies Act, 1965 governs housing co-operatives, not an AOA under the UP Apartment Act 2010.
 EXCLUDED_INSTRUMENTS = {
@@ -396,9 +394,10 @@ def instruments_for_regime(regime_code=DEFAULT_REGIME):
     Includes CENTRAL (pseudo-regime) rows that apply to every society, then the
     regime's own rows. De-duplicates by title: the regime row wins over CENTRAL.
 
-    Falls back to the seed list in database/seed.py when the table is missing
-    on this database (the same "not integrated yet" situation the Master tab
-    renders setup instructions for) so the wizard step never comes up blank.
+    There is no default list. When the table is missing, unreadable, or empty,
+    this logs a warning and raises LegalCatalogUnavailable; callers show that
+    message as an error (inline and/or toast) instead of an invented list. A
+    regime with no rows of its own still returns the CENTRAL rows.
     """
     try:
         from database.db_manager import db
@@ -422,12 +421,12 @@ def instruments_for_regime(regime_code=DEFAULT_REGIME):
                ORDER BY display_order""",
             (regime_code,), fetch_all=True,
         ) or []
-    except Exception:  # noqa: BLE001
-        central = []
-        rows = []
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("legal_instrument_catalog could not be read for regime %s: %s", regime_code, exc)
+        raise LegalCatalogUnavailable(LEGAL_CATALOG_MISSING_MSG) from exc
     if not central and not rows:
-        central = _seed_fallback_instruments("CENTRAL")
-        rows = _seed_fallback_instruments(regime_code)
+        _log.warning("legal_instrument_catalog is empty (no CENTRAL and no %s rows); no default list is used", regime_code)
+        raise LegalCatalogUnavailable(LEGAL_CATALOG_MISSING_MSG)
     _skip = EXCLUDED_INSTRUMENTS.get(regime_code, set())
     rows = [r for r in rows if r.get("title") not in _skip]
     seen = {r.get("title") for r in rows}

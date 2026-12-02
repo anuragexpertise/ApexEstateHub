@@ -3,6 +3,18 @@
     "callback:account_callbacks.py::handle_change_password": {
       "classification": "unclassified"
     },
+    "callback:account_callbacks.py::handle_disable_quick_signin": {
+      "classification": "legacy-gated",
+      "reason": "Session-guarded (@require_session). Writes the CALLER'S OWN quick sign-in credential only: identity comes from the server session (get_current_user_id), never from auth-store, and the change is refused unless the current password is re-entered (same lockout as login). Not 'exempt' because it writes a credential; not 'action' because it is self-service, so no policy action applies yet."
+    },
+    "callback:account_callbacks.py::handle_set_pattern": {
+      "classification": "legacy-gated",
+      "reason": "Session-guarded (@require_session). Writes the CALLER'S OWN quick sign-in credential only: identity comes from the server session (get_current_user_id), never from auth-store, and the change is refused unless the current password is re-entered (same lockout as login). Not 'exempt' because it writes a credential; not 'action' because it is self-service, so no policy action applies yet."
+    },
+    "callback:account_callbacks.py::handle_set_pin": {
+      "classification": "legacy-gated",
+      "reason": "Session-guarded (@require_session). Writes the CALLER'S OWN quick sign-in credential only: identity comes from the server session (get_current_user_id), never from auth-store, and the change is refused unless the current password is re-entered (same lockout as login). Not 'exempt' because it writes a credential; not 'action' because it is self-service, so no policy action applies yet."
+    },
     "callback:account_callbacks.py::prompt_first_login_password_change": {
       "classification": "exempt",
       "reason": "Session-guarded (@require_session). Reads only the caller's own must_change_password flag (identity from the server session, not auth-store) and writes nothing; it only opens the self-service Change Password modal (A4)."
