@@ -70,17 +70,19 @@ def _kpi(card_id: str, icon: str, color: str, label: str, subtitle: str = "",
                     "position": "absolute", "top": "5px", "right": "6px",
                     "fontSize": "9px", "color": "#ddd", "cursor": "grab", "userSelect": "none",
                 }),
-                html.I(className=f"fas {icon}", style={
-                    "color": color, "fontSize": "15px", "marginBottom": "6px", "display": "block",
-                }),
-                html.Div(value, id={"type": "kpi-value", "card_id": card_id}, style={
-                    "fontSize": "18px", "fontWeight": "800", "color": "#15304f", "lineHeight": "1",
-                }),
+                html.Div([
+                    html.I(className=f"fas {icon}", style={
+                        "color": color, "fontSize": "15px", "marginRight": "8px",
+                    }),
+                    html.Div(value, id={"type": "kpi-value", "card_id": card_id}, style={
+                        "fontSize": "18px", "fontWeight": "800", "color": "#15304f", "lineHeight": "1",
+                    }),
+                ], style={"display": "flex", "alignItems": "center", "marginBottom": "4px"}),
                 html.Div(label, style={
-                    "fontSize": "9px", "fontWeight": "600", "color": "#7d8ea3",
+                    "fontSize": "9px", "fontWeight": "600", "color": "#000000",
                     "marginTop": "3px", "textTransform": "uppercase", "letterSpacing": "0.3px",
                 }),
-                html.Div(subtitle, style={"fontSize": "8px", "color": "#aaa", "marginTop": "2px"})
+                html.Div(subtitle, style={"fontSize": "8px", "color": "#000000", "marginTop": "2px"})
                     if subtitle else None,
                 html.Div(
                     html.I(className="fas fa-arrow-right", style={"fontSize": "7px", "color": color}),
