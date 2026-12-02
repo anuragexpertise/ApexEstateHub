@@ -13,7 +13,6 @@ build/
 app/static/uploads/
 generate_vapid_keys.py
 *.db
-#migrations/
 *.log
 *.diff
 *.patch

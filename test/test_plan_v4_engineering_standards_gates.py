@@ -22,7 +22,7 @@ class TestV4EngineeringStandardsGates:
         assert os.path.exists(".github/workflows/tests.yml")
 
     def test_gate4_one_schema_file_policy(self):
-        """Gate 4: New columns go inline in database/estatehub.sql, numbered files after go-live"""
+        """Gate 4: every schema change goes inline in database/estatehub.sql; there is no other SQL file"""
         assert os.path.exists("database/estatehub.sql")
 
     def test_gate5_money_decimal(self):

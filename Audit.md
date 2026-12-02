@@ -59,7 +59,7 @@ Never carry file contents from one slice into the next. Re-read when a later sli
 | D2 | Money and posting | `database/money.py`, receipt/expense/pay-dues code in `loaders.py` | float vs Decimal, retries, idempotency, double-submit |
 | D3 | Schema (a) | `database/estatehub.sql` posting, billing, receipt functions | `FOR UPDATE`, triggers, deferred balance constraint, SECURITY DEFINER |
 | D4 | Schema (b) | `database/estatehub.sql` tables and indexes | indexes on `society_id` and every foreign key, timestamps and time zone |
-| D5 | Migrations and seed | `database/migrate.py`, `reset_database.py`, `apply_migration.py`, `migrations/`, `seed.py` | destructive-command guards, demo credentials, seed reachable in production |
+| D5 | Migrations and seed | `database/migrate.py`, `reset_database.py`, `seed.py` | destructive-command guards, demo credentials, seed reachable in production |
 | E1 | Push backend | `app/services/push_service.py`, `app/routes/push_routes.py` | VAPID env loading, subscription storage/dedupe, 404/410 purge, `pywebpush` timeouts, trigger rate limits |
 | E2 | Realtime | `app/routes/sse*.py`, `app/services/redis_broker.py`, `alert_service.py` | per-worker fan-out, auth on the stream, connection limits |
 | E3 | Client push and service worker | `app/static/js/`, `app/static/` service worker | scope, HTTPS registration, cache versioning, `push` and `notificationclick`, iOS PWA constraints |

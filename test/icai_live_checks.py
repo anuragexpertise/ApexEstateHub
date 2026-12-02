@@ -1,11 +1,22 @@
--- test/live_icai_checks.sql
---
--- Live ICAI correction checks, run against the seeded scratch DB:
---
---    psql -v ON_ERROR_STOP=1 -f test/live_icai_checks.sql
+# test/icai_live_checks.py
+"""
+The live ICAI correction checks, as SQL text.
+
+estatehub.sql is the repository's ONLY .sql file, so the checks live here as a string and are run by
+test/test_icai_live.py against a seeded, throwaway Postgres:
+
+    ESTATEHUB_LIVE_TESTS=1 python3 -m pytest test/test_icai_live.py
+
+Every check is a DO $$ ... RAISE EXCEPTION ... $$ block that aborts the script when the condition it guards is
+not met. Checks that fail TODAY are kept in the "EXPECT FAIL" sections at the end and are not part of the pass
+run. Do not use xfail.
+"""
+
+ICAI_LIVE_CHECKS_SQL = r"""
+-- Live ICAI correction checks, run against the seeded scratch DB by test/test_icai_live.py.
 --
 -- Every check is a DO $$ ... RAISE EXCEPTION ... $$ block that aborts the
--- script (ON_ERROR_STOP) when the condition it guards is not met.
+-- script when the condition it guards is not met.
 --
 -- Checks that fail TODAY (E2, E3, E5/E6) are kept in the "-- EXPECT FAIL
 -- until C<n>" sections at the end and are run separately to prove the harness
@@ -465,3 +476,5 @@ BEGIN
             v_contra;
     END IF;
 END $$;
+
+"""

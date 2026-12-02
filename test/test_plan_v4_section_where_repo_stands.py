@@ -24,7 +24,7 @@ class TestV4RepoStandStatus:
     def test_phase1_key_vault_and_anchors_present(self):
         assert os.path.exists("app/services/signing_service.py") or os.path.exists("app/services/secret_vault.py")
         assert os.path.exists("scripts/anchor_ledgers.py")
-        assert os.path.exists("database/migrations/001_society_signing_keys.sql")
+        assert "society_signing_keys" in open("database/estatehub.sql", encoding="utf-8").read()
 
     def test_phase1_gst_authority_and_44ab_flag_present(self):
         assert os.path.exists("database/gst_export.py")
@@ -44,21 +44,15 @@ class TestV4RepoStandStatus:
         money = open("database/money.py").read()
         assert "Decimal" in money
 
-    def test_phase4_migration_file_exists_only(self):
-        migrations = []
-        if os.path.isdir("database/migrations"):
-            migrations = [f for f in os.listdir("database/migrations") if f.endswith(".sql")]
-        # Each migration may only create what estatehub.sql also defines; a new one is listed here on purpose.
-        assert set(migrations) == {"001_society_signing_keys.sql", "002_master_instrument_verification.sql",
-                                   "003_paper_evidence_purposes.sql", "004_paper_sign_binding.sql",
-                                   "005_billing_waits_for_declaration.sql",
-                                   "006_scope_account_joins_by_society.sql",
-                                   "007_asset_accumulated_depreciation.sql",
-                                   "008_instrument_verification_fixes.sql",
-                                   "009_widen_notification_no.sql",
-                                   "010_issued_documents.sql",
-                                   "011_ist_timezone_alignment.sql",
-                                   "012_fix_depreciation_on_fund_account.sql", "013_user_devices.sql"}
+    def test_phase4_estatehub_sql_is_the_only_sql_file(self):
+        # No migrations folder and no other .sql file anywhere: every change is made inline in estatehub.sql.
+        assert not os.path.exists("database/migrations")
+        assert not os.path.exists("database/apply_migration.py")
+        found = []
+        for root, dirs, files in os.walk("."):
+            dirs[:] = [d for d in dirs if d not in (".git", "node_modules")]
+            found += [os.path.join(root, f) for f in files if f.endswith(".sql")]
+        assert [os.path.normpath(f) for f in found] == [os.path.normpath("database/estatehub.sql")], found
 
     def test_float_count_reduced_from_v3(self):
         total = 0

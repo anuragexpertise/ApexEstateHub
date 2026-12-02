@@ -101,7 +101,7 @@ def test_chart_of_accounts_standard():
 
 # Section 6 invariants — I1/I2/I3 now run as module-level tests
 # (test/test_chart_of_accounts_standard.py); I5/I6 are covered by the live
-# SQL file (test/live_icai_checks.sql). I4/I7 are live checks too.
+# SQL text in test/icai_live_checks.py. I4/I7 are live checks too.
 
 
 def test_I1_nature_agrees_with_root():

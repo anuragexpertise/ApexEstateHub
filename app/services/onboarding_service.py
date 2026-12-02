@@ -1308,7 +1308,7 @@ def store_evidence_file(society_id: int, purpose: str, acc_id: int | None, filen
                         data: bytes, uploaded_by: int, meta: dict, *, doc_id: str | None = None,
                         document_sha256: str | None = None, snapshot_sha256: str | None = None) -> dict:
     """Store an evidence file; server computes SHA-256. The purpose is checked here AND by the table's CHECK constraint
-    (estatehub.sql / migrations 003). doc_id / document_sha256 / snapshot_sha256 are legacy link columns:
+    (estatehub.sql). doc_id / document_sha256 / snapshot_sha256 are legacy link columns:
     the generated-document flow is retired, so they are normally None."""
     import os as _os
     purpose = (purpose or "").strip()

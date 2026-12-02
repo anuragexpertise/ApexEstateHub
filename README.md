@@ -24,7 +24,7 @@
 | Check | Result |
 |---|---|
 | Install: `database/migrate.py --seed` on an empty PostgreSQL 16 | ✅ 158 tables, 9 views, 313 `fn_*`, 89 triggers, 1 society, ledger anchored (196 entries) |
-| Schema after applying every file in `database/migrations/` to a fresh install | ✅ identical `pg_dump -s` output |
+| SQL files in the repository | ✅ one: `database/estatehub.sql` (no `migrations/` folder; schema changes are made inline) |
 | Hermetic suite, as CI runs it | ✅ 1,423 passed · 528 skipped · 169 deselected |
 | Full suite on a fresh seeded database | ✅ 2,117 passed · 3 skipped |
 | `scripts/check_callback_guards.py` | ✅ 55 files |
@@ -118,11 +118,7 @@ scratch:
 python3 database/reset_database.py --yes --after seed
 ```
 
-For an existing database that needs the incremental SQL in `database/migrations/`:
-
-```bash
-python3 database/apply_migration.py
-```
+There is no upgrade path: an existing database is rebuilt from `estatehub.sql` with the command above.
 
 ### Run
 
@@ -2104,8 +2100,6 @@ Esatehub/
 │   ├── estatehub.sql            THE schema: 158 tables, 9 views, 313 fn_* (355 functions), 89 triggers
 │   ├── migrate.py               Fresh install onto an empty DB (+ --seed)
 │   ├── reset_database.py        Destructive: drop schema, reinstall, optional seed
-│   ├── apply_migration.py       Applies database/migrations/*.sql to an existing DB
-│   ├── migrations/              001–009, all idempotent
 │   ├── seed.py                  Idempotent demo society (Sunrise Residency)
 │   ├── legal_reference.py       Acts/Rules/Bye-laws catalogue + regime profiles
 │   ├── db_config.py             CLI target resolution (PG* first, DATABASE_URL fallback)
@@ -2620,23 +2614,25 @@ Production notes:
   package is not imported; the default Flask signed-cookie session is what is in
   use. Do not assume server-side session storage.
 
-### Database install, migrations and reset
+### Database install and reset
 
-> **`database/estatehub.sql` is the source of truth for the schema.** Every
-> table, view, trigger and `fn_*` function is defined there. Read or diff that
-> file before trusting any prose description, including this one.
+> **`database/estatehub.sql` is the source of truth for the schema, and the ONLY `.sql`
+> file in the repository.** Every table, view, trigger and `fn_*` function is defined
+> there, and every schema change is made **inline** in that file: add the column to its
+> `CREATE TABLE`, edit the function with `CREATE OR REPLACE FUNCTION`. There is no
+> `migrations/` folder and no incremental script (`test_estatehub_sql_is_the_only_sql_file`
+> enforces this). The project is alpha with no backward compatibility, so a database is
+> rebuilt, never upgraded. Read or diff that file before trusting any prose description,
+> including this one.
 
-Three install paths exist, and they are not interchangeable:
+Two paths exist:
 
 ```bash
 # 1. New/empty database: schema + legal-reference data (+ optional demo society)
 python3 database/migrate.py
 python3 database/migrate.py --seed
 
-# 2. Existing database that needs the incremental SQL in database/migrations/
-python3 database/apply_migration.py
-
-# 3. Destructive rebuild (drops and recreates the public schema)
+# 2. Destructive rebuild (drops and recreates the public schema) - also how an existing database picks up a schema change
 python3 database/reset_database.py
 python3 database/reset_database.py --yes --after seed
 ```
@@ -2644,16 +2640,7 @@ python3 database/reset_database.py --yes --after seed
 * `migrate.py` applies the schema as **one transaction onto an empty database**
   and refuses a database that already has tables. The SQL has no `IF NOT EXISTS`
   guards on tables; the supported reinstall is `reset_database.py`.
-* `database/migrations/` holds incremental, idempotent scripts that
-  `apply_migration.py` runs on an existing database, in name order. `estatehub.sql` is
-  meant to include the same objects, so a fresh install does not need them
-  (`test_migrations_are_folded_live.py` checks that each file changes nothing on a fresh install; it does not compare column lengths, so also diff `pg_dump -s` of a fresh install against one with every file applied).
-  The files are `001_society_signing_keys`, `002_master_instrument_verification`,
-  `003_paper_evidence_purposes`, `004_paper_sign_binding`,
-  `005_billing_waits_for_declaration`, `006_scope_account_joins_by_society`,
-  `007_asset_accumulated_depreciation`, `008_instrument_verification_fixes` and
-  `009_widen_notification_no`. All of them are folded into `estatehub.sql`.
-* Either database must be reachable with `pgcrypto`:
+* The database must be reachable with `pgcrypto`:
   `CREATE EXTENSION IF NOT EXISTS pgcrypto;`. Everything lives in `public`; no
   `search_path` overrides are required.
 * Schema changes normally touch four places: `database/estatehub.sql`, the query

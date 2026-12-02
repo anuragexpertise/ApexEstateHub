@@ -335,7 +335,6 @@ CREATE TABLE users (
 -- to THIS login after a password sign-in on that browser (httpOnly cookie "eh_device"); only a sha256 of the token is stored.
 -- One row per trusted browser, so an account can have many; signing out on a browser, or signing in there as someone else,
 -- deletes only that browser's row. failed_attempts counts wrong PIN/pattern tries on this device (the app deletes the row at 5).
--- Upgrade script: database/migrations/013_user_devices.sql (the same DDL, with IF NOT EXISTS so it is safe to re-run).
 CREATE TABLE user_devices (
     id SERIAL PRIMARY KEY,
     user_id INT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -970,8 +969,7 @@ CREATE TABLE concerns (
 --     assigned -> declined
 --
 -- ('accepted' added 2026-08 to support the Admin portal's Accept/Decline/
--- Resolved actions on an assigned concern — see
--- migration_concerns_assigns_accepted_status.sql.) VND rows normally
+-- Resolved actions on an assigned concern.) VND rows normally
 -- start at 'invited' and progress through 'bid_submitted' before an admin
 -- formally 'assigned's them — though a direct "Assign" is still allowed at
 -- any point as a shortcut (e.g. price already agreed offline), which simply
@@ -12462,7 +12460,7 @@ $$;
 
 -- NOTE (fixed 2026-08): previously took only p_account_id with no tenant
 -- check — same IDOR class as fn_concern_profile / fn_get_poll_detail
--- (see migration_fn_concern_profile_scope.sql / migration_poll_security_fixes.sql).
+-- (fn_concern_profile / fn_get_poll_detail are scoped the same way).
 -- Any account id could be loaded regardless of society. p_society_id is
 -- now required and enforced in the WHERE clause.
 --
@@ -13976,7 +13974,7 @@ END;
 $$;
 
 -- fn_get_poll_detail: Get a single poll with vote counts per choice
--- (tenant-scoped — see migration_poll_security_fixes.sql)
+-- (tenant-scoped)
 
 CREATE OR REPLACE FUNCTION fn_get_poll_detail(p_poll_id INT, p_user_id INT, p_society_id INT)
 RETURNS TABLE (
@@ -14221,8 +14219,7 @@ END;
 $$;
 
 -- fn_declare_results: Admin declares results at a specified time
--- (tenant-scoped + no-op guard against re-declaring — see
--- migration_poll_security_fixes.sql)
+-- (tenant-scoped + no-op guard against re-declaring)
 -- Phase 4: Now checks quorum and majority requirements
 
 CREATE OR REPLACE FUNCTION fn_declare_results(p_poll_id INT, p_user_id INT, p_society_id INT)
@@ -14389,8 +14386,7 @@ BEGIN
 END;
 $$;
 
--- fn_close_poll: Admin closes a poll (tenant-scoped — see
--- migration_poll_security_fixes.sql)
+-- fn_close_poll: Admin closes a poll (tenant-scoped)
 
 CREATE OR REPLACE FUNCTION fn_close_poll(p_poll_id INT, p_user_id INT, p_society_id INT)
 RETURNS BOOLEAN LANGUAGE plpgsql AS $$
@@ -19419,7 +19415,7 @@ $$;
 CREATE TRIGGER societies_sync_regime AFTER INSERT OR UPDATE OF state, constitution ON societies
     FOR EACH ROW EXECUTE FUNCTION trg_societies_sync_regime();
 
--- One-off backfill for societies that already picked a state in the wizard.
+-- Derive the regime profile for every society row present at install time.
 SELECT fn_sync_society_regime (id) FROM societies;
 
 -- ═══════════════════════════════════════════════════════════════════════════════
@@ -20625,9 +20621,8 @@ TABLE resolution_votes IS 'Vote register per apartment per resolution. Votes_for
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- ER.md REMEDIATION LAYER — ledger integrity, period locks, governance, cash rules
--- (Everything below used to live in database/upgrades/*.sql. estatehub.sql is the
---  single source of truth: tables carry their own columns and constraints inline;
---  this section holds only the functions and triggers that need every table above.)
+-- (estatehub.sql is the ONLY SQL file in the repository: tables carry their own columns and
+--  constraints inline; this section holds only the functions and triggers that need every table above.)
 -- ═══════════════════════════════════════════════════════════════════════════
 
 -- ---------------------------------------------------------------------------

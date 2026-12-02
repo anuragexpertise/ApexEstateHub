@@ -87,8 +87,7 @@ class TestV3CorrectionsAndGaps:
         assert isinstance(found, bool)
 
     def test_v3_gaps_signing_keys_design(self):
-        assert os.path.exists("database/migrations/001_society_signing_keys.sql")
-        content = open("database/migrations/001_society_signing_keys.sql").read()
+        content = open("database/estatehub.sql", encoding="utf-8").read()
         assert "society_signing_keys" in content
 
     def test_v3_gaps_spending_ladder(self):

@@ -13,11 +13,10 @@ import os
 import psycopg2
 import pytest
 
+from test.icai_live_checks import ICAI_LIVE_CHECKS_SQL
 from test.live_db_gate import LIVE_DB_REASON, live_db_enabled
 
 pytestmark = pytest.mark.skipif(not live_db_enabled(), reason=LIVE_DB_REASON)
-
-_SQL_PATH = "test/live_icai_checks.sql"
 
 
 def _connect():
@@ -32,9 +31,8 @@ def _connect():
 
 
 def test_live_icai_checks_pass():
-    """Run every DO-block check in test/live_icai_checks.sql; fail on the first exception."""
-    with open(_SQL_PATH, encoding="utf-8") as fh:
-        sql = fh.read()
+    """Run every DO-block check in test/icai_live_checks.py; fail on the first exception."""
+    sql = ICAI_LIVE_CHECKS_SQL
     conn = _connect()
     try:
         with conn, conn.cursor() as cur:

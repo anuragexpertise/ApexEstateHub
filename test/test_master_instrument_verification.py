@@ -86,4 +86,4 @@ def test_missing_migration_gives_a_clear_hint():
     db._conn = conn
     with pytest.raises(ds.SigningRefused) as e:
         iv.verify_many_as_master(9, _items(1), "ADV/1", db=db)
-    assert "002_master_instrument_verification.sql" in str(e.value)
+    assert "database/estatehub.sql" in str(e.value)

@@ -42,7 +42,7 @@ guarding `payables`/`receivables`, 26AS reconciliation, independent assurance.
 - `fn_trial_balance_check(1,2026)` → balanced = t (also FY 2025) (seed baseline; unverified here).
 - `contra_acc_id` from `fn_fy_close_preview(1,2026)` → 3300 (seed baseline; unverified here).
 - BS: Assets = Liabilities + Equity = 1,391,175.00; IE surplus = 470,700.00 (seed baseline; unverified here).
-- `psql -f test/live_icai_checks.sql` → exit 0 (live verification required; pgserver not running in this env).
+- `ESTATEHUB_LIVE_TESTS=1 pytest test/test_icai_live.py` → pass (live verification required; pgserver not running in this env).
 - Ruff F/E9 clean on all changed files; unit suite: 0 new failures vs baseline (ICAI hermetic tests: 36 passed, 4 skipped needing Postgres).
 
 ## Judgement calls

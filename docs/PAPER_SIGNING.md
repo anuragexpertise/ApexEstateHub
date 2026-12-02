@@ -25,10 +25,9 @@ paper-signing need.
 | `document_sha256` | the generated unsigned PDF | `onboarding_documents`, copied to evidence row |
 | `sha256` | the signed scan uploaded | `onboarding_evidence` |
 
-## Evidence purposes (all three allow-lists must stay in sync)
+## Evidence purposes (both allow-lists must stay in sync)
 
-`onboarding_service.EVIDENCE_PURPOSES`, the CHECK constraint in `database/estatehub.sql`, and
-`database/migrations/003_paper_evidence_purposes.sql`.
+`onboarding_service.EVIDENCE_PURPOSES`, the CHECK constraint in `database/estatehub.sql`.
 
 Current values: `bank_statement`, `cash_count`, `audited_report`, `review_letter`, `paper_signature`,
 `pending_receivables`, `tds_rates`, `declaration_undivided_interest`, `brought_forward`, `account_statement`,

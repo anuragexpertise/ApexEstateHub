@@ -23,9 +23,10 @@ class TestV4Phase4Hardening:
         content = open("test/test_authorization_core.py").read()
         assert "auditor" in content.lower() or "role" in content.lower()
 
-    def test_4_3_numbered_migrations(self):
-        assert os.path.isdir("database/migrations")
-        assert os.path.exists("database/migrations/001_society_signing_keys.sql")
+    def test_4_3_no_migration_files(self):
+        # Alpha, fresh installs only: schema changes are made inline in database/estatehub.sql.
+        assert not os.path.exists("database/migrations")
+        assert os.path.exists("database/estatehub.sql")
 
     def test_4_4_backups_restore_retention(self):
         found = False

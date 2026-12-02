@@ -62,7 +62,7 @@ MASTER_REGIMES = {"CENTRAL": "Central", "UP_AOA_2010": "UP"}
 NOTIFICATION_MAX = 500     # legal_instrument_catalog.notification_no (VARCHAR(500) in estatehub.sql)
 OPINION_MAX = 255          # legal_instrument_catalog.opinion_ref
 
-_MIGRATION_HINT = " (apply database/migrations/002_master_instrument_verification.sql first)"
+_MIGRATION_HINT = " (this database predates the current schema: rebuild it from database/estatehub.sql with `python3 database/reset_database.py --yes --after seed`)"
 _URL_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
 
 

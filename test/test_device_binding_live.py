@@ -26,7 +26,7 @@ def world():
 
     from database.db_manager import db
     if not db._execute("SELECT to_regclass('user_devices') AS t", fetch_one=True)["t"]:
-        pytest.skip("user_devices is not installed in this database (database/migrations/013_user_devices.sql)")
+        pytest.skip("user_devices is not installed in this database (rebuild it from database/estatehub.sql)")
     sid = db._execute("INSERT INTO societies (name) VALUES ('Device Test Society') RETURNING id", fetch_one=True)["id"]
     users = {}
     for key in ("alice", "bob"):
