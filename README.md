@@ -6,7 +6,7 @@
 
 > ⚖️ **Secretaries, auditors, CAs, tax officers:** start at [At a glance](#at-a-glance-for-secretaries-auditors-cas-and-tax-officers) — what is enforced, how to check it yourself, and what is *not* claimed. Detail: [Statutory Compliance & Audit Assurance](#statutory-compliance--audit-assurance).
 
-> 📌 **Schema source of truth:** `database/estatehub.sql` — 158 tables (+ 9 views), 313 `fn_*` functions, 89 triggers, as loaded into PostgreSQL 16 by `database/migrate.py`. Fresh installs come from that one file; incremental scripts for existing databases live in `database/migrations/`. See [§22 Database install, migrations and reset](#22-deployment-environment-variables--database-operations).
+> 📌 **Schema source of truth:** `database/estatehub.sql` — 161 tables (+ 9 views), 320 `fn_*` functions, 94 triggers, as loaded into PostgreSQL 16 by `database/migrate.py`. It is the only `.sql` file in the repository and every install is fresh from it; there are no migration scripts. See [§22 Database install and reset](#22-deployment-environment-variables--database-operations).
 
 > 🧭 **New to the repository?** Read [§0 Getting started](#0-getting-started) first (virtualenv, `.env`, schema + seed, run commands, demo logins), then [§3 Architecture](#3-architecture-overview) and [§17 Codebase Map](#17-codebase-map).
 
@@ -23,7 +23,7 @@
 
 | Check | Result |
 |---|---|
-| Install: `database/migrate.py --seed` on an empty PostgreSQL 16 | ✅ 158 tables, 9 views, 313 `fn_*`, 89 triggers, 1 society, ledger anchored (196 entries) |
+| Install: `database/migrate.py --seed` on an empty PostgreSQL 16 | ✅ 161 tables, 9 views, 320 `fn_*`, 94 triggers, 1 society (counts re-measured 2 Dec 2026 on PostgreSQL 16; ledger anchoring not re-checked) |
 | SQL files in the repository | ✅ one: `database/estatehub.sql` (no `migrations/` folder; schema changes are made inline) |
 | Hermetic suite, as CI runs it | ✅ 1,423 passed · 528 skipped · 169 deselected |
 | Full suite on a fresh seeded database | ✅ 2,117 passed · 3 skipped |
@@ -557,7 +557,7 @@ Each society gets its own fully isolated data silo scoped by `society_id`. A **M
 | **Privacy** | Versioned DPDP notice gate · purpose-bound consents · rights register (access/correction/erasure/grievance/nominee) · breach register · profile-only erasure that never touches ledger rows |
 | **Assurance** | Auditor portal with eight read-only checks · signed per-FY compliance certificate with a public `/verify/...` page · assurance engagements/findings · rule-opinion references · release gates |
 | **Signing** | Four per-society HMAC-SHA256 purposes (`SIGNING_QR`, `SIGNING_NOC`, `SIGNING_AGREEMENT`, `SIGNING_LEDGER`) wrapped under `SECRET_VAULT_KEY`; eSign adapter (Leegality contract, not live) |
-| **Database** | PostgreSQL 16 · 158 tables · 313 `fn_*` functions · 89 triggers · hash-chained ledger and receipt chains · `pgcrypto` |
+| **Database** | PostgreSQL 16 · 161 tables · 320 `fn_*` functions · 94 triggers · hash-chained ledger and receipt chains · `pgcrypto` |
 | **Bulk enrollment** | XLSX template download, preview/validation and commit for residents, vendors and staff |
 | **Society admin** | Pending receipt creation at the gate → admin verification; pending expenses above the approval threshold go to the approval ladder |
 
@@ -597,7 +597,7 @@ Flask app (app/__init__.py::create_app)
   └── auth/             JWT handler
         │
         ▼
-  PostgreSQL 16  (database/estatehub.sql: 158 tables, 9 views, 313 fn_* functions, 89 triggers)
+  PostgreSQL 16  (database/estatehub.sql: 161 tables, 9 views, 320 fn_* functions, 94 triggers)
 ```
 
 ### Request and identity flow
@@ -1991,7 +1991,7 @@ Versions are the pins in `requirements.txt`.
 
 ## 16. PostgreSQL Function Index
 
-`database/estatehub.sql` defines **313 `fn_*` functions** and 89 triggers. This
+`database/estatehub.sql` defines **320 `fn_*` functions** and 94 triggers. This
 section indexes the ones a reader is most likely to need; it is not exhaustive —
 search the SQL file for the full list. Every function name below was checked
 against `CREATE OR REPLACE FUNCTION` in that file.
@@ -2097,7 +2097,7 @@ Esatehub/
 │                                up_compliance_card, attendance_panel
 │
 ├── database/
-│   ├── estatehub.sql            THE schema: 158 tables, 9 views, 313 fn_* (355 functions), 89 triggers
+│   ├── estatehub.sql            THE schema: 161 tables, 9 views, 320 fn_* (367 functions), 94 triggers
 │   ├── migrate.py               Fresh install onto an empty DB (+ --seed)
 │   ├── reset_database.py        Destructive: drop schema, reinstall, optional seed
 │   ├── seed.py                  Idempotent demo society (Sunrise Residency)
