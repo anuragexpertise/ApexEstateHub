@@ -1744,7 +1744,7 @@ def _ctl(passed: bool, reason: str, blocking: bool = True) -> dict:
 
 def _annex_a(society_id: int, soc: dict) -> tuple[dict, dict]:
     """Annex A: legal regime and hierarchy snapshot, sealed as part of the Agreement."""
-    from app.services.statutory_rules import instrument_applies, instruments_for_regime
+    from app.services.statutory_rules import LegalCatalogUnavailable, instrument_applies, instruments_for_regime
     regime_row = _row("SELECT regime_code FROM society_legal_regime WHERE society_id=%s "
                       "AND effective_from <= %s AND (effective_to IS NULL OR effective_to >= %s)", (society_id, today_ist(), today_ist()))
     regime_code = (regime_row or {}).get("regime_code")
@@ -1758,7 +1758,13 @@ def _annex_a(society_id: int, soc: dict) -> tuple[dict, dict]:
                "central_rera": bool(regime.get("central_rera")),
                "has_employees": bool(regime.get("has_employees")),
                "has_security_agency": bool(regime.get("has_security_agency"))}
-    instruments = instruments_for_regime(regime_code or "UP_AOA_2010")
+    catalog_error = None
+    try:
+        instruments = instruments_for_regime(regime_code or "UP_AOA_2010")
+    except LegalCatalogUnavailable as exc:
+        # No default list: Annex A must not seal an empty hierarchy. A blocking control says why.
+        catalog_error = str(exc)
+        instruments = []
     hierarchy = []
     for r in instruments:
         applies, _reason = instrument_applies(r, answers)
@@ -1774,7 +1780,8 @@ def _annex_a(society_id: int, soc: dict) -> tuple[dict, dict]:
                "generated_at": today_ist().isoformat(),
                "note": "The Model Bye-Laws apply as notified. Adoption or variation by the General Body is recorded after activation "
                        "in Stage 6 (Adoption) and is between the Society and its members; the Operator is not a party to it."}
-    controls = {"regime_assigned": _ctl(bool(regime_code), "A legal regime is assigned." if regime_code else
+    controls = {"legal_catalog_loaded": _ctl(catalog_error is None, catalog_error or "The legal instruments catalogue is loaded."),
+                "regime_assigned": _ctl(bool(regime_code), "A legal regime is assigned." if regime_code else
                                         "No legal regime is assigned. Choose the State and constitution (UP AOA gets UP_AOA_2010)."),
                 "unverified_instruments": _ctl(len(unverified) == 0, f"{len(unverified)} instrument(s) are unverified; the advocate should confirm before sealing.",
                                                len(unverified) > 0)}

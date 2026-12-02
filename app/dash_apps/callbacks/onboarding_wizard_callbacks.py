@@ -686,6 +686,7 @@ def register_onboarding_wizard_callbacks(app):
     @app.callback(
         Output("sw-legal-regime-live", "children"),
         Output("sw-legal-hierarchy-body", "children"),
+        Output("toast-store", "data", allow_duplicate=True),
         Input("sw-central-it-tan", "value"),
         Input("sw-central-tds", "value"),
         Input("sw-central-gst", "value"),
@@ -700,13 +701,15 @@ def register_onboarding_wizard_callbacks(app):
     def legal_regime_refresh(it_tan, tds, gst, rera, employees, security, state, constitution):
         s = _session()
         if not s or not s[0]:
-            return no_update, no_update
+            return no_update, no_update, no_update
         sid, _uid, _role = s
         answers = {"central_it_tan": bool(it_tan), "central_tds": bool(tds),
                    "central_gst": bool(gst), "central_rera": bool(rera),
                    "has_employees": bool(employees), "has_security_agency": bool(security)}
-        rows, _ = legal_hierarchy_rows(sid, state, answers, constitution)
-        return legal_regime_live(sid, state, constitution), rows
+        rows, info = legal_hierarchy_rows(sid, state, answers, constitution)
+        # Catalogue missing: the table body already shows the error; also raise a toast (there is no default list).
+        toast = {"type": "error", "message": info["error"]} if info.get("error") else no_update
+        return legal_regime_live(sid, state, constitution), rows, toast
 
     # ── bye-law choice live-save (item 8) ──────────────────────────────────────
     @app.callback(

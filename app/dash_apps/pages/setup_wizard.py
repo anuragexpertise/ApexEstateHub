@@ -1044,9 +1044,10 @@ def legal_hierarchy_rows(society_id=None, state=None, answers=None, constitution
     use). A State + Constitution with no researched pack gets the Central Acts only.
 
     `answers` maps the six Yes/No keys (central_it_tan, central_tds, central_gst, central_rera, has_employees,
-    has_security_agency) to booleans; a missing key takes its default. Returns (rows, {}).
+    has_security_agency) to booleans; a missing key takes its default. Returns (rows, {}); when the catalogue is unavailable, rows is a single error row and the dict is {"error": message}.
     """
     from app.services.statutory_rules import (
+        LegalCatalogUnavailable,
         grouped_instruments,
         instrument_applies,
         instruments_for_regime,
@@ -1055,7 +1056,14 @@ def legal_hierarchy_rows(society_id=None, state=None, answers=None, constitution
     )
     st, const = _picked_state_constitution(society_id, state, constitution)
     regime = regime_selection(st, const)["regime"] or "GENERIC"
-    instruments = instruments_for_regime(regime)
+    try:
+        instruments = instruments_for_regime(regime)
+    except LegalCatalogUnavailable as exc:
+        # No default list: say the catalogue is missing. The second element carries the message so the live-refresh
+        # callback can also raise a toast (the first render is a plain page build, which can only show the inline alert).
+        msg = str(exc)
+        return [html.Tr(html.Td(dbc.Alert(msg, color="danger", className="mb-0", style={"fontSize": "12px"}),
+                                colSpan=3))], {"error": msg}
     answers = {**LEGAL_ANSWER_DEFAULTS, **(answers or {})}
     try:
         from app.services.kpi_rule_links_service import get_links_for_categories
