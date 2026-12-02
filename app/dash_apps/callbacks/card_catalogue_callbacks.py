@@ -298,7 +298,7 @@ def register_card_catalogue_callbacks(app):
         # timestamp on every call.
         Input("portal-content-store", "data"),
         Input("auth-store", "data"),
-        State({"type": "kpi-value", "card_id": ALL}, "id"),
+        State("kpi-card-ids-store", "data"),
         # drilldown-store, not State("kpi-row", "style"): kpi-row exists only on the dashboard page, so on the Hub, Enrolled
         # and other pages the missing State raised a ReferenceError in the browser. The row is hidden exactly when the
         # drill stack is deeper than one level, which this store carries.
@@ -606,8 +606,7 @@ def register_card_catalogue_callbacks(app):
         # pending entries: (index, card_id, sql, params, fmt, ckey, is_scoped)
         pending: list[tuple] = []
 
-        for idx, id_dict in enumerate(kpi_ids):
-            card_id = id_dict.get("card_id")
+        for idx, card_id in enumerate(kpi_ids):
             cfg     = KPI_CARDS.get(card_id)
 
             if not cfg:
