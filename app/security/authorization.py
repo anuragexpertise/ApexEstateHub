@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from app.utils import now_ist
+from app.utils import as_ist, now_ist
 
 log = logging.getLogger(__name__)
 
@@ -296,9 +296,9 @@ def effective_roles(principal: Principal, now: datetime | None = None) -> frozen
                 continue
             if a.status != "active" or a.society_id != principal.society_id:
                 continue
-            if a.effective_from is not None and a.effective_from > now:
+            if a.effective_from is not None and as_ist(a.effective_from) > now:
                 continue
-            if a.effective_to is not None and a.effective_to <= now:
+            if a.effective_to is not None and as_ist(a.effective_to) <= now:
                 continue
             roles.add(a.role_code)
     return frozenset(roles)
