@@ -1410,23 +1410,23 @@ def make_kpi_card(card_id: str, value) -> html.Div:
     return html.Div(
         [
             html.Div("⠿", className="dnd-handle", style={
-                "position": "absolute", "top": "7px", "left": "9px",
-                "fontSize": "16px", "color": "#ccc", "cursor": "grab",
+                "position": "absolute", "top": "5px", "left": "7px",
+                "fontSize": "12px", "color": "#ccc", "cursor": "grab",
                 "userSelect": "none",
             }),
             html.Div([
-                html.I(className=f"fas {icon}", style={"color": color, "fontSize": "20px"}),
+                html.I(className=f"fas {icon}", style={"color": color, "fontSize": "15px"}),
                 html.Div(title, style={
-                    "fontSize": "11px", "fontWeight": "500",
-                    "color": "#888", "marginTop": "5px",
+                    "fontSize": "9px", "fontWeight": "500",
+                    "color": "#888", "marginTop": "4px",
                 }),
                 html.Div(
                     value,
                     id={"type": "kpi-value", "card_id": card_id},
-                    style={"fontSize": "20px", "fontWeight": "700",
+                    style={"fontSize": "15px", "fontWeight": "700",
                            "color": "#2c3e50", "margin": "2px 0"},
                 ),
-                html.Div(subtitle, style={"fontSize": "10px", "color": "#aaa"}),
+                html.Div(subtitle, style={"fontSize": "8px", "color": "#aaa"}),
             ], style={"textAlign": "center"}),
         ],
         id={"type": "kpi-card", "card_id": card_id},
@@ -1439,12 +1439,12 @@ def make_kpi_card(card_id: str, value) -> html.Div:
                 f"linear-gradient(135deg, {color}20 0%, {color}00 20%), "
                 "linear-gradient(180deg,rgba(255,255,255,0.94),rgba(248,251,255,0.9))"
             ),
-            "borderRadius": "12px",
-            "padding": "16px 12px 12px", "borderLeft": f"7px solid {color}",
+            "borderRadius": "9px",
+            "padding": "12px 9px 9px", "borderLeft": f"5px solid {color}",
             "boxShadow": "0 2px 8px rgba(0,0,0,0.07)",
             "cursor": "pointer", "userSelect": "none",
             "transition": "transform 0.1s, box-shadow 0.1s",
-            "height": "120px", "display": "flex",
+            "height": "90px", "display": "flex",
             "flexDirection": "column", "justifyContent": "center",
             "backdropFilter": "blur(10px)", "overflow": "hidden",
         },

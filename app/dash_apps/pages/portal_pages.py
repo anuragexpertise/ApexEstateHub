@@ -50,7 +50,7 @@ _C = {
 # KPI no longer stretches to full width, and a crowded tab no longer shrinks
 # cards below the floor. Paired with the fixed `.kpi-card` height in style.css
 # so every KPI tile is identical across all tabs / all portals.
-KPI_GRID_COLS = "repeat(auto-fit, minmax(190px, 215px))"
+KPI_GRID_COLS = "repeat(auto-fit, minmax(143px, 161px))"  # 75% of 190px / 215px
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -64,27 +64,27 @@ def _kpi(card_id: str, icon: str, color: str, label: str, subtitle: str = "",
             [
                 html.Div(style={
                     "position": "absolute", "left": 0, "top": 0, "bottom": 0,
-                    "width": "7px", "background": color, "borderRadius": "7px 0 0 7px",
+                    "width": "5px", "background": color, "borderRadius": "5px 0 0 5px",
                 }),
                 html.Div("⠿", className="dnd-handle", style={
-                    "position": "absolute", "top": "6px", "right": "8px",
-                    "fontSize": "12px", "color": "#ddd", "cursor": "grab", "userSelect": "none",
+                    "position": "absolute", "top": "5px", "right": "6px",
+                    "fontSize": "9px", "color": "#ddd", "cursor": "grab", "userSelect": "none",
                 }),
                 html.I(className=f"fas {icon}", style={
-                    "color": color, "fontSize": "20px", "marginBottom": "8px", "display": "block",
+                    "color": color, "fontSize": "15px", "marginBottom": "6px", "display": "block",
                 }),
                 html.Div(value, id={"type": "kpi-value", "card_id": card_id}, style={
-                    "fontSize": "24px", "fontWeight": "800", "color": "#15304f", "lineHeight": "1",
+                    "fontSize": "18px", "fontWeight": "800", "color": "#15304f", "lineHeight": "1",
                 }),
                 html.Div(label, style={
-                    "fontSize": "11px", "fontWeight": "600", "color": "#7d8ea3",
-                    "marginTop": "4px", "textTransform": "uppercase", "letterSpacing": "0.4px",
+                    "fontSize": "9px", "fontWeight": "600", "color": "#7d8ea3",
+                    "marginTop": "3px", "textTransform": "uppercase", "letterSpacing": "0.3px",
                 }),
-                html.Div(subtitle, style={"fontSize": "10px", "color": "#aaa", "marginTop": "2px"})
+                html.Div(subtitle, style={"fontSize": "8px", "color": "#aaa", "marginTop": "2px"})
                     if subtitle else None,
                 html.Div(
-                    html.I(className="fas fa-arrow-right", style={"fontSize": "9px", "color": color}),
-                    style={"position": "absolute", "bottom": "8px", "right": "12px", "opacity": "0.5"},
+                    html.I(className="fas fa-arrow-right", style={"fontSize": "7px", "color": color}),
+                    style={"position": "absolute", "bottom": "6px", "right": "9px", "opacity": "0.5"},
                 ),
             ],
             id={"type": "kpi-card-div", "card_id": card_id},
@@ -96,11 +96,11 @@ def _kpi(card_id: str, icon: str, color: str, label: str, subtitle: str = "",
                     f"linear-gradient(135deg, {color}80 0%, {color}00 20%), "
                     "linear-gradient(180deg,rgba(255,255,255,0.94),rgba(248,251,255,0.9))"
                 ),
-                "border": "1px solid rgba(255,255,255,0.68)", "borderRadius": "16px",
-                "padding": "18px 14px 14px 18px", "cursor": "pointer",
+                "border": "1px solid rgba(255,255,255,0.68)", "borderRadius": "12px",
+                "padding": "14px 10px 10px 14px", "cursor": "pointer",
                 "boxShadow": "0 8px 24px rgba(15,23,42,0.07)",
                 "transition": "transform 0.16s ease, box-shadow 0.16s ease",
-                "minHeight": "106px", "backdropFilter": "blur(10px)", "overflow": "hidden",
+                "minHeight": "80px", "backdropFilter": "blur(10px)", "overflow": "hidden",
             },
         ),
         className="kpi-card",
