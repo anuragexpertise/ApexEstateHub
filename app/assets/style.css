@@ -474,7 +474,7 @@ a {
    fixed-height and the inner card fills it, so a card with a subtitle is the
    exact same height as one without. */
 .kpi-card {
-    height: 120px;
+    height: 90px;   /* 75% of the previous 120px */
 }
 
 .kpi-card>div {
@@ -1364,7 +1364,7 @@ a {
 
     .kpi-card {
         height: auto;
-        min-height: 104px;
+        min-height: 78px;
     }
 
     .portal-page .btn,
