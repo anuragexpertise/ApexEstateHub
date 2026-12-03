@@ -913,6 +913,25 @@ BEGIN
         p_sale_value, p_mode, 'paid', p_created_by, NOW(), 'deposits', p_deposit_id, v_journal_id
     ) RETURNING id INTO v_trx_id;
 
+    -- Create receipt for the deposit sale/maturity proceeds
+    INSERT INTO receipts(
+        society_id, user_id, entity_id, role,
+        receipt_date, acc_id, particulars, amount, mode,
+        status, confirmed_by, confirmed_at, source_reference, created_at, created_by
+    ) VALUES (
+        v_deposit.society_id, p_created_by, p_deposit_id, 'deposits',
+        p_sale_date, v_acc_id, v_desc, p_sale_value, p_mode,
+        'confirmed', p_created_by, NOW(), NULL, NOW(), p_created_by
+    ) RETURNING id INTO v_receipt_id;
+
+    UPDATE deposits
+    SET disposed    = TRUE,
+        disposed_at = p_sale_date,
+        sale_value  = p_sale_value,
+        sale_acc_id = v_acc_id,
+        disposed_by = p_created_by
+    WHERE id = p_deposit_id;
+
     RETURN QUERY SELECT v_receipt_id, v_trx_id, v_journal_id;
 END;
 $$;
@@ -5812,6 +5831,9 @@ DECLARE
     v_trx_id INT;
     v_journal_id INT;
     v_bank_acc INT;
+    v_tds_acc INT;
+    v_tds_amt NUMERIC(15,2) := 0;
+    v_net_amt NUMERIC(15,2);
     v_mode VARCHAR(20);
     v_number VARCHAR(64);
     v_limit_msg TEXT;
@@ -5842,18 +5864,49 @@ BEGIN
     v_bank_acc := fn_resolve_bank_leg(v_rec.society_id, v_mode);
     v_journal_id := NEXTVAL('seq_transaction_number');
 
-    -- Dr: expense account
-    INSERT INTO transactions(
-        society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
-        amount, mode, status, created_by, created_at, source_table, source_id, journal_id
-    ) VALUES (
-        v_rec.society_id, 'Dr', v_rec.expense_date, v_rec.acc_id, v_rec.entity_id, v_rec.role,
-        v_rec.particulars,
-        v_rec.amount, v_mode, 'paid',
-        p_confirmed_by, NOW(), 'expenses', v_rec.id, v_journal_id
-    ) RETURNING id INTO v_trx_id;
+    -- TDS: deduct at source on vendor payments. Dr net expense to the
+    -- expense account, Dr TDS to TDS Payable, Cr bank the FULL gross
+    -- amount either way (mirrors fn_verify_payment / fn_save_expense).
+    IF COALESCE(v_rec.tds_pct, 0) > 0 THEN
+        v_tds_acc := fn_resolve_tds_account(v_rec.society_id);
+    END IF;
 
-    -- Cr: cash / bank paired side
+    IF v_tds_acc IS NOT NULL THEN
+        v_tds_amt := ROUND(v_rec.amount * v_rec.tds_pct / 100.0, 2);
+        v_net_amt := v_rec.amount - v_tds_amt;
+
+        INSERT INTO transactions(
+            society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
+            amount, mode, status, created_by, created_at, source_table, source_id, journal_id
+        ) VALUES (
+            v_rec.society_id, 'Dr', v_rec.expense_date, v_rec.acc_id, v_rec.entity_id, v_rec.role,
+            v_rec.particulars,
+            v_net_amt, v_mode, 'paid',
+            p_confirmed_by, NOW(), 'expenses', v_rec.id, v_journal_id
+        ) RETURNING id INTO v_trx_id;
+
+        INSERT INTO transactions(
+            society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
+            amount, mode, status, created_by, created_at, source_table, source_id, journal_id
+        ) VALUES (
+            v_rec.society_id, 'Dr', v_rec.expense_date, v_tds_acc, v_rec.entity_id, v_rec.role,
+            'TDS on ' || v_rec.particulars,
+            v_tds_amt, v_mode, 'paid',
+            p_confirmed_by, NOW(), 'expenses', v_rec.id, v_journal_id
+        );
+    ELSE
+        INSERT INTO transactions(
+            society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
+            amount, mode, status, created_by, created_at, source_table, source_id, journal_id
+        ) VALUES (
+            v_rec.society_id, 'Dr', v_rec.expense_date, v_rec.acc_id, v_rec.entity_id, v_rec.role,
+            v_rec.particulars,
+            v_rec.amount, v_mode, 'paid',
+            p_confirmed_by, NOW(), 'expenses', v_rec.id, v_journal_id
+        ) RETURNING id INTO v_trx_id;
+    END IF;
+
+    -- Cr: cash / bank paired side (full gross amount either way)
     IF v_bank_acc IS NOT NULL THEN
         INSERT INTO transactions(
             society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
@@ -7963,7 +8016,7 @@ CREATE OR REPLACE FUNCTION fn_save_expense(
     p_cheque_no        VARCHAR DEFAULT NULL,
     p_trx_id           VARCHAR DEFAULT NULL,
     p_source_reference VARCHAR DEFAULT NULL,
-    p_tds_pct          NUMERIC DEFAULT 10,
+    p_tds_pct          NUMERIC DEFAULT 0,
     p_tds_section      VARCHAR DEFAULT NULL,
     p_rcm_applicable   BOOLEAN DEFAULT FALSE,
     p_rcm_category     VARCHAR DEFAULT NULL
@@ -9443,10 +9496,14 @@ $$;
 -- codebase already does this for the cash/bank resolver, so matching it
 -- here is more consistent than introducing a different mechanism).
 -- Flagging that fragility rather than hiding it: if a society renames
--- its TDS account away from containing "TDS to IT", this silently stops
+-- its TDS account away from "TDS Payable" / tab TDSP, this silently stops
 -- resolving and TDS splitting silently stops happening (falls back to
--- single-leg behavior) rather than erroring — worth a follow-up look at
--- a proper flag/reference column if this matters enough to harden.
+-- single-leg behavior) rather than erroring. TDS Payable is a Cr
+-- (liability) account, so we deliberately do NOT filter on drcr_account
+-- here — the resolver just needs to find the right account; the posting
+-- side decides the entry side.
+-- worth a follow-up look at a proper flag/reference column if this matters
+-- enough to harden.
 --
 -- STATUS: draft, not yet run against a live PG16 instance this session
 -- (unlike fn_fy_closing_report / fn_cashbook_paired_v3, which were
@@ -9467,8 +9524,8 @@ DECLARE
     v_acc_id INT;
 BEGIN
     SELECT id INTO v_acc_id FROM accounts
-    WHERE society_id = p_society_id AND drcr_account = 'Dr'
-      AND name ILIKE '%TDS to IT%'
+    WHERE society_id = p_society_id
+      AND (tab_name = 'TDSP' OR name ILIKE '%TDS Payable%')
     LIMIT 1;
   
     RETURN v_acc_id;  -- NULL if not found — caller treats that as "TDS not configured"
