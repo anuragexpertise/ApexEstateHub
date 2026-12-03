@@ -213,4 +213,40 @@ def register_account_callbacks(app):
             device_service.clear_cookie()
         return _toast(ok, msg)
 
+    # ── 6. Logout from Account Settings → login stage 2 ───────────
+    @app.callback(
+        Output("auth-store",   "data",    allow_duplicate=True),
+        Output("url",          "pathname",allow_duplicate=True),
+        Output("toast-store",  "data",    allow_duplicate=True),
+        Output("login-modal",  "is_open", allow_duplicate=True),
+        Output("login-stage-1", "style", allow_duplicate=True),
+        Output("login-stage-2", "style", allow_duplicate=True),
+        Input("account-settings-logout-btn", "n_clicks"),
+        State("auth-store", "data"),
+        prevent_initial_call=True,
+    )
+    @require_session
+    def handle_account_settings_logout(n, auth):
+        if not n:
+            raise PreventUpdate
+        print("\n🚪 Logout from Account Settings")
+        sid = (auth or {}).get("society_id")
+        try:
+            from app.services import device_service
+            device_service.sign_out_this_device()
+        except Exception:  # noqa: BLE001, S110
+            pass
+        try:
+            from flask_login import logout_user
+            logout_user()
+        except Exception:  # noqa: BLE001, S110
+            pass
+        new_auth = {"society_id": sid, "authenticated": False} if sid else None
+        return (
+            new_auth, "/dashboard/",
+            {"type": "success", "message": "Signed out"},
+            True,
+            {"display": "none"}, {"display": "block"},
+        )
+
     print("  ✓ Account callbacks registered")
