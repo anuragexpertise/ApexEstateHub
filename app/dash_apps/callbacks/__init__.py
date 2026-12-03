@@ -2,8 +2,8 @@
 # app/dash_apps/callbacks/__init__.py
 # ============================================================
 # Changes vs previous version:
-#   - Added registration of noc_callbacks (NOC Print/PDF/Email)
-#     as step 10, before debug callbacks.
+#   - Print / Save as PDF / Email for every document card is one factory
+#     (document_actions_callbacks); the per-card modules were removed.
 #   - admin_callbacks (step 11) fully pruned — validate_qr_code_admin
 #     moved to qr_callbacks.py's validate_manual_qr_scoped; remaining
 #     callbacks (update_society_count, update_recent_societies,
@@ -39,8 +39,7 @@ def register_callbacks(app):
         "form_inspector_callbacks",   
         # "setup_wizard_callbacks",     # 9. Setup Wizard — merged into Onboarding Hub (onboarding_service.submit_setup_draft / onboarding_callbacks)
         "debug_callbacks",            # 10. Debug
-        "noc_callbacks",              # 10. NOC card buttons
-        "agreement_callbacks",        # 10b. Agreement card buttons
+        "document_actions_callbacks", # 10a. Print / Save as PDF / Email for every printable document (+ shared e-mail dialog)
         "onboarding_callbacks",       # 10b2. Onboarding Hub (plan v5): seat committee, annexes, sign
         "adviser_portal_callbacks",   # 10b4. adviser portal: masked, logged ledger export
         "privacy_callbacks",          # 10b3. DPDP privacy notice gate + rights register
@@ -50,11 +49,6 @@ def register_callbacks(app):
         "signature_callbacks",        # 10c. Sign / Decline panel (NOC, agreements, resolutions...)
         "admin_callbacks",            # 11. Admin callbacks
         "form_autofill_callbacks",    # 12. Form autofill
-        "receipt_callbacks",          # 13. Receipt buttons
-        "event_ticket_callbacks",     # 13b. Event Ticket buttons
-        "vendor_pass_callbacks",      # 13c. Vendor Pass buttons
-        "expense_callbacks",          # 13d. Expense buttons
-        "financial_statements_callbacks",  # 13e. 6 Statements buttons
         "fund_management_callbacks",     # 13f. Fund Management (admin only)
         "up_compliance_callbacks",       # 13g. UP AOA Compliance (admin only)
         "master_rules_callbacks",        # 13h. AOA Rule Editor (master only)

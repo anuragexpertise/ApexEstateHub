@@ -35,12 +35,6 @@
     "callback:adviser_portal_callbacks.py::adviser_export": {
       "classification": "legacy-gated"
     },
-    "callback:agreement_callbacks.py::_stamp_agreement_emailed": {
-      "classification": "unclassified"
-    },
-    "callback:agreement_callbacks.py::_stamp_agreement_printed": {
-      "classification": "unclassified"
-    },
     "callback:assign_to_callbacks.py::clear_selections": {
       "classification": "exempt",
       "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
@@ -266,6 +260,15 @@
     "callback:dispute_callbacks.py::_raise": {
       "classification": "legacy-gated"
     },
+    "callback:document_actions.py::_after_print": {
+      "classification": "legacy-gated"
+    },
+    "callback:document_actions.py::_save_pdf": {
+      "classification": "legacy-gated"
+    },
+    "callback:document_actions_callbacks.py::send_document_email": {
+      "classification": "legacy-gated"
+    },
     "callback:documents_callbacks.py::idoc_filter": {
       "classification": "legacy-gated"
     },
@@ -381,18 +384,6 @@
     "callback:drillin_callbacks.py::validate_pay_dues_bill_group": {
       "classification": "exempt",
       "reason": "Client-side-style field validation of the submitted values only; no DB access, no side effects; reviewed RWA3 PR5."
-    },
-    "callback:event_ticket_callbacks.py::_stamp_ticket_emailed": {
-      "classification": "unclassified"
-    },
-    "callback:event_ticket_callbacks.py::_stamp_ticket_printed": {
-      "classification": "unclassified"
-    },
-    "callback:expense_callbacks.py::_stamp_emailed": {
-      "classification": "unclassified"
-    },
-    "callback:expense_callbacks.py::_stamp_printed": {
-      "classification": "unclassified"
     },
     "callback:form_autofill_callbacks.py::suggest_particulars": {
       "classification": "unclassified"
@@ -662,15 +653,6 @@
     },
     "callback:master_tests_callbacks.py::start_run_all": {
       "classification": "legacy-gated"
-    },
-    "callback:noc_callbacks.py::_archive_noc_pdf": {
-      "classification": "legacy-gated"
-    },
-    "callback:noc_callbacks.py::_stamp_noc_emailed": {
-      "classification": "unclassified"
-    },
-    "callback:noc_callbacks.py::_stamp_noc_printed": {
-      "classification": "unclassified"
     },
     "callback:onboarding_callbacks.py::onb_adviser_appoint": {
       "classification": "legacy-gated"
@@ -990,12 +972,6 @@
     "callback:ratification_callbacks.py::_verify_instrument": {
       "classification": "legacy-gated"
     },
-    "callback:receipt_callbacks.py::_stamp_emailed": {
-      "classification": "unclassified"
-    },
-    "callback:receipt_callbacks.py::_stamp_printed": {
-      "classification": "unclassified"
-    },
     "callback:security_callbacks.py::call_presumed_visitor": {
       "classification": "unclassified"
     },
@@ -1299,6 +1275,6 @@
       "classification": "unclassified"
     }
   },
-  "unclassified_baseline": 126,
+  "unclassified_baseline": 116,
   "version": 1
 }

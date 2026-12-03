@@ -161,15 +161,15 @@ def test_poll_create_ignores_browser_auth_store(monkeypatch):
 
 
 def test_stamp_callbacks_all_use_owner_scoped_helper():
-    """No callback may UPDATE last_printed_at/last_emailed_at itself; all ten
-    go through stamp_document(), which adds tenant AND owner scoping."""
+    """No callback may UPDATE last_printed_at/last_emailed_at itself; both
+    shared stamp sites (print, e-mail) go through stamp_document(), which adds tenant AND owner scoping."""
     calls = 0
     for f in CALLBACKS.glob("*.py"):
         src = f.read_text()
         assert not re.search(r"UPDATE\s+\w+\s+SET\s+last_(?:printed|emailed)_at", src), \
             f"{f.name}: raw stamp UPDATE bypasses stamp_document()"
         calls += len(re.findall(r"stamp_document\(", src))
-    assert calls == 10
+    assert calls == 2
 
 
 class _RecDB:

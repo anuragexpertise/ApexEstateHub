@@ -1,6 +1,6 @@
 # app/services/mailer.py
 """
-Minimal SMTP sender.
+Minimal SMTP sender (plain-text body, optional attachments).
 
 Uses the SMTP_* settings already defined in app/config.py. When SMTP_HOST is
 not configured, send_email() returns False and the caller decides what to do
@@ -23,8 +23,12 @@ def smtp_configured() -> bool:
     return bool(Config.SMTP_HOST)
 
 
-def send_email(to_addr: str, subject: str, body: str) -> bool:
-    """Send a plain-text email. Returns True only if the SMTP server accepted it."""
+def send_email(to_addr: str, subject: str, body: str, attachments=None) -> bool:
+    """
+    Send a plain-text email, optionally with attachments. Returns True only if the SMTP server accepted it.
+
+    attachments: an iterable of (filename, data: bytes, mimetype) such as ("Receipt_12.pdf", pdf_bytes, "application/pdf").
+    """
     if not smtp_configured() or not to_addr:
         return False
     msg = EmailMessage()
@@ -32,6 +36,9 @@ def send_email(to_addr: str, subject: str, body: str) -> bool:
     msg["To"] = to_addr
     msg["Subject"] = subject
     msg.set_content(body)
+    for filename, data, mimetype in attachments or ():
+        maintype, _, subtype = (mimetype or "application/octet-stream").partition("/")
+        msg.add_attachment(data, maintype=maintype or "application", subtype=subtype or "octet-stream", filename=filename)
     try:
         with smtplib.SMTP(Config.SMTP_HOST, Config.SMTP_PORT, timeout=15) as smtp:
             smtp.ehlo()
