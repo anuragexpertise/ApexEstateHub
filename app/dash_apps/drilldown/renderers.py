@@ -1967,7 +1967,7 @@ def _render_profile_card_inner(card_id: str, title: str, icon: str,
     # Branding (2026-08): also adds Print/Save as PDF/Email buttons — event
     # tickets previously had no print/download flow at all, only this
     # in-app QR view. Buttons reuse the same letterhead as receipts/NOCs
-    # (print_letterhead.py); see event_ticket_callbacks.py.
+    # (print_letterhead.py); see document_actions.py.
     event_ticket_qr_section = []
     if entity == "event_ticket" and pk_val:
         try:
@@ -1994,25 +1994,31 @@ def _render_profile_card_inner(card_id: str, title: str, icon: str,
                     (qr_society_id,), fetch_one=True,
                 ) or {}
                 letterhead = get_letterhead_assets(society_row, qr_society_id)
-                ticket_print_data = {
-                    "id": pk_val,
-                    "event_title": record_dict.get("event_title", "Event"),
-                    "event_date": str(record_dict.get("event_date") or ""),
-                    "event_time": str(record_dict.get("event_time") or ""),
-                    "venue": record_dict.get("venue", ""),
-                    "booking_reference": record_dict.get("booking_reference", ""),
-                    "ticket_type": record_dict.get("ticket_type", ""),
-                    "status": status,
-                    "qr_url": qr_img, "qr_payload": qr_payload, "qr_caption": QR_CAPTION,
-                    "society_name": letterhead["society_name"], "society_address": letterhead["society_address"],
-                    "logo_url": letterhead["logo_url"], "background_url": letterhead["background_url"],
-                    "signature_url": letterhead["signature_url"], "secretary_name": letterhead["secretary_name"],
-                    "is_provisional": is_provisional,
-                }
+                from app.dash_apps.callbacks.document_actions import document_actions
+                from app.services import document_spec as ds
+                _t_title = record_dict.get("event_title", "Event")
+                _t_rows = [
+                    ("Ticket Type", record_dict.get("ticket_type", "")),
+                    ("Date & Time", f"{record_dict.get('event_date') or ''} {record_dict.get('event_time') or ''}".strip()),
+                    ("Venue", record_dict.get("venue", "")),
+                    ("Status", (status or "active").upper()),
+                ]
+                doc_store, doc_buttons = document_actions(
+                    "event-ticket",
+                    ds.new_spec(
+                        kind="event-ticket", title=f"{_t_title} — Ticket", filename=f"Ticket_{pk_val}",
+                        society_id=qr_society_id, letterhead=letterhead,
+                        blocks=[ds.heading(_t_title),
+                                ds.note(f"Booking Ref: {record_dict.get('booking_reference', '')}"),
+                                *([ds.note("Provisional - Subject to realization of funds")] if is_provisional else []),
+                                ds.rows(_t_rows)],
+                        qr_url=qr_img, qr_caption=QR_CAPTION, subject=f"Ticket - {_t_title}",
+                        stamp={"table": "event_ticket_items", "id": pk_val}),
+                    email_label="Email Ticket", size="sm", bordered=False, margin_top="10px")
 
                 event_ticket_qr_section.append(
                     html.Div([
-                        dcc.Store(id="event-ticket-print-data", data=ticket_print_data, storage_type="memory"),
+                        doc_store,
                         html.Div([
                             html.I(className="fas fa-qrcode",
                                    style={"color": "#aaa", "fontSize": "10px",
@@ -2047,26 +2053,7 @@ def _render_profile_card_inner(card_id: str, title: str, icon: str,
                             style={"fontSize": "10px", "color": color,
                                    "fontWeight": "600", "marginTop": "4px"},
                         ),
-                        html.Div([
-                            html.Button(
-                                [html.I(className="fas fa-print me-2"), "Print"],
-                                id="event-ticket-btn-print", n_clicks=0,
-                                className="btn btn-outline-primary btn-sm",
-                                style={"borderRadius": "10px", "fontWeight": "600"},
-                            ),
-                            html.Button(
-                                [html.I(className="fas fa-file-pdf me-2"), "Save as PDF"],
-                                 id="event-ticket-btn-pdf", n_clicks=0,
-                                className="btn btn-outline-danger btn-sm",
-                                style={"borderRadius": "10px", "fontWeight": "600"},
-                            ),
-                            html.Button(
-                                [html.I(className="fas fa-envelope me-2"), "Email Ticket"],
-                                id="event-ticket-btn-email", n_clicks=0,
-                                className="btn btn-outline-info btn-sm",
-                                style={"borderRadius": "10px", "fontWeight": "600"},
-                            ),
-                        ], style={"display": "flex", "gap": "8px", "flexWrap": "wrap", "marginTop": "10px"}),
+                        doc_buttons,
                     ], style={
                         "marginBottom": "12px", "padding": "10px",
                         "background": "rgba(248,251,255,0.7)",
@@ -2132,21 +2119,25 @@ def _render_profile_card_inner(card_id: str, title: str, icon: str,
                     fetch_one=True,
                 ) or {}
                 letterhead = get_letterhead_assets(society_row, qr_society_id)
-                vendor_pass_print_data = {
-                    "id": vendor_pk,
-                    "vendor_name": vendor_name,
-                    "service_type": service_type,
-                    "pass_type": pass_row.get("pass_type",""),
-                    "issued_date": str(pass_row.get("issued_date") or ""),
-                    "valid_until": str(pass_row.get("valid_until") or ""),
-                    "qr_url": qr_img, "qr_payload": qr_payload, "qr_caption": QR_CAPTION,
-                    "society_name": letterhead["society_name"], "society_address": letterhead["society_address"],
-                    "logo_url": letterhead["logo_url"], "background_url": letterhead["background_url"],
-                    "signature_url": letterhead["signature_url"], "secretary_name": letterhead["secretary_name"],
-                }
+                from app.dash_apps.callbacks.document_actions import document_actions
+                from app.services import document_spec as ds
+                _vp_name = vendor_name or "Vendor Pass"
+                vp_store, vp_buttons = document_actions(
+                    "vendor-pass",
+                    ds.new_spec(
+                        kind="vendor-pass", title=f"Vendor Pass — {vendor_name}", filename=f"VendorPass_{vendor_pk}",
+                        society_id=qr_society_id, letterhead=letterhead,
+                        blocks=[ds.heading(_vp_name),
+                                ds.note(f"Service: {service_type or '—'}"),
+                                ds.rows([("Pass Type", pass_row.get("pass_type") or "—"),
+                                         ("Issued Date", str(pass_row.get("issued_date") or "—")),
+                                         ("Valid Until", str(pass_row.get("valid_until") or "—")),
+                                         ("Status", "ACTIVE")])],
+                        qr_url=qr_img, qr_caption=QR_CAPTION, subject=f"Vendor Pass - {_vp_name}"),
+                    email_label="Email Pass", size="sm", bordered=False, margin_top="10px")
                 vendor_pass_section.append(
                     html.Div([
-                        dcc.Store(id="vendor-pass-print-data", data=vendor_pass_print_data, storage_type="memory"),
+                        vp_store,
                         html.Div([
                             html.I(className="fas fa-id-card",
                                    style={"color": "#aaa", "fontSize": "10px",
@@ -2170,26 +2161,7 @@ def _render_profile_card_inner(card_id: str, title: str, icon: str,
                             "fontSize": "10px", "color": "#7d8ea3",
                             "fontFamily": "monospace", "marginTop": "4px",
                         }),
-                        html.Div([
-                            html.Button(
-                                [html.I(className="fas fa-print me-2"), "Print"],
-                                id="vendor-pass-btn-print", n_clicks=0,
-                                className="btn btn-outline-primary btn-sm",
-                                style={"borderRadius": "10px", "fontWeight": "600"},
-                            ),
-                            html.Button(
-                            [html.I(className="fas fa-file-pdf me-2"), "Save as PDF"],
-                            id="vendor-pass-btn-pdf", n_clicks=0,
-                                className="btn btn-outline-danger btn-sm",
-                                style={"borderRadius": "10px", "fontWeight": "600"},
-                            ),
-                            html.Button(
-                                [html.I(className="fas fa-envelope me-2"), "Email Pass"],
-                                id="vendor-pass-btn-email", n_clicks=0,
-                                className="btn btn-outline-info btn-sm",
-                                style={"borderRadius": "10px", "fontWeight": "600"},
-                            ),
-                        ], style={"display": "flex", "gap": "8px", "flexWrap": "wrap", "marginTop": "10px"}),
+                        vp_buttons,
                     ], style={
                         "marginBottom": "12px", "padding": "10px",
                         "background": "rgba(248,251,255,0.7)",
@@ -2589,65 +2561,46 @@ def _render_profile_card_inner(card_id: str, title: str, icon: str,
                 ], className="text-success mt-2")
             )
 
-        poll_print_data = {}
         if show_results:
             try:
+                from app.dash_apps.callbacks.document_actions import document_actions
                 from app.dash_apps.callbacks.print_letterhead import (
                     QR_CAPTION,
                     get_letterhead_assets,
                 )
+                from app.services import document_spec as ds
                 from app.services.qr_service import generate_qr_code
                 qr_society_id = record_dict.get("society_id") or society_id
-                qr_img, qr_payload = generate_qr_code(qr_society_id, "POL", pk_val)
+                qr_img, _qr_payload = generate_qr_code(qr_society_id, "POL", pk_val)
                 society_row = db._execute(
                     "SELECT name, address, logo, login_background, secretary_sign, secretary_name "
                     "FROM societies WHERE id = %s",
                     (qr_society_id,), fetch_one=True,
                 ) or {}
                 letterhead = get_letterhead_assets(society_row, qr_society_id)
-                poll_print_data = {
-                    "id": pk_val,
-                    "title": title,
-                    "description": record_dict.get("description", ""),
-                    "status": poll_status,
-                    "total_votes": total_votes,
-                    "choices": choices,
-                    "vote_counts": vote_counts,
-                    "qr_url": qr_img, "qr_payload": qr_payload, "qr_caption": QR_CAPTION,
-                    "society_name": letterhead["society_name"], "society_address": letterhead["society_address"],
-                    "logo_url": letterhead["logo_url"], "background_url": letterhead["background_url"],
-                    "signature_url": letterhead["signature_url"], "secretary_name": letterhead["secretary_name"],
-                }
+                _vc = vote_counts if isinstance(vote_counts, dict) else {}
+                _poll_rows = []
+                for _i, _ch in enumerate(choices):
+                    _cnt = int(_vc.get(f"choice_{_i + 1}") or 0)
+                    _pct = (_cnt / total_votes * 100) if total_votes else 0
+                    _poll_rows.append([str(_ch), ds.cell(f"{_cnt} votes ({_pct:.1f}%)", a="right", b=True)])
+                _poll_blocks = [ds.heading(f"Poll: {title}"),
+                                ds.note(f"Status: {(poll_status or 'active').upper()}", tone="muted")]
+                if record_dict.get("description"):
+                    _poll_blocks.append(ds.text(record_dict.get("description")))
+                _poll_blocks += [ds.table([], _poll_rows), ds.note(f"Total Votes: {total_votes or 0}", tone="muted")]
+                poll_store, poll_buttons = document_actions(
+                    "poll",
+                    ds.new_spec(
+                        kind="poll", title=f"{title} — Poll Record", filename=f"Poll_{pk_val}", society_id=qr_society_id,
+                        letterhead=letterhead, blocks=_poll_blocks, qr_url=qr_img or "", qr_caption=QR_CAPTION,
+                        subject=f"Poll Record: {title}",
+                        blocked="" if poll_status == "results_declared" else "Poll results are not declared yet."),
+                    email_label="Email Poll", bordered=False, margin_top="0")
+                _poll_ui.append(html.Div([poll_store, poll_buttons], style={
+                    "marginTop": "10px", "paddingTop": "10px", "borderTop": "1px dashed #ddd"}))
             except Exception as e:  # noqa: BLE001
                 print(f"⚠️  poll QR/letterhead render failed: {e}")
-                poll_print_data = {}
-
-        if show_results:
-            _poll_ui.append(
-                html.Div([
-                    html.Button(
-                        [html.I(className="fas fa-print me-2"), "Print"],
-                        id="poll-btn-print", n_clicks=0,
-                        className="btn btn-outline-primary",
-                        style={"borderRadius": "10px", "fontWeight": "600"}
-                    ),
-                    html.Button(
-                        [html.I(className="fas fa-file-pdf me-2"), "Save as PDF"],
-                        id="poll-btn-pdf", n_clicks=0,
-                        className="btn btn-outline-danger",
-                        style={"borderRadius": "10px", "fontWeight": "600"}
-                    ),
-                    html.Button(
-                        [html.I(className="fas fa-envelope me-2"), "Email Poll"],
-                        id="poll-btn-email", n_clicks=0,
-                        className="btn btn-outline-info",
-                        style={"borderRadius": "10px", "fontWeight": "600"}
-                    ),
-                    dcc.Store(id="poll-print-data", data=poll_print_data, storage_type="memory"),
-                ], style={"display": "flex", "gap": "10px", "flexWrap": "wrap",
-                          "marginTop": "10px", "paddingTop": "10px",
-                          "borderTop": "1px dashed #ddd"})
-            )
 
     # ── Universal Entity Banner ──────────────────────────────────────────────────
     _entity_banner = []
@@ -5048,6 +5001,8 @@ def render_financial_statements_card(
     (the letterhead header navy). Previously #2c3e50 which clashed with the
     rest of the portal palette.
     """
+    from app.dash_apps.callbacks.document_actions import document_action_buttons, document_store
+    from app.services import document_spec as ds
     color = "#15304f"
 
     # Extract datasets flexibly for 3-arg or 4-arg calls
@@ -5192,27 +5147,7 @@ html.Strong("6 Statements", style={"fontSize": "14px"}),
                 # it away, it is gone. Real encryption needs a server-side
                 # step (pikepdf/qpdf) on a route that streams the PDF, which
                 # the browser-side html2pdf pipeline cannot provide.
-                dbc.Button(
-                    [html.I(className="fas fa-print me-2"), "Print"],
-                    id="fin-stmt-btn-print",
-                    size="sm", color="secondary", outline=True,
-                    style={"borderRadius": "10px", "fontWeight": "600", "fontSize": "11px",
-                           "marginBottom": "12px", "marginRight": "8px"},
-                ),
-                dbc.Button(
-                    [html.I(className="fas fa-lock me-2"), "Save as PDF"],
-                    id="fin-stmt-btn-pdf",
-                    size="sm", color="danger", outline=True,
-                    style={"borderRadius": "10px", "fontWeight": "600", "fontSize": "11px",
-                           "marginBottom": "12px", "marginRight": "8px"},
-                ),
-                dbc.Button(
-                    [html.I(className="fas fa-envelope me-2"), "Email"],
-                    id="fin-stmt-btn-email",
-                    size="sm", color="info", outline=True,
-                    style={"borderRadius": "10px", "fontWeight": "600", "fontSize": "11px",
-                           "marginBottom": "12px"},
-                ),
+                document_action_buttons("fin-stmt", "Email", size="sm", bordered=False, margin_top="0", disabled=bool(error)),
             ]) if selected_fy else None,
         ], style={"display": "flex", "justifyContent": "space-between", "alignItems": "flex-start", "flexWrap": "wrap"}),
     ], style={"padding": "12px 16px",
@@ -6320,19 +6255,12 @@ html.Strong("6 Statements", style={"fontSize": "14px"}),
             f'{balance_note}'
         )
 
-    fin_letterhead_data = {
-        "society_name": society_name,
-        "society_address": _society_row.get("address", ""),
-        "logo_url": _letterhead["logo_url"],
-        "background_url": _letterhead["background_url"],
-        "signature_url": _letterhead["signature_url"],
-        "secretary_name": _letterhead["secretary_name"],
-        "qr_url": _fin_qr_url,
-        "qr_caption": QR_CAPTION,
-        "fy": selected_fy,
-        "filename": f"4Statements_FY{selected_fy}-{(selected_fy or 2026)+1}",
-        "bodyHtml": _build_fin_stmts_body_html(),
-    }
+    fin_spec = ds.new_spec(
+        kind="fin-stmt", title=f"6 Statements — FY {selected_fy or ''}",
+        filename=f"4Statements_FY{selected_fy}-{(selected_fy or 2026)+1}", society_id=society_id,
+        letterhead=dict(_letterhead, society_name=society_name, society_address=_society_row.get("address", "")),
+        blocks=ds.html_to_blocks(_build_fin_stmts_body_html()), qr_url=_fin_qr_url, qr_caption=QR_CAPTION,
+        orientation="landscape", width="1000px", subject=f"6 Statements — FY {selected_fy or ''} - {society_name}")
 
     auth_block = html.Div([
         html.Div([
@@ -6366,7 +6294,7 @@ html.Strong("6 Statements", style={"fontSize": "14px"}),
     body = html.Div([
         no_data_banner,
         holdings_preview, deposits_preview, dep_preview, ie_preview, funds_preview, bs_preview, auth_block,
-        dcc.Store(id="fin-stmt-letterhead-data", data=fin_letterhead_data, storage_type="memory"),
+        document_store("fin-stmt", fin_spec),
     ], style={"padding": "16px"})
 
     return html.Div([
@@ -7886,13 +7814,23 @@ def render_noc_card(apt: dict, society: dict,
             qr_url = qr_img or ""
         except Exception as e:  # noqa: BLE001
             print(f"⚠️  NOC QR render failed: {e}")
-    noc_letterhead_data = {
-        "id": (noc_record or {}).get("id"),
-        "society_name": society_nm, "society_address": society.get("address", ""),
-        "logo_url": letterhead["logo_url"], "background_url": letterhead["background_url"],
-        "signature_url": letterhead["signature_url"], "secretary_name": letterhead["secretary_name"],
-        "qr_url": qr_url, "qr_caption": QR_CAPTION, "certificate_no": cert_no,
-    }
+    from app.dash_apps.callbacks.document_actions import document_actions
+    from app.services import document_spec as ds
+    noc_id = (noc_record or {}).get("id")
+    flat_no_safe = flat_no.replace(" ", "_")
+    # Not eligible (dues outstanding): the preview is shown, but the document may not be printed / saved / e-mailed.
+    # `blocked` is signed into the spec, so the server refuses it too, not just the disabled buttons.
+    doc_store, doc_buttons = document_actions(
+        "noc",
+        ds.new_spec(
+            kind="noc", title=f"NOC {cert_no}", filename=f"NOC_{flat_no_safe}", society_id=society_id,
+            letterhead=dict(letterhead, society_name=society_nm, society_address=society.get("address", "")),
+            blocks=[ds.text(noc_text, editable=True, title="NO OBJECTION CERTIFICATE", title_size=24, size=11)],
+            qr_url=qr_url, qr_caption=QR_CAPTION, subject=f"No Objection Certificate {cert_no} - {society_nm}",
+            stamp={"table": "nocs", "id": noc_id} if noc_id else None,
+            archive={"kind": "noc", "id": noc_id} if noc_id else None,
+            blocked="" if eligible else "This apartment has outstanding dues. Clear them before printing the NOC."),
+        email_label="Email NOC", disabled=not eligible, margin_top="10px")
 
     # Eligibility banner
     if not eligible:
@@ -7910,11 +7848,9 @@ def render_noc_card(apt: dict, society: dict,
         ], color="success", style={"fontSize": "12px", "borderRadius": "10px",
                                    "padding": "8px 14px", "marginBottom": "12px"})
 
-    flat_no_safe = flat_no.replace(" ", "_")
-
     return dbc.Card([
         dcc.Store(id="noc-flat-store", data=flat_no_safe, storage_type="memory"),
-        dcc.Store(id="noc-letterhead-data", data=noc_letterhead_data, storage_type="memory"),
+        doc_store,
         dbc.CardHeader(
             html.Div([
                 html.Div(html.I(className="fas fa-certificate",
@@ -7956,41 +7892,7 @@ def render_noc_card(apt: dict, society: dict,
                     "boxShadow": "inset 0 1px 4px rgba(0,0,0,0.04)",
                 },
             ),
-            # Action buttons — clientside callbacks. Disabled when not
-            # eligible: printing/saving/emailing a NOC for an apartment
-            # with outstanding dues should not be possible from the UI,
-            # even though the (preview) text is still shown above.
-            html.Div([
-                html.Button(
-                    [html.I(className="fas fa-print me-2"), "Print"],
-                    id="noc-btn-print",
-                    n_clicks=0,
-                    disabled=not eligible,
-                    className="btn btn-outline-primary",
-                    style={"borderRadius": "10px", "fontWeight": "600",
-                           **({"opacity": "0.5", "cursor": "not-allowed"} if not eligible else {})},
-                ),
-                html.Button(
-                    [html.I(className="fas fa-file-pdf me-2"), "Save as PDF"],
-                    id="noc-btn-pdf",
-                    n_clicks=0,
-                    disabled=not eligible,
-                    className="btn btn-outline-danger",
-                    style={"borderRadius": "10px", "fontWeight": "600",
-                           **({"opacity": "0.5", "cursor": "not-allowed"} if not eligible else {})},
-                ),
-                html.Button(
-                    [html.I(className="fas fa-envelope me-2"), "Email NOC"],
-                    id="noc-btn-email",
-                    n_clicks=0,
-                    disabled=not eligible,
-                    className="btn btn-outline-info",
-                    style={"borderRadius": "10px", "fontWeight": "600",
-                           **({"opacity": "0.5", "cursor": "not-allowed"} if not eligible else {})},
-                ),
-            ], style={"display": "flex", "gap": "10px", "flexWrap": "wrap",
-                      "marginTop": "10px", "paddingTop": "10px",
-                      "borderTop": "1px solid rgba(120,148,181,0.15)"}),
+            doc_buttons,
             _signature_panel_for("noc", (noc_record or {}).get("id")),
         ], style={"padding": "14px 16px"}),
     ], style={"borderRadius": "16px", "border": f"1px solid {color}22",
@@ -8113,21 +8015,26 @@ def render_agreement_card(society: dict, agreement_record: dict) -> html.Div:
     from app.dash_apps.callbacks.print_letterhead import get_letterhead_assets
     society_id = society.get("id")
     letterhead = get_letterhead_assets(society, society_id)
-    agreement_letterhead_data = {
-        "id": (agreement_record or {}).get("id"),
-        "society_name": society_nm, "society_address": society_addr,
-        "secretary_email": society.get("secretary_email") or "",
-        "logo_url": letterhead["logo_url"], "background_url": letterhead["background_url"],
-        # No signatureUrl/secretaryName/qrUrl passed through here — the
-        # shared letterhead's single-signatory footer is deliberately left
-        # empty (it collapses cleanly with no assets, same as NOC does for
-        # a not-yet-eligible preview) since the two-party execution block
-        # is already embedded in the body text above.
-        "agreement_no": agreement_no,
-    }
+    from app.dash_apps.callbacks.document_actions import document_actions
+    from app.services import document_spec as ds
+    agreement_id = (agreement_record or {}).get("id")
+    # The two-party execution block is inside the text, so there is no single-signatory / QR footer. Save as PDF and Email
+    # deliver the sealed archive copy with all annexes (document_archive.archive_agreement) once annexes A-E are sealed, and a
+    # plain PDF of this text before that.
+    doc_store, doc_buttons = document_actions(
+        "agreement",
+        ds.new_spec(
+            kind="agreement", title=f"Agreement - {agreement_no}", filename=f"Agreement_{agreement_no}", society_id=society_id,
+            letterhead=dict(letterhead, society_name=society_nm, society_address=society_addr),
+            blocks=[ds.text(agreement_text, editable=True, title="ESTATEHUB SOFTWARE LICENSE", title_starts=True, title_size=18, size=11)],
+            footer=False, width="720px", email_to=society.get("secretary_email") or "",
+            subject=f"EstateHub Agreement {agreement_no} - {society_nm}",
+            stamp={"table": "society_agreements", "id": agreement_id} if agreement_id else None,
+            archive={"kind": "agreement", "id": agreement_id} if agreement_id else None),
+        email_label="Email Agreement", margin_top="10px")
 
     return dbc.Card([
-        dcc.Store(id="agreement-letterhead-data", data=agreement_letterhead_data, storage_type="memory"),
+        doc_store,
         dbc.CardHeader(
             html.Div([
                 html.Div(html.I(className="fas fa-file-signature",
@@ -8151,12 +8058,13 @@ def render_agreement_card(society: dict, agreement_record: dict) -> html.Div:
                 "Society setup completed — review and print this Agreement for your records.",
             ], color="success", style={"fontSize": "12px", "borderRadius": "10px",
                                        "padding": "8px 14px", "marginBottom": "12px"}),
-            dbc.Label("Edit Agreement text below before printing:",
+            dbc.Label("Agreement text (read-only — the PDF and e-mail carry the issued wording):",
                       style={"fontSize": "11px", "color": "#7d8ea3",
                              "fontWeight": "600", "marginBottom": "4px"}),
             dbc.Textarea(
                 id="agreement-textarea",
                 value=agreement_text,
+                readonly=True,
                 style={
                     "width": "100%",
                     "minHeight": "320px",
@@ -8172,28 +8080,7 @@ def render_agreement_card(society: dict, agreement_record: dict) -> html.Div:
                     "boxShadow": "inset 0 1px 4px rgba(0,0,0,0.04)",
                 },
             ),
-            html.Div([
-                html.Button(
-                    [html.I(className="fas fa-print me-2"), "Print"],
-                    id="agreement-btn-print", n_clicks=0,
-                    className="btn btn-outline-primary",
-                    style={"borderRadius": "10px", "fontWeight": "600"},
-                ),
-                html.Button(
-                    [html.I(className="fas fa-file-pdf me-2"), "Save as PDF"],
-                    id="agreement-btn-pdf", n_clicks=0,
-                    className="btn btn-outline-danger",
-                    style={"borderRadius": "10px", "fontWeight": "600"},
-                ),
-                html.Button(
-                    [html.I(className="fas fa-envelope me-2"), "Email Agreement"],
-                    id="agreement-btn-email", n_clicks=0,
-                    className="btn btn-outline-info",
-                    style={"borderRadius": "10px", "fontWeight": "600"},
-                ),
-            ], style={"display": "flex", "gap": "10px", "flexWrap": "wrap",
-                      "marginTop": "10px", "paddingTop": "10px",
-                      "borderTop": "1px solid rgba(120,148,181,0.15)"}),
+            doc_buttons,
             _signature_panel_for("agreement", (agreement_record or {}).get("id")),
         ], style={"padding": "14px 16px"}),
     ], style={"borderRadius": "16px", "border": f"1px solid {color}22",
@@ -8206,11 +8093,9 @@ def render_agreement_card(society: dict, agreement_record: dict) -> html.Div:
 
 def render_receipt_card(receipt: dict, society: dict) -> html.Div:
     """
-    Read-only formatted receipt + Print/Save-as-HTML/Email buttons, same
-    clientside-callback pattern as render_noc_card (see receipt_callbacks.py)
-    but built from structured fields via a hidden JSON dcc.Store
-    (id="receipt-print-data") rather than an editable textarea — a receipt
-    is a record of what was already collected, not something to edit here.
+    Read-only formatted receipt + Print / Save as PDF / Email buttons. The document is a
+    signed spec (document_spec.py) in dcc.Store id="receipt-doc"; see document_actions.py.
+    A receipt is a record of what was already collected, not something to edit here.
     """
     from datetime import date as _date
 
@@ -8258,17 +8143,25 @@ def render_receipt_card(receipt: dict, society: dict) -> html.Div:
     except Exception as e:  # noqa: BLE001
         print(f"⚠️  GST authority lookup failed: {e}")
 
-    print_data = {
-        "gst_exempt_authority": gst_authority,
-        "receipt_no": receipt_no, "date": r_date, "payer": payer,
-        "role": role_lbl, "particulars": particulars, "account": account,
-        "amount": f"{amount:,.2f}", "mode": mode, "ref": ref, "status": status,
-        "society_name": society_nm, "society_address": society_addr,
-        "logo_url": letterhead["logo_url"], "background_url": letterhead["background_url"],
-        "signature_url": letterhead["signature_url"], "secretary_name": letterhead["secretary_name"],
-        "qr_url": qr_url, "qr_caption": QR_CAPTION,
-        "is_provisional": (receipt.get("status") in ("pending", "unverified")),
-    }
+    from app.dash_apps.callbacks.document_actions import document_actions
+    from app.services import document_spec as ds
+
+    is_prov = receipt.get("status") in ("pending", "unverified")
+    body_rows = [("Date", r_date), ("Received From", f"{payer} ({role_lbl})"), ("Particulars", particulars), ("Account", account)]
+    if gst_authority:
+        body_rows.append(("GST exemption authority", gst_authority))
+    body_rows += [("Amount", f"₹{amount:,.2f}"), ("Mode", mode + (f" — Ref: {ref}" if ref else "")), ("Status", status)]
+    doc_store, doc_buttons = document_actions(
+        "receipt",
+        ds.new_spec(
+            kind="receipt", title=f"Receipt #{receipt_no}", filename=f"Receipt_{receipt_no}", society_id=society_id,
+            letterhead=dict(letterhead, society_name=society_nm, society_address=society_addr),
+            blocks=[ds.heading(f"Receipt #{receipt_no}"),
+                    *([ds.note("Provisional - Subject to realization of funds")] if is_prov else []),
+                    ds.rows(body_rows)],
+            qr_url=qr_url, qr_caption=QR_CAPTION, subject=f"Receipt #{receipt_no} - {society_nm}",
+            stamp={"table": "receipts", "id": receipt_no}),
+        email_label="Email Receipt")
 
     def _row(label, value, value_style=None):
         value_style = value_style or {}
@@ -8278,7 +8171,7 @@ def render_receipt_card(receipt: dict, society: dict) -> html.Div:
         ], className="mb-2", style={"fontSize": "12px"})
 
     return dbc.Card([
-        dcc.Store(id="receipt-print-data", data=print_data, storage_type="memory"),
+        doc_store,
         dbc.CardHeader(
             html.Div([
                 html.Div(html.I(className="fas fa-receipt",
@@ -8317,28 +8210,7 @@ def render_receipt_card(receipt: dict, society: dict) -> html.Div:
                              "#27ae60" if receipt.get("status") == "confirmed" else "#15304f",
                 },
             ),
-            html.Div([
-                html.Button(
-                    [html.I(className="fas fa-print me-2"), "Print"],
-                    id="receipt-btn-print", n_clicks=0,
-                    className="btn btn-outline-primary",
-                    style={"borderRadius": "10px", "fontWeight": "600"},
-                ),
-                html.Button(
-                    [html.I(className="fas fa-file-pdf me-2"), "Save as PDF"],
-                    id="receipt-btn-pdf", n_clicks=0,
-                    className="btn btn-outline-danger",
-                    style={"borderRadius": "10px", "fontWeight": "600"},
-                ),
-                html.Button(
-                    [html.I(className="fas fa-envelope me-2"), "Email Receipt"],
-                    id="receipt-btn-email", n_clicks=0,
-                    className="btn btn-outline-info",
-                    style={"borderRadius": "10px", "fontWeight": "600"},
-                ),
-            ], style={"display": "flex", "gap": "10px", "flexWrap": "wrap",
-                      "marginTop": "16px", "paddingTop": "14px",
-                      "borderTop": "1px solid rgba(120,148,181,0.15)"}),
+            doc_buttons,
         ], style={"padding": "16px"}),
     ], style={"borderRadius": "16px", "border": f"1px solid {color}22",
               "boxShadow": f"0 10px 30px {color}18", "overflow": "hidden"})
@@ -8346,10 +8218,8 @@ def render_receipt_card(receipt: dict, society: dict) -> html.Div:
 
 def render_expense_card(expense: dict, society: dict) -> html.Div:
     """
-    Read-only formatted expense + Print/Save-as-HTML/Email buttons, same
-    clientside-callback pattern as render_receipt_card (see expense_callbacks.py)
-    built from structured fields via a hidden JSON dcc.Store
-    (id="expense-print-data") rather than an editable textarea.
+    Read-only formatted expense + Print / Save as PDF / Email buttons: the document is
+    a signed spec (document_spec.py) in dcc.Store id="expense-doc"; see document_actions.py.
     """
     from datetime import date as _date
 
@@ -8391,18 +8261,29 @@ def render_expense_card(expense: dict, society: dict) -> html.Div:
         rupee(amount * D(expense.get("tds_pct")) / 100) if tds_pct else Decimal(0))
     net_amount = amount - tds_amount
 
-    print_data = {
-        "expense_no": expense_no, "date": e_date, "payee": payee,
-        "role": role_lbl, "particulars": particulars, "account": account,
-        "amount": f"{amount:,.2f}", "mode": mode, "ref": ref, "status": status,
-        "tds_pct": tds_pct, "tds_section": tds_section, 
-        "tds_amount": f"{tds_amount:,.2f}", "net_amount": f"{net_amount:,.2f}",
-        "society_name": society_nm, "society_address": society_addr,
-        "logo_url": letterhead["logo_url"], "background_url": letterhead["background_url"],
-        "signature_url": letterhead["signature_url"], "secretary_name": letterhead["secretary_name"],
-        "qr_url": qr_url, "qr_caption": QR_CAPTION,
-        "is_provisional": (expense.get("status") in ("pending", "unverified")),
-    }
+    from app.dash_apps.callbacks.document_actions import document_actions
+    from app.services import document_spec as ds
+
+    is_prov = expense.get("status") in ("pending", "unverified")
+    body_rows = [("Date", e_date), ("Paid To", f"{payee} ({role_lbl})"), ("Particulars", particulars), ("Account", account)]
+    if tds_pct > 0:
+        body_rows += [("Gross Amount", f"₹{amount:,.2f}"),
+                      (f"TDS ({tds_pct}%{(' - ' + tds_section) if tds_section else ''})", f"- ₹{tds_amount:,.2f}"),
+                      ("Net Amount", f"₹{net_amount:,.2f}")]
+    else:
+        body_rows.append(("Amount", f"₹{amount:,.2f}"))
+    body_rows += [("Mode", mode + (f" — Ref: {ref}" if ref else "")), ("Status", status)]
+    doc_store, doc_buttons = document_actions(
+        "expense",
+        ds.new_spec(
+            kind="expense", title=f"Expense #{expense_no}", filename=f"Expense_{expense_no}", society_id=society_id,
+            letterhead=dict(letterhead, society_name=society_nm, society_address=society_addr),
+            blocks=[ds.heading(f"Expense #{expense_no}"),
+                    *([ds.note("Provisional - Subject to verification")] if is_prov else []),
+                    ds.rows(body_rows)],
+            qr_url=qr_url, qr_caption=QR_CAPTION, subject=f"Expense #{expense_no} - {society_nm}",
+            stamp={"table": "expenses", "id": expense_no}),
+        email_label="Email Expense")
 
     def _row(label, value):
         return dbc.Row([
@@ -8411,7 +8292,7 @@ def render_expense_card(expense: dict, society: dict) -> html.Div:
         ], className="mb-2", style={"fontSize": "12px"})
 
     return dbc.Card([
-        dcc.Store(id="expense-print-data", data=print_data, storage_type="memory"),
+        doc_store,
         dbc.CardHeader(
             html.Div([
                 html.Div(html.I(className="fas fa-file-invoice-dollar",
@@ -8444,28 +8325,7 @@ def render_expense_card(expense: dict, society: dict) -> html.Div:
             _row("Net Amount", f"₹{net_amount:,.2f}") if tds_pct > 0 else None,
             _row("Mode", mode + (f" — Ref: {ref}" if ref else "")),
             _row("Status", html.Span([status, html.Strong(" (Provisional - Subject to realization of funds)", style={"color": "#dc3545", "marginLeft": "5px"})]) if expense.get("status") in ("pending", "unverified") else status),
-            html.Div([
-                html.Button(
-                    [html.I(className="fas fa-print me-2"), "Print"],
-                    id="expense-btn-print", n_clicks=0,
-                    className="btn btn-outline-primary",
-                    style={"borderRadius": "10px", "fontWeight": "600"},
-                ),
-                html.Button(
-                    [html.I(className="fas fa-file-pdf me-2"), "Save as PDF"],
-                    id="expense-btn-pdf", n_clicks=0,
-                    className="btn btn-outline-danger",
-                    style={"borderRadius": "10px", "fontWeight": "600"},
-                ),
-                html.Button(
-                    [html.I(className="fas fa-envelope me-2"), "Email Expense"],
-                    id="expense-btn-email", n_clicks=0,
-                    className="btn btn-outline-info",
-                    style={"borderRadius": "10px", "fontWeight": "600"},
-                ),
-            ], style={"display": "flex", "gap": "10px", "flexWrap": "wrap",
-                      "marginTop": "16px", "paddingTop": "14px",
-                      "borderTop": "1px solid rgba(120,148,181,0.15)"}),
+            doc_buttons,
             *([_signature_panel_for("expense", expense.get("id"), approve_label="Approve")]
               if (expense.get("status") or "") == "pending" else []),
         ], style={"padding": "16px"}),

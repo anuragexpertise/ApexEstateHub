@@ -2180,8 +2180,6 @@ current list (54 entries; `print_letterhead.py` is a helper, not a module):
 "form_inspector_callbacks"     #    form fields
 #  "setup_wizard_callbacks"     # 9. intentionally disabled: merged into the Onboarding Hub
 "debug_callbacks"              # 10. KPI audit + SQL tester
-"noc_callbacks"                # 10. NOC print/PDF/email
-"agreement_callbacks"          # 10b. Agreement print/PDF/email
 "onboarding_callbacks"         # 10b2. Onboarding Hub (seat, annexes, sign)
 "adviser_portal_callbacks"     # 10b4. adviser masked ledger export
 "privacy_callbacks"            # 10b3. DPDP notice + rights register
@@ -2191,11 +2189,7 @@ current list (54 entries; `print_letterhead.py` is a helper, not a module):
 "signature_callbacks"          # 10c. sign/decline panel
 "admin_callbacks"              # 11. documented no-op slot
 "form_autofill_callbacks"      # 12. particulars suggestions
-"receipt_callbacks"            # 13. receipt print/save/email
-"event_ticket_callbacks"       # 13b. event tickets
-"vendor_pass_callbacks"        # 13c. vendor passes
-"expense_callbacks"            # 13d. expense vouchers
-"financial_statements_callbacks"  # 13e. six statements
+"document_actions_callbacks"      # 13. Print / Save PDF / Email for every document card (one factory)
 "fund_management_callbacks"       # 13f. funds + routing
 "up_compliance_callbacks"         # 13g. UP AOA card
 "master_rules_callbacks"          # 13h. AOA rule editor
@@ -2435,11 +2429,10 @@ Dash-framework footguns.
   platform-level onboarding role with no `society_id` or gate/entity
   identity to represent (`qr_service.py`). Don't add one without first
   deciding what a master-level QR would even mean.
-- **PDF password protection is not built.** `buildLetterheadPdfDoc` offers
-  no `password` option and the UI no longer asks for one. html2pdf.js
-  cannot encrypt, and pdf-lib has no encryption API, so this needs a
-  server-side pikepdf/qpdf pass over a route that streams the PDF — a
-  separate piece of work, not a one-line change to the existing helper.
+- **PDF password protection is not built.** PDFs are now drawn on the server
+  (`document_pdf.py`, reportlab), so encryption is a small server-side step
+  (pikepdf/qpdf over the bytes from `document_delivery.prepare_pdf`) — but it is
+  not done, and the UI does not ask for a password.
 - **The UP AOA card records dates, it does not handle documents.** Bye-law 49
   and s.22 notices, GB minutes and auditor certificates are typed in as dates
   and free text; there is no notice generation, no minutes upload and no

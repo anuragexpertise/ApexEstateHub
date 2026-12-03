@@ -1,30 +1,26 @@
 # app/dash_apps/callbacks/print_letterhead.py
 """
-Shared letterhead for every printed/emailed document (receipts, NOCs, event
-tickets, and any future print flow).
+Shared letterhead for every printed document (receipts, NOCs, event tickets,
+and any future print flow). Save as PDF / Email use the server-side twin in
+app/services/document_pdf.py, drawn from the same document spec.
 
 Why this exists
 ----------------
-Before this module, receipt_callbacks.py and noc_callbacks.py each built
-their own plain-text/plain-HTML print window with no society branding at
-all — no logo, no background, no signature, no verification QR. Rather
-than duplicate that branding markup three times (receipt / NOC / event
-ticket), the header/watermark/footer layout lives here once, and each
-print flow only supplies its own body HTML + a small `assets` dict.
+The header/watermark/footer layout lives here once; each document supplies only its
+body blocks (app/services/document_spec.py) and its branding assets.
 
 Two halves:
   - get_letterhead_assets(society, society_id) — Python side, resolves the
     society's logo / login_background / secretary_sign columns to actual
     URLs via renderers.get_image_url, so callers don't need to know the
     /assets/<society_id>/<file> URL convention themselves.
-  - LETTERHEAD_JS — a JS snippet defining buildLetterheadDoc(opts), which
-    each clientside print/PDF/email callback concatenates onto its own JS
-    function string (same pattern already used for _receipt_html_js()).
+  - LETTERHEAD_JS — JS helpers (buildLetterheadDoc, renderBlocks, printWhenReady)
+    that callbacks/document_actions.py concatenates onto its Print handler.
 
 Design choices carried over from the clarifying-questions round:
   - Print background reuses societies.login_background (no new column) —
-    rendered as a faint (6% opacity) full-page watermark, not a loud image,
-    so it doesn't fight with the printed text.
+    rendered as a faint (20% opacity) full-page watermark, not a loud image,
+    so it doesn't fight with the printed text. The PDF draws it the same way.
   - Signature reuses societies.secretary_sign (no separate admin_signature
     column).
 """
@@ -59,50 +55,67 @@ def get_letterhead_assets(society: dict, society_id) -> dict:
     }
 
 
-# ── JS: buildLetterheadDoc(opts) ────────────────────────────────────────
-# opts: { title, societyName, societyAddress, logoUrl, backgroundUrl,
-#         bodyHtml, signatureUrl, secretaryName, qrUrl, qrCaption,
-#         printWidth }
-# All fields optional except bodyHtml — the header/footer sections quietly
-# collapse to nothing when their asset URL is empty, so a society with no
-# logo/signature/QR yet still gets a clean printout, not broken <img> tags.
+# ── JS shared by every Print button ─────────────────────────────────────────
+#   esc(s)                       HTML-escape (names and text come from the database and from the person editing a NOC)
+#   buildLetterheadDoc(opts)     the printable page: watermark, header, body, signatory + QR footer
+#   renderBlocks(blocks, edit)   a document spec's body blocks (document_spec.py) as HTML
+#   printWhenReady(w)            call w.print() only after every picture in the print window has loaded
+#
+# opts: { title, societyName, societyAddress, logoUrl, backgroundUrl, bodyHtml, signatureUrl, secretaryName,
+#         qrUrl, qrCaption, printWidth, landscape, footer }
+# All fields are optional except bodyHtml; header/footer parts quietly collapse when their asset URL is empty, so a society with
+# no logo/signature/QR yet still gets a clean printout, not broken <img> tags.
+#
+# The watermark is an <img> (not a CSS background) so it prints without the browser's "background graphics" setting and so
+# printWhenReady() can wait for it like every other picture.
 LETTERHEAD_JS = r"""
+function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function safeUrl(u) {
+    u = String(u || '');
+    return /^(data:image\/|\/assets\/|https?:\/\/)/i.test(u) ? esc(u) : '';
+}
+
 function buildLetterheadDoc(o) {
-    var bg = o.backgroundUrl
-        ? '<div style="position:fixed;inset:0;background-image:url(' + o.backgroundUrl + ');' +
-          'background-size:cover;background-position:center;opacity:0.2;z-index:-1"></div>'
+    var bgUrl = safeUrl(o.backgroundUrl), logoUrl = safeUrl(o.logoUrl), sigUrl = safeUrl(o.signatureUrl), qrUrl = safeUrl(o.qrUrl);
+
+    var bg = bgUrl
+        ? '<img alt="" src="' + bgUrl + '" style="position:fixed;top:0;left:0;width:100%;height:100%;' +
+          'object-fit:cover;opacity:0.2;z-index:-1" />'
         : '';
 
-    var logo = o.logoUrl
-        ? '<img src="' + o.logoUrl + '" style="height:56px;max-width:160px;object-fit:contain;margin-bottom:8px" />'
+    var logo = logoUrl
+        ? '<img alt="" src="' + logoUrl + '" style="height:56px;max-width:160px;object-fit:contain;margin-bottom:8px" />'
         : '';
 
     var header = (
         '<div style="text-align:center;margin-bottom:20px;padding-bottom:14px;border-bottom:2px solid #15304f22">' +
         logo +
-        '<div style="font-weight:800;font-size:18px;color:#15304f">' + (o.societyName || '') + '</div>' +
-        (o.societyAddress ? '<div style="font-size:11px;color:#777;margin-top:2px">' + o.societyAddress + '</div>' : '') +
+        '<div style="font-weight:800;font-size:18px;color:#15304f">' + esc(o.societyName) + '</div>' +
+        (o.societyAddress ? '<div style="font-size:11px;color:#777;margin-top:2px">' + esc(o.societyAddress) + '</div>' : '') +
         '</div>'
     );
 
-    var sigBlock = o.signatureUrl
-        ? '<img src="' + o.signatureUrl + '" style="height:46px;object-fit:contain;display:block;margin-bottom:4px" />'
+    var sigBlock = sigUrl
+        ? '<img alt="" src="' + sigUrl + '" style="height:46px;object-fit:contain;display:block;margin-bottom:4px" />'
         : '<div style="height:46px"></div>';
 
-    var qrBlock = o.qrUrl
+    var qrBlock = qrUrl
         ? ('<div style="text-align:center">' +
-           '<img src="' + o.qrUrl + '" style="width:76px;height:76px;border:1px solid #ddd;border-radius:6px" />' +
-           '<div style="font-size:9px;color:#999;margin-top:4px;max-width:90px">' + (o.qrCaption || 'Scan to verify') + '</div>' +
+           '<img alt="" src="' + qrUrl + '" style="width:76px;height:76px;border:1px solid #ddd;border-radius:6px" />' +
+           '<div style="font-size:9px;color:#999;margin-top:4px;max-width:90px">' + esc(o.qrCaption || 'Scan to verify') + '</div>' +
            '</div>')
         : '';
 
-    var footer = (
+    var footer = (o.footer === false) ? '' : (
         '<div style="display:flex;justify-content:space-between;align-items:flex-end;' +
         'margin-top:40px;padding-top:14px;border-top:1px dashed #ccc">' +
         '<div style="text-align:center;min-width:170px">' +
         sigBlock +
         '<div style="font-size:11px;font-weight:600;border-top:1px solid #999;padding-top:4px;margin-top:2px">' +
-        (o.secretaryName || 'Authorised Signatory') + '</div>' +
+        esc(o.secretaryName || 'Authorised Signatory') + '</div>' +
         '<div style="font-size:9px;color:#999">Authorised Signatory</div>' +
         '</div>' +
         qrBlock +
@@ -110,11 +123,11 @@ function buildLetterheadDoc(o) {
     );
 
     return (
-        '<html><head><title>' + (o.title || 'Document') + '</title>' +
+        '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(o.title || 'Document') + '</title>' +
         '<style>' +
-        '@page{size:A4;margin:10mm}' +
+        '@page{size:A4' + (o.landscape ? ' landscape' : '') + ';margin:10mm}' +
         'html,body{margin:0}' +
-        'body{font-family:Arial,sans-serif;padding:24px;max-width:' + (o.printWidth || '650px') +
+        'body{font-family:Arial,sans-serif;padding:24px;max-width:' + esc(o.printWidth || '650px') +
         ';margin:auto;position:relative}' +
         '@media print{body{padding:8px 4px}img{max-width:100%}}' +
         '</style>' +
@@ -124,40 +137,70 @@ function buildLetterheadDoc(o) {
     );
 }
 
-function buildLetterheadPdfDoc(o) {
-    var doc = buildLetterheadDoc(o);
-    var bodyMatch = doc.match(/<body[^>]*>([\s\S]*)<\/body>/i);
-    var bodyContent = bodyMatch ? bodyMatch[1] : doc;
-    var title = o.title || 'Document';
-    var filename = (o.filename || title).replace(/[^a-z0-9_.-]/gi, '_') + '.pdf';
+function renderBlocks(blocks, edited) {
+    return (blocks || []).map(function(b) {
+        if (b.k === 'heading') {
+            return '<h3 style="text-align:center;margin:10px 0 20px">' + esc(b.text) + '</h3>';
+        }
+        if (b.k === 'note') {
+            return '<div style="text-align:center;font-weight:bold;margin-bottom:15px;color:' +
+                   (b.tone === 'muted' ? '#777' : '#dc3545') + '">' + esc(b.text) + '</div>';
+        }
+        if (b.k === 'rows') {
+            return '<table style="width:100%;font-size:13px;border-collapse:collapse">' + (b.rows || []).map(function(r) {
+                return '<tr><td style="padding:6px 0;color:#777;width:35%;vertical-align:top">' + esc(r[0]) + '</td>' +
+                       '<td style="padding:6px 0;font-weight:600">' + esc(r[1]).replace(/\n/g, '<br>') + '</td></tr>';
+            }).join('') + '</table>';
+        }
+        if (b.k === 'text') {
+            var txt = (b.editable && edited != null) ? String(edited) : String(b.text || '');
+            var lines = txt.split('\n');
+            var t = b.title || null;
+            var first = (lines[0] || '').trim().toUpperCase();
+            var isTitle = t && (t.starts ? first.indexOf(t.match) === 0 : first === t.match);
+            var col = b.color ? 'color:' + esc(b.color) + ';' : '';
+            var wt = b.bold ? 'font-weight:bold;' : '';
+            var font = b.editable ? 'font-family:Georgia,serif;' : '';
+            return '<div style="' + font + 'font-size:' + (Number(b.size) || 10.5) + 'pt;line-height:1.6">' + lines.map(function(l, i) {
+                if (i === 0 && isTitle) {
+                    return '<p style="margin:8px 0;text-align:center;font-size:' + (Number(t.size) || 18) + 'px;font-weight:bold">' + (esc(l) || '&nbsp;') + '</p>';
+                }
+                return '<p style="margin:4px 0;white-space:pre-wrap;' + col + wt + '">' + (esc(l) || '&nbsp;') + '</p>';
+            }).join('') + '</div>';
+        }
+        if (b.k === 'table') {
+            function td(c, head) {
+                var st = 'padding:5px 8px;font-size:10px;border:1px solid #e3e8ef;text-align:' + esc(c.a || 'left') + ';' +
+                         (c.c ? 'color:' + esc(c.c) + ';' : '') + ((c.b || head) ? 'font-weight:bold;' : '') +
+                         (c.bg ? 'background:' + esc(c.bg) + ';' : '');
+                if (head) { st += 'background:#15304f;color:#fff;border-color:#15304f;'; }
+                return '<' + (head ? 'th' : 'td') + ' style="' + st + '"' + (c.s > 1 ? ' colspan="' + Number(c.s) + '"' : '') + '>' +
+                       esc(c.t).replace(/\n/g, '<br>') + '</' + (head ? 'th' : 'td') + '>';
+            }
+            return '<table style="width:100%;border-collapse:collapse;margin:8px 0 14px">' +
+                   ((b.header || []).length ? '<thead><tr>' + b.header.map(function(c) { return td(c, true); }).join('') + '</tr></thead>' : '') +
+                   '<tbody>' + (b.rows || []).map(function(r) { return '<tr>' + r.map(function(c) { return td(c, false); }).join('') + '</tr>'; }).join('') +
+                   '</tbody></table>';
+        }
+        return '';
+    }).join('');
+}
 
-    // NOTE: o.password is accepted for backward compatibility but is NOT
-    // applied. pdf-lib (the library this once referenced) has no encryption
-    // API, so the earlier "password protection" block could never work and,
-    // worse, contained a stray Python `def` that broke every Print/PDF flow.
-    // Real PDF encryption needs a server-side step (e.g. pikepdf/qpdf).
-
-    return (
-        '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + title + '</title>' +
-        '<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"><\/script>' +
-        '<style>@page{size:A4;margin:10mm}body{margin:0;font-family:Arial,sans-serif}</style>' +
-        '</head><body>' +
-        '<div id="pdf-root">' + bodyContent + '</div>' +
-        '<script>' +
-        'window.addEventListener("load",function(){' +
-        '  var imgs=[].slice.call(document.images),pending=imgs.filter(function(i){return !i.complete;}).length;' +
-        '  function doPdf(){' +
-        '    var opt={margin:10,filename:"' + filename + '",image:{type:"jpeg",quality:0.98},' +
-        '      html2canvas:{scale:2,useCORS:true,backgroundColor:"#ffffff"},' +
-        '      jsPDF:{unit:"mm",format:"a4",orientation:"portrait"}};' +
-        '    if(typeof html2pdf==="undefined"){document.body.insertAdjacentHTML("afterbegin","<p style=\\"color:#b00\\">PDF library failed to load (check network / CSP). Use Print and choose Save as PDF instead.</p>");return;}' +
-        '    html2pdf().set(opt).from(document.getElementById("pdf-root")).save().catch(function(e){console.error("PDF generation failed:",e);});' +
-        '  }' +
-        '  if(!pending){doPdf();return;}' +
-        '  imgs.forEach(function(im){if(!im.complete){im.onload=im.onerror=function(){if(--pending===0)doPdf();};}});' +
-        '});' +
-        '<\/script></body></html>'
-    );
+function printWhenReady(w) {
+    var done = false;
+    function go() {
+        if (done) return;
+        done = true;
+        try { w.focus(); w.print(); } catch (e) { /* the window was closed */ }
+    }
+    var imgs = [].slice.call((w.document && w.document.images) || []);
+    var pending = imgs.filter(function(i) { return !i.complete; }).length;
+    if (!pending) { setTimeout(go, 50); return; }
+    function one() { if (--pending <= 0) go(); }
+    imgs.forEach(function(im) {
+        if (!im.complete) { im.addEventListener('load', one); im.addEventListener('error', one); }
+    });
+    setTimeout(go, 6000);      // never hang on a picture that neither loads nor fails
 }
 """
 

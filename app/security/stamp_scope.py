@@ -2,7 +2,7 @@
 """
 Ownership-scoped "printed / emailed" stamping.
 
-The ten stamp callbacks (receipts, expenses, NOCs, agreements, event
+The document stamp callbacks (document_actions.py / document_actions_callbacks.py: receipts, expenses, NOCs, agreements, event
 tickets) used to update a row by id + society_id only, so any logged-in user
 in a society could mark any other member's document as printed/emailed.
 `stamp_document()` keeps the tenant filter and adds an owner filter derived

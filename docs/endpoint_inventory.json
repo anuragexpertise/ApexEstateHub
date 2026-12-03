@@ -195,44 +195,6 @@
     "public": false
   },
   {
-    "id": "callback:agreement_callbacks.py::_stamp_agreement_emailed",
-    "kind": "dash-callback",
-    "file": "app/dash_apps/callbacks/agreement_callbacks.py",
-    "function": "_stamp_agreement_emailed",
-    "line": 214,
-    "route": "/dashboard/_dash-update-component",
-    "methods": [
-      "POST"
-    ],
-    "outputs": [
-      "agreement-action-store-email"
-    ],
-    "guards": [
-      "require_session"
-    ],
-    "actions": [],
-    "public": false
-  },
-  {
-    "id": "callback:agreement_callbacks.py::_stamp_agreement_printed",
-    "kind": "dash-callback",
-    "file": "app/dash_apps/callbacks/agreement_callbacks.py",
-    "function": "_stamp_agreement_printed",
-    "line": 196,
-    "route": "/dashboard/_dash-update-component",
-    "methods": [
-      "POST"
-    ],
-    "outputs": [
-      "agreement-action-store-print"
-    ],
-    "guards": [
-      "require_session"
-    ],
-    "actions": [],
-    "public": false
-  },
-  {
     "id": "callback:assign_to_callbacks.py::clear_selections",
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/assign_to_callbacks.py",
@@ -753,7 +715,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/card_catalogue_callbacks.py",
     "function": "handle_kpi_side_effects",
-    "line": 765,
+    "line": 764,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1400,6 +1362,61 @@
     "public": false
   },
   {
+    "id": "callback:document_actions.py::_after_print",
+    "kind": "dash-callback",
+    "file": "app/dash_apps/callbacks/document_actions.py",
+    "function": "_after_print",
+    "line": 188,
+    "route": "/dashboard/_dash-update-component",
+    "methods": [
+      "POST"
+    ],
+    "outputs": [],
+    "guards": [
+      "require_session"
+    ],
+    "actions": [],
+    "public": false
+  },
+  {
+    "id": "callback:document_actions.py::_save_pdf",
+    "kind": "dash-callback",
+    "file": "app/dash_apps/callbacks/document_actions.py",
+    "function": "_save_pdf",
+    "line": 167,
+    "route": "/dashboard/_dash-update-component",
+    "methods": [
+      "POST"
+    ],
+    "outputs": [
+      "toast-store"
+    ],
+    "guards": [
+      "require_session"
+    ],
+    "actions": [],
+    "public": false
+  },
+  {
+    "id": "callback:document_actions_callbacks.py::send_document_email",
+    "kind": "dash-callback",
+    "file": "app/dash_apps/callbacks/document_actions_callbacks.py",
+    "function": "send_document_email",
+    "line": 61,
+    "route": "/dashboard/_dash-update-component",
+    "methods": [
+      "POST"
+    ],
+    "outputs": [
+      "toast-store"
+    ],
+    "guards": [
+      "require_session"
+    ],
+    "actions": [],
+    "public": false
+  },
+  {
     "id": "callback:documents_callbacks.py::idoc_filter",
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/documents_callbacks.py",
@@ -1964,82 +1981,6 @@
       "POST"
     ],
     "outputs": [],
-    "guards": [
-      "require_session"
-    ],
-    "actions": [],
-    "public": false
-  },
-  {
-    "id": "callback:event_ticket_callbacks.py::_stamp_ticket_emailed",
-    "kind": "dash-callback",
-    "file": "app/dash_apps/callbacks/event_ticket_callbacks.py",
-    "function": "_stamp_ticket_emailed",
-    "line": 198,
-    "route": "/dashboard/_dash-update-component",
-    "methods": [
-      "POST"
-    ],
-    "outputs": [
-      "event-ticket-action-store"
-    ],
-    "guards": [
-      "require_session"
-    ],
-    "actions": [],
-    "public": false
-  },
-  {
-    "id": "callback:event_ticket_callbacks.py::_stamp_ticket_printed",
-    "kind": "dash-callback",
-    "file": "app/dash_apps/callbacks/event_ticket_callbacks.py",
-    "function": "_stamp_ticket_printed",
-    "line": 180,
-    "route": "/dashboard/_dash-update-component",
-    "methods": [
-      "POST"
-    ],
-    "outputs": [
-      "event-ticket-action-store"
-    ],
-    "guards": [
-      "require_session"
-    ],
-    "actions": [],
-    "public": false
-  },
-  {
-    "id": "callback:expense_callbacks.py::_stamp_emailed",
-    "kind": "dash-callback",
-    "file": "app/dash_apps/callbacks/expense_callbacks.py",
-    "function": "_stamp_emailed",
-    "line": 204,
-    "route": "/dashboard/_dash-update-component",
-    "methods": [
-      "POST"
-    ],
-    "outputs": [
-      "expense-action-store"
-    ],
-    "guards": [
-      "require_session"
-    ],
-    "actions": [],
-    "public": false
-  },
-  {
-    "id": "callback:expense_callbacks.py::_stamp_printed",
-    "kind": "dash-callback",
-    "file": "app/dash_apps/callbacks/expense_callbacks.py",
-    "function": "_stamp_printed",
-    "line": 186,
-    "route": "/dashboard/_dash-update-component",
-    "methods": [
-      "POST"
-    ],
-    "outputs": [
-      "expense-action-store"
-    ],
     "guards": [
       "require_session"
     ],
@@ -3479,63 +3420,6 @@
       "tests-run-queue",
       "tests-run-interval",
       "tests-output"
-    ],
-    "guards": [
-      "require_session"
-    ],
-    "actions": [],
-    "public": false
-  },
-  {
-    "id": "callback:noc_callbacks.py::_archive_noc_pdf",
-    "kind": "dash-callback",
-    "file": "app/dash_apps/callbacks/noc_callbacks.py",
-    "function": "_archive_noc_pdf",
-    "line": 275,
-    "route": "/dashboard/_dash-update-component",
-    "methods": [
-      "POST"
-    ],
-    "outputs": [
-      "noc-action-store-print"
-    ],
-    "guards": [
-      "require_session"
-    ],
-    "actions": [],
-    "public": false
-  },
-  {
-    "id": "callback:noc_callbacks.py::_stamp_noc_emailed",
-    "kind": "dash-callback",
-    "file": "app/dash_apps/callbacks/noc_callbacks.py",
-    "function": "_stamp_noc_emailed",
-    "line": 251,
-    "route": "/dashboard/_dash-update-component",
-    "methods": [
-      "POST"
-    ],
-    "outputs": [
-      "noc-action-store-email"
-    ],
-    "guards": [
-      "require_session"
-    ],
-    "actions": [],
-    "public": false
-  },
-  {
-    "id": "callback:noc_callbacks.py::_stamp_noc_printed",
-    "kind": "dash-callback",
-    "file": "app/dash_apps/callbacks/noc_callbacks.py",
-    "function": "_stamp_noc_printed",
-    "line": 233,
-    "route": "/dashboard/_dash-update-component",
-    "methods": [
-      "POST"
-    ],
-    "outputs": [
-      "noc-action-store-print"
     ],
     "guards": [
       "require_session"
@@ -5361,44 +5245,6 @@
     ],
     "outputs": [
       "inst-msg"
-    ],
-    "guards": [
-      "require_session"
-    ],
-    "actions": [],
-    "public": false
-  },
-  {
-    "id": "callback:receipt_callbacks.py::_stamp_emailed",
-    "kind": "dash-callback",
-    "file": "app/dash_apps/callbacks/receipt_callbacks.py",
-    "function": "_stamp_emailed",
-    "line": 232,
-    "route": "/dashboard/_dash-update-component",
-    "methods": [
-      "POST"
-    ],
-    "outputs": [
-      "receipt-action-store"
-    ],
-    "guards": [
-      "require_session"
-    ],
-    "actions": [],
-    "public": false
-  },
-  {
-    "id": "callback:receipt_callbacks.py::_stamp_printed",
-    "kind": "dash-callback",
-    "file": "app/dash_apps/callbacks/receipt_callbacks.py",
-    "function": "_stamp_printed",
-    "line": 214,
-    "route": "/dashboard/_dash-update-component",
-    "methods": [
-      "POST"
-    ],
-    "outputs": [
-      "receipt-action-store"
     ],
     "guards": [
       "require_session"

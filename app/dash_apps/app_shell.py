@@ -1188,80 +1188,35 @@ def shell_layout() -> html.Div:
             dcc.Store(id="debug-kpi-log",           storage_type="memory"),
             dcc.Store(id="debug-list-log",          storage_type="memory"),
             dcc.Store(id="debug-sql-error",         storage_type="memory"),
-            dcc.Store(id="noc-action-store-print",        storage_type="memory"),
-            dcc.Store(id="noc-action-store-pdf",        storage_type="memory"),
-            dcc.Store(id="noc-action-store-email",        storage_type="memory"),
-            # noc-action-store: dummy Output anchor actually targeted by
-            # noc_callbacks.py's clientside Print/PDF/Email callbacks and by
-            # its server-side last_printed_at/last_emailed_at stamping
-            # callbacks (2026-08 fix — the three -print/-pdf/-email stores
-            # above were registered but never targeted by anything, so the
-            # NOC print/PDF/email buttons had no working Output and would
-            # fail at runtime; left the unused ones in place rather than
-            # risk removing a store something else depends on).
-            dcc.Store(id="noc-action-store",        storage_type="memory"),
-            # agreement-action-store(-print/-email): same dummy-Output-anchor
-            # pattern as noc-action-store above, for agreement_callbacks.py's
-            # clientside Print/PDF/Email callbacks and server-side
-            # last_printed_at/last_emailed_at stamping.
-            dcc.Store(id="agreement-action-store",        storage_type="memory"),
-            dcc.Store(id="agreement-action-store-print",  storage_type="memory"),
-            dcc.Store(id="agreement-action-store-email",  storage_type="memory"),
             # cam-delegation-dummy: dummy Output anchor for camera_callbacks.py's
             # click-delegation clientside callback. Deliberately separate from
             # qr-camera-store (which belongs to qr_callbacks.py's entry/exit gate
             # scanner) — the two were previously colliding on the same store.
             dcc.Store(id="cam-delegation-dummy",    storage_type="memory"),
-            # receipt-action-store: dummy Output anchor for receipt_callbacks.py's
-            # server-side last_printed_at/last_emailed_at stamping callbacks
-            # (same pattern as noc-action-store — the card is rendered
-            # dynamically inside drill-content, not part of this permanent
-            # shell layout).
-            dcc.Store(id="receipt-action-store",    storage_type="memory"),
-            # receipt-action-store-print/-pdf/-email: dummy Output anchors
-            # actually targeted by receipt_callbacks.py's clientside Print/
-            # Save as PDF/Email callbacks (2026-08 fix — these were targeted
-            # by the callbacks but never registered here, so the receipt
-            # print/PDF/email buttons had no working Output and would fail
-            # at runtime).
-            dcc.Store(id="receipt-action-store-print",  storage_type="memory"),
-            dcc.Store(id="receipt-action-store-pdf",    storage_type="memory"),
-            dcc.Store(id="receipt-action-store-email",  storage_type="memory"),
-            # event-ticket-action-store*: dummy Output anchors for
-            # event_ticket_callbacks.py's clientside Print/PDF/Email
-            # callbacks and server-side last_printed_at/last_emailed_at
-            # stamping (new 2026-08 — event tickets previously had no
-            # print/download flow at all).
-            dcc.Store(id="event-ticket-action-store",       storage_type="memory"),
-            dcc.Store(id="event-ticket-action-store-print", storage_type="memory"),
-            dcc.Store(id="event-ticket-action-store-pdf",   storage_type="memory"),
-            dcc.Store(id="event-ticket-action-store-email", storage_type="memory"),
-            # vendor-pass-action-store*: dummy Output anchors for
-            # vendor_pass_callbacks.py's clientside Print/PDF/Email
-            # callbacks and server-side last_printed_at/last_emailed_at
-            # stamping (new 2026-08 — vendor passes previously had no
-            # print/download flow at all).
-            dcc.Store(id="vendor-pass-action-store",       storage_type="memory"),
-            dcc.Store(id="vendor-pass-action-store-print", storage_type="memory"),
-            dcc.Store(id="vendor-pass-action-store-pdf",   storage_type="memory"),
-            dcc.Store(id="vendor-pass-action-store-email", storage_type="memory"),
-            # expense-action-store*: dummy Output anchors for
-            # expense_callbacks.py's clientside Print/PDF/Email
-            # callbacks and server-side last_printed_at/last_emailed_at
-            # stamping (new 2026-08 — expenses previously had no
-            # print/download flow at all).
-            dcc.Store(id="expense-action-store",       storage_type="memory"),
-            dcc.Store(id="expense-action-store-print", storage_type="memory"),
-            dcc.Store(id="expense-action-store-pdf",   storage_type="memory"),
-            dcc.Store(id="expense-action-store-email", storage_type="memory"),
-            # fin-stmt-action-store*: dummy Output anchors for
-            # financial_statements_callbacks.py's clientside Print/PDF/Email
-            # callbacks (new 2026-09 — 6 Statements previously had no
-            # print/download flow at all).
-            dcc.Store(id="fin-stmt-action-store",       storage_type="memory"),
-            dcc.Store(id="fin-stmt-action-store-print", storage_type="memory"),
-            dcc.Store(id="fin-stmt-action-store-pdf",   storage_type="memory"),
-            dcc.Store(id="fin-stmt-action-store-email", storage_type="memory"),
+            # Print / Save as PDF / Email for every printable document (callbacks/document_actions*.py):
+            # doc-sink / doc-stamp-sink are dummy Output anchors, doc-download receives the server-drawn PDF, and the
+            # modal below is the one shared "Email this document" dialog (the cards are rendered dynamically into
+            # drill-content, so everything they target must live in this permanent layout).
+            dcc.Store(id="doc-sink",                storage_type="memory"),
+            dcc.Store(id="doc-stamp-sink",          storage_type="memory"),
+            dcc.Store(id="doc-email-ctx",           storage_type="memory"),
+            dcc.Download(id="doc-download"),
+            dbc.Modal(
+                id="doc-email-modal", is_open=False, centered=True,
+                children=[
+                    dbc.ModalHeader(dbc.ModalTitle("Email this document")),
+                    dbc.ModalBody([
+                        dbc.Label("Send to", html_for="doc-email-to"),
+                        dbc.Input(id="doc-email-to", type="email", placeholder="name@example.com", value=""),
+                        html.Div("The document is attached as a PDF.", className="text-muted small mt-2"),
+                        html.Div(id="doc-email-status"),
+                    ]),
+                    dbc.ModalFooter([
+                        dbc.Button("Cancel", id="doc-email-cancel", color="secondary", outline=True, n_clicks=0),
+                        dbc.Button([html.I(className="fas fa-paper-plane me-2"), "Send"], id="doc-email-send", color="primary", n_clicks=0),
+                    ]),
+                ],
+            ),
             # session stores — survive page refresh but reset on tab close
             dcc.Store(id="drilldown-store",         storage_type="session", 
                        data={"stack": [], "active_card": "", "filters": {}, "prefill": {}, "list_pages": {}, "list_search": {}}),
