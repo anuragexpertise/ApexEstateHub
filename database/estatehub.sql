@@ -929,7 +929,7 @@ BEGIN
 
     UPDATE deposits
     SET disposed    = TRUE,
-        disposed_at = p_sale_date,
+        sale_date   = p_sale_date,
         sale_value  = p_sale_value,
         sale_acc_id = v_acc_id,
         disposed_by = p_created_by
