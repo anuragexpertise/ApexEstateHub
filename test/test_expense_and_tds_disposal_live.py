@@ -1,0 +1,234 @@
+"""
+Regression tests for two schema defects (database/estatehub.sql).
+
+1. fn_save_expense: its duplicate/future-date block had been copied from fn_save_receipt and still named
+   p_receipt_date and the receipts table, so EVERY call failed with
+   'column "p_receipt_date" does not exist'.
+2. fn_dispose_deposit / fn_dispose_asset looked up the TDS receivable account by tab_name = 'TDSRec', but the chart's
+   account 1350 ("TDS and Advance Tax Receivable") has tab 'TAR', so passing a TDS amount always raised
+   "Cannot apply TDS: No TDS Receivable account configured".
+
+The first two tests read the SQL file and need no database. The rest are live tests against a REAL Postgres, rolled
+back:
+
+    ESTATEHUB_LIVE_TESTS=1 PGHOST=... PGDATABASE=... PGUSER=... pytest test/test_expense_and_tds_disposal_live.py
+"""
+import os
+import re
+from pathlib import Path
+
+import pytest
+
+from test.live_db_gate import LIVE_DB_REASON, live_db_enabled
+
+SQL = (Path(__file__).resolve().parent.parent / "database" / "estatehub.sql").read_text(encoding="utf-8")
+
+
+def _function_body(name: str) -> str:
+    start = SQL.index(f"CREATE OR REPLACE FUNCTION {name}(")
+    return SQL[start:SQL.index("\n$$;", start)]
+
+
+# ── no database needed ────────────────────────────────────────────────────────────────────────────────────────
+def test_fn_save_expense_does_not_use_receipt_names():
+    body = _function_body("fn_save_expense")
+    assert "p_receipt_date" not in body, "fn_save_expense must use p_expense_date (copy-paste from fn_save_receipt)"
+    assert not re.search(r"\bFROM\s+receipts\b", body), "fn_save_expense must check duplicates against expenses"
+    assert re.search(r"\bFROM\s+expenses\s+e\b", body)
+
+
+def test_disposals_look_up_the_real_tds_receivable_tab():
+    assert "TDSRec" not in SQL, "no account has tab_name 'TDSRec'; the TDS receivable account is tab 'TAR'"
+    for fn in ("fn_dispose_deposit", "fn_dispose_asset"):
+        assert "tab_name = 'TAR'" in _function_body(fn), fn
+
+
+# ── live ──────────────────────────────────────────────────────────────────────────────────────────────────────
+_skip = pytest.mark.skipif(not live_db_enabled(), reason=LIVE_DB_REASON)
+
+
+def live(fn):
+    """Skip unless opted in to the live DB, and count in the separate postgres_integration report."""
+    return pytest.mark.postgres_integration(_skip(fn))
+psycopg2 = pytest.importorskip("psycopg2")
+
+SOC = 1
+TDS_RECEIVABLE_ACC = 1350
+BANK_ACC = 1311
+
+
+@pytest.fixture()
+def conn():
+    c = psycopg2.connect(
+        host=os.getenv("PGHOST"), port=os.getenv("PGPORT", "5432"),
+        dbname=os.getenv("PGDATABASE"), user=os.getenv("PGUSER"),
+        password=os.getenv("PGPASSWORD"), sslmode=os.getenv("PGSSLMODE", "prefer"),
+    )
+    cur = c.cursor()
+    cur.execute("SELECT to_regprocedure('fn_dispose_deposit(integer,numeric,character varying,integer,date,text,integer,numeric)') "
+                "IS NOT NULL")
+    if not cur.fetchone()[0]:
+        c.close()
+        pytest.skip("estatehub.sql is not installed in this database")
+    yield c
+    c.rollback()
+    c.close()
+
+
+@pytest.fixture()
+def cur(conn):
+    return conn.cursor()
+
+
+@pytest.fixture()
+def ctx(cur):
+    cur.execute("SELECT id FROM users WHERE society_id=%s AND role='admin' ORDER BY id LIMIT 1", (SOC,))
+    admin = cur.fetchone()[0]
+    cur.execute("SELECT id FROM users WHERE society_id=%s AND role='accountant' ORDER BY id LIMIT 1", (SOC,))
+    accountant = cur.fetchone()[0]
+    cur.execute("SELECT id FROM accounts WHERE society_id=%s AND drcr_account='Dr' AND tab_name <> 'CiH' "
+                "AND id BETWEEN 5100 AND 5199 ORDER BY id LIMIT 1", (SOC,))
+    expense_acc = cur.fetchone()[0]
+    cur.execute("SELECT id FROM accounts WHERE society_id=%s AND drcr_account='Cr' AND id BETWEEN 4000 AND 4999 "
+                "ORDER BY id LIMIT 1", (SOC,))
+    income_acc = cur.fetchone()[0]
+    return {"admin": admin, "accountant": accountant, "exp": expense_acc, "inc": income_acc}
+
+
+def _save_expense(cur, ctx, particulars="Regression expense", amount=1800, mode="cash", day="2026-08-03",
+                  entity=None, role="other", ref=None, tds=0):
+    cur.execute("SELECT * FROM fn_save_expense(%s,%s,%s,%s,%s,%s,%s,%s::date,%s,NULL,%s,NULL,%s)",
+                (SOC, ctx["exp"], particulars, amount, entity, role, mode, day, ctx["admin"], ref, tds))
+    return cur.fetchone()
+
+
+def _legs(cur, table, source_id, day):
+    cur.execute("""SELECT acc_id, entry_side, amount FROM transactions
+                    WHERE source_table=%s AND source_id=%s AND trx_date=%s::date ORDER BY id""", (table, source_id, day))
+    return cur.fetchall()
+
+
+def _journal_balanced(cur, journal_id):
+    cur.execute("SELECT COALESCE(SUM(CASE WHEN entry_side='Dr' THEN amount ELSE -amount END),0) "
+                "FROM transactions WHERE journal_id=%s", (journal_id,))
+    return float(cur.fetchone()[0]) == 0.0
+
+
+def _balance_sheet_ties(cur):
+    cur.execute("SELECT ok FROM fn_tieout_report(%s, 2026) WHERE check_key='balance_sheet'", (SOC,))
+    return cur.fetchone()[0]
+
+
+# ── fn_save_expense ───────────────────────────────────────────────────────────────────────────────────────────
+@live
+def test_save_expense_runs_and_is_pending_with_no_ledger_posting(cur, ctx):
+    expense_id, trx_id, journal_id, status, _warn = _save_expense(cur, ctx)
+    assert status == "pending" and trx_id is None and journal_id is None
+    cur.execute("SELECT status, amount FROM expenses WHERE id=%s", (expense_id,))
+    assert cur.fetchone() == ("pending", 1800)
+    assert _legs(cur, "expenses", expense_id, "2026-08-03") == []
+
+
+@live
+def test_a_saved_expense_can_be_verified_and_posts_a_balanced_journal(cur, ctx):
+    expense_id = _save_expense(cur, ctx, mode="bank", amount=5000, ref="NEFT-REG-1")[0]
+    cur.execute("SELECT fn_verify_expense(%s,%s,'bank')", (expense_id, ctx["accountant"]))
+    legs = _legs(cur, "expenses", expense_id, "2026-08-03")
+    assert sorted(side for _a, side, _m in legs) == ["Cr", "Dr"]
+    assert {float(m) for _a, _s, m in legs} == {5000.0}
+    cur.execute("SELECT journal_id FROM transactions WHERE source_table='expenses' AND source_id=%s LIMIT 1", (expense_id,))
+    assert _journal_balanced(cur, cur.fetchone()[0])
+    assert _balance_sheet_ties(cur)
+
+
+@live
+def test_a_duplicate_expense_within_24_hours_is_rejected(cur, ctx):
+    _save_expense(cur, ctx, entity=1, role="vendor", mode="bank", amount=5000, ref="NEFT-REG-2")
+    with pytest.raises(psycopg2.errors.CheckViolation, match="Duplicate expense"):
+        _save_expense(cur, ctx, entity=1, role="vendor", mode="bank", amount=5000, ref="NEFT-REG-2")
+
+
+@live
+def test_a_different_amount_is_not_a_duplicate(cur, ctx):
+    _save_expense(cur, ctx, entity=1, role="vendor", mode="bank", amount=5000, ref="NEFT-REG-3")
+    assert _save_expense(cur, ctx, entity=1, role="vendor", mode="bank", amount=5001, ref="NEFT-REG-4")[3] == "pending"
+
+
+@live
+def test_a_future_dated_expense_is_rejected(cur, ctx):
+    cur.execute("SELECT (CURRENT_DATE + 5)::text")
+    with pytest.raises(psycopg2.errors.CheckViolation, match="Expense date cannot be in the future"):
+        _save_expense(cur, ctx, day=cur.fetchone()[0])
+
+
+@live
+def test_an_income_account_is_rejected_for_an_expense(cur, ctx):
+    with pytest.raises(psycopg2.Error, match="income"):
+        cur.execute("SELECT * FROM fn_save_expense(%s,%s,'Wrong account',100,NULL,'other','cash',date '2026-08-04',%s,"
+                    "NULL,NULL,NULL,0)", (SOC, ctx["inc"], ctx["admin"]))
+
+
+@live
+def test_a_large_cash_expense_returns_the_40a3_warning(cur, ctx):
+    warning = _save_expense(cur, ctx, amount=12000, mode="cash")[4]
+    assert warning and "40A(3)" in warning
+
+
+# ── disposals with TDS ────────────────────────────────────────────────────────────────────────────────────────
+def _held_deposit(cur):
+    """A deposit with no disposal leg in the ledger (the deposits.disposed flag is not set by fn_dispose_deposit)."""
+    cur.execute("""SELECT d.id FROM deposits d
+                    WHERE d.society_id=%s AND NOT d.disposed
+                      AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.source_table='deposits' AND t.source_id=d.id
+                                         AND t.entry_side='Cr' AND t.acc_id=d.acc_id)
+                    ORDER BY d.id LIMIT 1""", (SOC,))
+    row = cur.fetchone()
+    if not row:
+        pytest.skip("no held deposit in this database")
+    return row[0]
+
+
+@live
+def test_deposit_disposal_with_tds_books_the_tds_to_the_receivable_account(cur, ctx):
+    dep = _held_deposit(cur)
+    cur.execute("SELECT * FROM fn_dispose_deposit(%s,160000,'bank',%s,date '2026-09-28','Regression maturity',%s,700)",
+                (dep, ctx["admin"], BANK_ACC))
+    _receipt, _trx, journal = cur.fetchone()
+    legs = {(a, side): float(m) for a, side, m in _legs(cur, "deposits", dep, "2026-09-28")}
+    assert legs[(TDS_RECEIVABLE_ACC, "Dr")] == 700.0           # TDS deducted at source
+    assert legs[(BANK_ACC, "Dr")] == 159300.0                  # only the net reaches the bank
+    assert sum(m for (a, s), m in legs.items() if s == "Cr") == 160000.0
+    assert _journal_balanced(cur, journal)
+    assert _balance_sheet_ties(cur)
+
+
+@live
+def test_deposit_disposal_without_tds_has_no_tds_leg(cur, ctx):
+    dep = _held_deposit(cur)
+    cur.execute("SELECT * FROM fn_dispose_deposit(%s,160000,'bank',%s,date '2026-09-28','No TDS',%s,0)",
+                (dep, ctx["admin"], BANK_ACC))
+    assert TDS_RECEIVABLE_ACC not in {a for a, _s, _m in _legs(cur, "deposits", dep, "2026-09-28")}
+
+
+@live
+def test_deposit_tds_cannot_exceed_the_sale_value(cur, ctx):
+    dep = _held_deposit(cur)
+    with pytest.raises(psycopg2.Error, match="TDS amount cannot exceed sale value"):
+        cur.execute("SELECT * FROM fn_dispose_deposit(%s,1000,'bank',%s,date '2026-09-28','Too much TDS',%s,1500)",
+                    (dep, ctx["admin"], BANK_ACC))
+
+
+@live
+def test_asset_disposal_with_tds_books_the_tds_to_the_receivable_account(cur, ctx):
+    cur.execute("SELECT id FROM assets WHERE society_id=%s AND NOT disposed ORDER BY id LIMIT 1", (SOC,))
+    asset = cur.fetchone()[0]
+    cur.execute("SELECT * FROM fn_dispose_asset(%s,9000,'bank',%s,date '2026-09-28','Regression sale',%s,100)",
+                (asset, ctx["admin"], BANK_ACC))
+    _receipt, _trx, journal = cur.fetchone()
+    legs = {(a, side): float(m) for a, side, m in _legs(cur, "assets", asset, "2026-09-28")}
+    assert legs[(TDS_RECEIVABLE_ACC, "Dr")] == 100.0
+    assert legs[(BANK_ACC, "Dr")] == 8900.0
+    assert _journal_balanced(cur, journal)
+    assert _balance_sheet_ties(cur)
+    cur.execute("SELECT disposed FROM assets WHERE id=%s", (asset,))
+    assert cur.fetchone()[0] is True

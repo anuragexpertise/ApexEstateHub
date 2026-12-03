@@ -854,11 +854,8 @@ DEPOSIT_PURCHASES = [
      "purchase_date": "2026-07-05", "purchase_value": 80000.00, "acc_id": 1200, "reference": "FD20260705BOB"},
     {"deposit_name": "Canara Bank FD 6.90% (matured)", "isin": "CANFD202510",
      "purchase_date": "2025-10-01", "purchase_value": 100000.00, "opening": True,
-     "disposed": True, "sale_date": "2026-07-30", "sale_value": 106300.00, "acc_id": 1200, "reference": "FD20260730CAN",
-     "tds_amount": 0.00, "sale_acc_id": 1311},   # interest 7k less TDS 700 = 106,300 received, held <1yr.
-    # KNOWN DEFECT (estatehub.sql): fn_dispose_deposit / fn_dispose_asset look up the TDS receivable account by
-    # tab_name='TDSRec', but the chart's account 1350 is tab 'TAR', so passing tds_amount > 0 raises "No TDS Receivable
-    # account configured". The net amount is therefore booked with no TDS leg until that lookup is fixed.
+     "disposed": True, "sale_date": "2026-07-30", "sale_value": 107000.00, "acc_id": 1200, "reference": "FD20260730CAN",
+     "tds_amount": 700.00, "sale_acc_id": 1311},   # 7k interest, 700 TDS deducted at source (Dr 1350 TDS Receivable), 106,300 received
     {"deposit_name": "PNB FD (premature closure)", "isin": "PNBFD202605",
      "purchase_date": "2026-05-05", "purchase_value": 50000.00, "acc_id": 1200, "reference": "FD20260918PNB",
      "disposed": True, "sale_date": "2026-09-18", "sale_value": 49200.00, "tds_amount": 0.00, "sale_acc_id": 1311},   # penalty -> loss
@@ -2850,9 +2847,9 @@ def seed_inter_bank_transfers(cur, conn, society_id: int, admin_uid: int):
 
 
 # ── Petty cash and bank-paid expenses ─────────────────────────────────────────────────────────────────────────
-# fn_save_expense cannot be called at present (its duplicate check names p_receipt_date and the receipts table, so it
-# fails on every call - see the seed notes), so expenses are written pending, as the salary advance is, and confirmed
-# by the accountant through fn_verify_expense: the same two steps the app performs.
+# Saved through fn_save_expense (always pending: a creator never confirms their own entry) and confirmed by the
+# accountant through fn_verify_expense - the same two steps the app performs. TDS is 0 here: fn_save_expense defaults to
+# 10%, and fn_verify_expense does not book TDS, so a non-zero rate would be recorded on the row but never posted.
 EXPENSES = [
     # (date, acc_id, particulars, amount, mode, reference, confirm)
     (date(2026, 8, 3),  5119, "Housekeeping supplies (petty cash)",     1800.00, "cash", None,             True),
@@ -2873,14 +2870,12 @@ def seed_expense_permutations(cur, conn, society_id: int, admin_uid: int):
         _guard(f"expense '{particulars}'", when, amount, mode)
         if _one(cur, "SELECT 1 FROM expenses WHERE society_id=%s AND particulars=%s", (society_id, particulars)):
             continue
-        row = _one(cur, """INSERT INTO expenses (society_id,user_id,entity_id,role,expense_date,acc_id,particulars,amount,
-                                                 mode,cheque_no,transaction_id,status,tds_pct,created_at)
-                           VALUES (%s,%s,NULL,'other',%s,%s,%s,%s,%s,NULL,%s,'pending',0,NOW()) RETURNING id""",
-                   (society_id, admin_uid, when, acc, particulars, amount, mode, ref))
+        row = _one(cur, "SELECT * FROM fn_save_expense(%s,%s,%s,%s,NULL,'other',%s,%s,%s,NULL,%s,NULL,0)",
+                   (society_id, acc, particulars, amount, mode, when, admin_uid, ref))
         conn.commit()
         made += 1
         if confirm and verifier:
-            cur.execute("SELECT fn_verify_expense(%s,%s,%s)", (row["id"], verifier["id"], mode))
+            cur.execute("SELECT fn_verify_expense(%s,%s,%s)", (row["expense_id"], verifier["id"], mode))
             conn.commit()
             confirmed += 1
     if made:

@@ -870,7 +870,7 @@ BEGIN
     -- Dr: TDS Receivable
     IF COALESCE(p_tds_amount, 0) > 0 THEN
         SELECT id INTO v_tds_rec_acc FROM accounts
-        WHERE society_id = v_deposit.society_id AND tab_name = 'TDSRec'
+        WHERE society_id = v_deposit.society_id AND tab_name = 'TAR'   -- 1350 TDS and Advance Tax Receivable
         LIMIT 1;
 
         IF v_tds_rec_acc IS NULL THEN
@@ -7656,7 +7656,7 @@ BEGIN
     -- Dr: TDS Receivable
     IF COALESCE(p_tds_amount, 0) > 0 THEN
         SELECT id INTO v_tds_rec_acc FROM accounts
-        WHERE society_id = v_asset.society_id AND tab_name = 'TDSRec' -- returns null
+        WHERE society_id = v_asset.society_id AND tab_name = 'TAR'   -- 1350 TDS and Advance Tax Receivable
         LIMIT 1;
 
         IF v_tds_rec_acc IS NULL THEN
@@ -8021,25 +8021,27 @@ BEGIN
     -- Confirmation requires a separate verifier via fn_verify_receipt.
     v_status := 'pending';
 
-    -- R5: Reject future-dated receipts.
-    IF p_receipt_date > CURRENT_DATE THEN
-        RAISE EXCEPTION 'Receipt date cannot be in the future' USING ERRCODE = 'check_violation';
+    -- R5: Reject future-dated expenses.
+    IF p_expense_date > CURRENT_DATE THEN
+        RAISE EXCEPTION 'Expense date cannot be in the future' USING ERRCODE = 'check_violation';
     END IF;
 
-    -- R7: Duplicate receipt detection within 24 hours.
+    -- R7: Duplicate expense detection within 24 hours. (This block was copied from fn_save_receipt and still used that
+    -- function's date parameter and the receipts table, so every call to fn_save_expense failed with an undefined-column
+    -- error. It must read this function's own parameter and the expenses table.)
     IF p_entity_id IS NOT NULL THEN
         SELECT COUNT(*) INTO v_dup_count
-          FROM receipts r
-         WHERE r.society_id      = p_society_id
-           AND r.entity_id       = p_entity_id
-           AND r.role            = p_role
-           AND r.receipt_date    = p_receipt_date
-           AND r.amount          = p_amount
-           AND r.particulars     = p_particulars
-           AND r.created_at >= NOW() - INTERVAL '24 hours'
-           AND r.status <> 'cancelled';
+          FROM expenses e
+         WHERE e.society_id      = p_society_id
+           AND e.entity_id       = p_entity_id
+           AND e.role            = p_role
+           AND e.expense_date    = p_expense_date
+           AND e.amount          = p_amount
+           AND e.particulars     = p_particulars
+           AND e.created_at >= NOW() - INTERVAL '24 hours'
+           AND e.status <> 'cancelled';
         IF v_dup_count > 0 THEN
-            RAISE EXCEPTION 'Duplicate receipt detected: same entity, amount, date, and particulars within 24 hours' USING ERRCODE = 'check_violation';
+            RAISE EXCEPTION 'Duplicate expense detected: same entity, amount, date, and particulars within 24 hours' USING ERRCODE = 'check_violation';
         END IF;
     END IF;
  
