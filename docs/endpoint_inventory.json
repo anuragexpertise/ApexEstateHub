@@ -1,5 +1,26 @@
 [
   {
+    "id": "callback:account_callbacks.py::handle_account_settings_logout",
+    "kind": "dash-callback",
+    "file": "app/dash_apps/callbacks/account_callbacks.py",
+    "function": "handle_account_settings_logout",
+    "line": 229,
+    "route": "/dashboard/_dash-update-component",
+    "methods": [
+      "POST"
+    ],
+    "outputs": [
+      "auth-store",
+      "url",
+      "toast-store"
+    ],
+    "guards": [
+      "require_session"
+    ],
+    "actions": [],
+    "public": false
+  },
+  {
     "id": "callback:account_callbacks.py::handle_change_password",
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/account_callbacks.py",

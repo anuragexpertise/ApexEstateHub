@@ -272,7 +272,7 @@ def effective_roles(principal: Principal, now: datetime | None = None) -> frozen
     """Composite roles: base role + verified user_type + ACTIVE assignments
     held in the principal's own society. Expired/revoked/foreign-society/
     unknown assignments contribute nothing."""
-    now = now or now_ist()
+    now = as_ist(now or now_ist())
     roles: set[str] = set()
     base = principal.base_role
     if base == "master" and principal.society_id is None:

@@ -1,5 +1,8 @@
 {
   "endpoints": {
+    "callback:account_callbacks.py::handle_account_settings_logout": {
+      "classification": "unclassified"
+    },
     "callback:account_callbacks.py::handle_change_password": {
       "classification": "unclassified"
     },
@@ -1275,6 +1278,6 @@
       "classification": "unclassified"
     }
   },
-  "unclassified_baseline": 116,
+  "unclassified_baseline": 117,
   "version": 1
 }
