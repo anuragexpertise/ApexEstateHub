@@ -441,13 +441,13 @@ SOCIETY = {
     "secretary_name":   "Ramesh Kumar",
     "secretary_phone":  "9876543211",
     "secretary_email":  "secretary@srr.com",
-    "secretary_sign":   "signatures/ramesh_kumar.png",
+    "secretary_sign":   "secretary_signature.png",   # bare filename -> /assets/1/<file>; copied by seed_images()
     "plan":             "Free",
     "plan_validity":    "2027-12-31",
     "calc_start_date":  "2026-04-01",
     "payment_qr":       "sunrise_qr.png",
     "logo":             "sunrise_logo.png",
-    "login_background": "sunrise_bg.png",
+    "login_background": "sunrise_bk.webp",
     "stepup_password_hash": _seed_signing_secret("Setup@2024"),
 }
 
@@ -583,10 +583,16 @@ USERS = [
 OFFICE_TERM_START     = SEED_FY_START
 OFFICE_RESOLUTION_REF = "GBM/2026-27/01"
 SINGLE_SEAT_OFFICES   = ("president", "vice_president", "secretary", "joint_secretary", "treasurer")
+# Deliberate error case: this committee member's flat is put into bye-law 7 arrears AFTER being seated, so the
+# committee screen shows an "ineligible to stand" warning. audit_office_bearers expects exactly these flats.
+ERROR_CASE_ARREARS_FLAT = "C-112"
+EXPECTED_BYELAW7_FLATS  = (ERROR_CASE_ARREARS_FLAT,)
+GRIEVANCE_OFFICER_EMAIL = "committee3@srr.com"      # Kavita Joshi, a Working Committee member
 COMMITTEE_SIZE        = 10
 
 _OFFICE_RBAC = {"president": "society_president", "secretary": "society_secretary",
-                "working_committee_member": "committee_member"}
+                "vice_president": "committee_member", "joint_secretary": "committee_member",
+                "treasurer": "treasurer", "working_committee_member": "committee_member"}
 
 
 def _office_owner(email, password, name, flat, size, mobile, office):
@@ -614,6 +620,12 @@ USERS += [
     _office_owner(f"committee{i}@srr.com", f"Committee{i}@2024", name, f"C-{102 + i}", size,
                   str(9878000002 + i), "working_committee_member")
     for i, (name, size) in enumerate(_COMMITTEE, start=1)
+] + [
+    # The three remaining single-seat offices of the Managing Committee. With the President and Secretary above these
+    # complete the five signing offices (bye-law: President, Vice-President, Secretary, Joint Secretary, Treasurer).
+    _office_owner("vicepresident@srr.com", "VicePresident@2024", "Arvind Rao", "C-113", 1100, "9878000013", "vice_president"),
+    _office_owner("jointsecretary@srr.com", "JointSecretary@2024", "Pooja Singhal", "C-114", 1000, "9878000014", "joint_secretary"),
+    _office_owner("treasurer@srr.com", "Treasurer@2024", "Vikram Malhotra", "C-115", 1250, "9878000015", "treasurer"),
 ] + [
     # Society employees: each logs in to its own portal (users.role). They are not residents, so no linked_id.
     {"role": "accountant", "email": "accountant@srr.com", "password": "Accountant@2024",
@@ -837,6 +849,19 @@ DEPOSIT_PURCHASES = [
      "disposed": True, "sale_date": "2026-06-18", "sale_value": 142000.00, "acc_id": 1200, "reference": "MF20260618FRANK",
      "tds_amount": 0.00, "sale_acc_id": 1311},     # Loss ~8k, held >1yr -> LTCL
 
+    # --- more permutations: active FD, matured FD with interest + TDS, premature closure at a penalty ---
+    {"deposit_name": "Bank of Baroda FD 7.10%", "isin": "BOBFD202607",
+     "purchase_date": "2026-07-05", "purchase_value": 80000.00, "acc_id": 1200, "reference": "FD20260705BOB"},
+    {"deposit_name": "Canara Bank FD 6.90% (matured)", "isin": "CANFD202510",
+     "purchase_date": "2025-10-01", "purchase_value": 100000.00, "opening": True,
+     "disposed": True, "sale_date": "2026-07-30", "sale_value": 106300.00, "acc_id": 1200, "reference": "FD20260730CAN",
+     "tds_amount": 0.00, "sale_acc_id": 1311},   # interest 7k less TDS 700 = 106,300 received, held <1yr.
+    # KNOWN DEFECT (estatehub.sql): fn_dispose_deposit / fn_dispose_asset look up the TDS receivable account by
+    # tab_name='TDSRec', but the chart's account 1350 is tab 'TAR', so passing tds_amount > 0 raises "No TDS Receivable
+    # account configured". The net amount is therefore booked with no TDS leg until that lookup is fixed.
+    {"deposit_name": "PNB FD (premature closure)", "isin": "PNBFD202605",
+     "purchase_date": "2026-05-05", "purchase_value": 50000.00, "acc_id": 1200, "reference": "FD20260918PNB",
+     "disposed": True, "sale_date": "2026-09-18", "sale_value": 49200.00, "tds_amount": 0.00, "sale_acc_id": 1311},   # penalty -> loss
     {"deposit_name": "Aditya Birla Short Term Fund", "isin": "ABSTF202507",
      "purchase_date": "2025-07-15", "purchase_value": 180000.00, "opening": True,
      "disposed": True, "sale_date": "2026-07-10", "sale_value": 175000.00, "acc_id": 1200, "reference": "MF20260710AB",
@@ -904,8 +929,8 @@ POLLS = [
 #   SDr   81     -> 1510
 BF_FY = 2026
 BF_VALUES = {
-    3100:  1_000_000.00,  # Capital Account (Cr)
-    1311:    300_000.00,  # SBI A/c - Society (Dr)
+    3100:  1_700_000.00,  # Capital Account (Cr)
+    1311:  1_000_000.00,  # SBI A/c - Society (Dr) — sized so the bank never overdraws (see note below)
     1312:     50_000.00,  # ICICI A/c - Society (Dr)
     1120:     10_000.00,  # Furniture (Dr)
     1200:     10_000.00,  # Investments (Dr)
@@ -2678,6 +2703,427 @@ def seed_polls(cur, conn, society_id: int, admin_uid: int, users: dict):
 # SEED DATA RULES — static check (before seeding) + DB audit (after seeding)
 # ═════════════════════════════════════════════════════════════════════════════
 
+# ═════════════════════════════════════════════════════════════════════════════
+# TEST-MATRIX SEEDING — images, grievance officer, bank statements, receivable /
+# deposit / expense permutations and deliberate error cases.
+#
+# Goal: every screen of the app has something to show, including its warnings.
+# Everything goes through the same SQL functions the app uses; the only direct
+# writes are the ones the seed already makes for demo data (re-dating postings
+# that the SQL functions stamp CURRENT_DATE, and expense rows created pending).
+# ═════════════════════════════════════════════════════════════════════════════
+import shutil
+import uuid as _uuid
+from pathlib import Path
+
+REPO_ROOT       = Path(__file__).resolve().parent.parent
+DEMO_IMAGE_DIR  = REPO_ROOT / "demo_data" / "Sunrise"
+ASSET_ROOT      = REPO_ROOT / "app" / "assets"          # served at /assets/<society_id>/<file>
+
+# societies column -> (source file under demo_data/Sunrise, bare filename stored in the column)
+SOCIETY_IMAGE_FILES = {
+    "logo":             ("sunrise_logo.png",            "sunrise_logo.png"),
+    "login_background": ("sunrise_bk.webp",             "sunrise_bk.webp"),
+    "payment_qr":       ("sunrise_qr.png",              "sunrise_qr.png"),
+    "secretary_sign":   ("signatures/secretary.png",    "secretary_signature.png"),
+}
+# office_code -> signature file (single seats); working members use committee_<n>.png in seat order
+OFFICE_SIGNATURE_FILES = {
+    "president":       "signatures/president.png",
+    "vice_president":  "signatures/vice_president.png",
+    "secretary":       "signatures/secretary.png",
+    "joint_secretary": "signatures/joint_secretary.png",
+    "treasurer":       "signatures/treasurer.png",
+}
+
+
+def _flat_user(users: dict, flat: str):
+    """users[email] entry of the owner of `flat`."""
+    for email, info in users.items():
+        if info["cfg"].get("flat_number") == flat and info["cfg"].get("user_type", "owner") == "owner":
+            return info
+    raise KeyError(f"no seeded owner for flat {flat}")
+
+
+def _bf_amount(acc_id: int) -> float:
+    return float(BF_VALUES[acc_id])
+
+
+def seed_images(cur, conn, society_id: int, users: dict):
+    """Copy the demo images into app/assets/<society_id>/ and point the society and every office at them.
+
+    Bare filenames only: get_image_url() turns 'x.png' into /assets/<society_id>/x.png, whereas a name containing
+    '/' is treated as a path from /assets/ and would miss the society folder. Idempotent."""
+    dest = ASSET_ROOT / str(society_id)
+    dest.mkdir(parents=True, exist_ok=True)
+    copied = 0
+
+    def put(src_rel: str, name: str):
+        nonlocal copied
+        src = DEMO_IMAGE_DIR / src_rel
+        if not src.is_file():
+            raise FileNotFoundError(f"seed image missing: {src}")
+        shutil.copyfile(src, dest / name)
+        copied += 1
+
+    for col, (src_rel, name) in SOCIETY_IMAGE_FILES.items():
+        put(src_rel, name)
+        cur.execute(f"UPDATE societies SET {col} = %s WHERE id = %s", (name, society_id))
+
+    member_no = 0
+    cur.execute("""SELECT id, office_code, user_id FROM committee_offices
+                    WHERE society_id=%s AND status='active' ORDER BY id""", (society_id,))
+    by_uid = {info["user_id"]: info["cfg"] for info in users.values()}
+    for row in cur.fetchall():
+        if row["office_code"] == "working_committee_member":
+            member_no += 1
+            src_rel = f"signatures/committee_{member_no}.png"
+            name = f"sig_committee_{member_no}.png"
+        else:
+            src_rel = OFFICE_SIGNATURE_FILES[row["office_code"]]
+            name = f"sig_{row['office_code']}.png"
+        put(src_rel, name)
+        cfg = by_uid.get(row["user_id"], {})
+        cur.execute("UPDATE committee_offices SET signature_image=%s, email=COALESCE(email,%s), phone=COALESCE(phone,%s) "
+                    "WHERE id=%s", (name, cfg.get("email"), cfg.get("mobile"), row["id"]))
+    conn.commit()
+    print(f"  ✓ Images: {copied} file(s) copied to app/assets/{society_id}/ "
+          f"(logo, background, payment QR, secretary + {member_no + len(OFFICE_SIGNATURE_FILES) - 1} office signatures)")
+
+
+def seed_grievance_officer(cur, conn, society_id: int, users: dict):
+    """Name the grievance officer (DPDP): shown on the login page and in every notice. A committee member, not the admin."""
+    cfg = users[GRIEVANCE_OFFICER_EMAIL]["cfg"]
+    cur.execute("""UPDATE societies SET grievance_officer_name=%s, grievance_officer_email=%s, grievance_officer_phone=%s
+                    WHERE id=%s""", (cfg["name"], cfg["email"], cfg["mobile"], society_id))
+    conn.commit()
+    print(f"  ✓ Grievance officer: {cfg['name']} <{cfg['email']}> {cfg['mobile']}")
+
+
+def _set_dates_since(cur, conn, society_id: int, trx_mark: int, rcp_mark: int, when=None):
+    """Re-date what the SQL call just made (it stamps CURRENT_DATE). With `when`, the new postings land on that day;
+    without it they are clamped to the cutoff. The receipt source guard is suspended for the one backdating."""
+    day = when or SEED_CUTOFF_DATE
+    cur.execute("UPDATE transactions SET trx_date=%s WHERE society_id=%s AND id>%s AND trx_date>%s",
+                (day, society_id, trx_mark, day if when else SEED_CUTOFF_DATE))
+    cur.execute("ALTER TABLE receipts DISABLE TRIGGER trg_receipts_source_guard")
+    try:
+        cur.execute("UPDATE receipts SET receipt_date=%s WHERE society_id=%s AND id>%s AND receipt_date>%s",
+                    (day, society_id, rcp_mark, day if when else SEED_CUTOFF_DATE))
+    finally:
+        cur.execute("ALTER TABLE receipts ENABLE TRIGGER trg_receipts_source_guard")
+    conn.commit()
+
+
+def _marks(cur):
+    return (_one(cur, "SELECT COALESCE(MAX(id),0) AS m FROM transactions")["m"],
+            _one(cur, "SELECT COALESCE(MAX(id),0) AS m FROM receipts")["m"])
+
+
+def _stamp_receipt_reference(cur, receipt_id: int, reference: str):
+    cur.execute("ALTER TABLE receipts DISABLE TRIGGER trg_receipts_source_guard")
+    try:
+        cur.execute("UPDATE receipts SET transaction_id=%s WHERE id=%s", (reference, receipt_id))
+    finally:
+        cur.execute("ALTER TABLE receipts ENABLE TRIGGER trg_receipts_source_guard")
+
+
+# ── Bank transfers between the two accounts ───────────────────────────────────────────────────────────────────
+BANK_TRANSFERS = [
+    # (date, from, to, amount, particulars, ref)
+    (date(2026, 8, 1),  1311, 1312, 100_000.00, "Bank transfer SBI to ICICI - sinking fund parking", "TRF0801SBIICICI"),
+    (date(2026, 9, 10), 1311, 1312,  25_000.00, "Bank transfer SBI to ICICI - event float",           "TRF0910SBIICICI"),
+]
+
+
+def seed_inter_bank_transfers(cur, conn, society_id: int, admin_uid: int):
+    for when, src, dst, amount, particulars, ref in BANK_TRANSFERS:
+        _guard(f"bank transfer {ref}", when, amount, BANK_MODE)
+        if _one(cur, "SELECT 1 FROM transactions WHERE society_id=%s AND source_table='bank_transfer' "
+                     "AND acc_particulars LIKE %s", (society_id, f"%[{ref}]")):
+            continue
+        trx_mark, rcp_mark = _marks(cur)
+        cur.execute("SELECT fn_transfer_between_banks(%s,%s,%s,%s,%s,%s,%s)",
+                    (society_id, src, dst, amount, particulars, admin_uid, ref))
+        _set_dates_since(cur, conn, society_id, trx_mark, rcp_mark, when=when)
+        print(f"  ✓ Transfer {when}: SBI -> ICICI ₹{amount:,.0f}")
+
+
+# ── Petty cash and bank-paid expenses ─────────────────────────────────────────────────────────────────────────
+# fn_save_expense cannot be called at present (its duplicate check names p_receipt_date and the receipts table, so it
+# fails on every call - see the seed notes), so expenses are written pending, as the salary advance is, and confirmed
+# by the accountant through fn_verify_expense: the same two steps the app performs.
+EXPENSES = [
+    # (date, acc_id, particulars, amount, mode, reference, confirm)
+    (date(2026, 8, 3),  5119, "Housekeeping supplies (petty cash)",     1800.00, "cash", None,             True),
+    (date(2026, 8, 18), 5103, "Stationery and printing (petty cash)",     950.00, "cash", None,             True),
+    (date(2026, 9, 9),  5160, "Courier and phone recharge (petty cash)",  400.00, "cash", None,             True),
+    (date(2026, 9, 26), 5119, "Garden maintenance labour (petty cash)", 2200.00, "cash", None,             True),
+    (date(2026, 8, 15), 5107, "Lift AMC - quarterly instalment",       18000.00, "bank", "NEFT0815LIFTAMC", True),
+    (date(2026, 9, 3),  5106, "Statutory audit fee - first instalment", 12000.00, "bank", "NEFT0903AUDIT",   True),
+    # left pending on purpose: shows the "awaiting verification" state on the expense screens
+    (date(2026, 9, 29), 5102, "Repair - clubhouse door lock (awaiting approval)", 1500.00, "cash", None,   False),
+]
+
+
+def seed_expense_permutations(cur, conn, society_id: int, admin_uid: int):
+    verifier = _one(cur, "SELECT id FROM users WHERE society_id=%s AND role='accountant' ORDER BY id LIMIT 1", (society_id,))
+    made = confirmed = 0
+    for when, acc, particulars, amount, mode, ref, confirm in EXPENSES:
+        _guard(f"expense '{particulars}'", when, amount, mode)
+        if _one(cur, "SELECT 1 FROM expenses WHERE society_id=%s AND particulars=%s", (society_id, particulars)):
+            continue
+        row = _one(cur, """INSERT INTO expenses (society_id,user_id,entity_id,role,expense_date,acc_id,particulars,amount,
+                                                 mode,cheque_no,transaction_id,status,tds_pct,created_at)
+                           VALUES (%s,%s,NULL,'other',%s,%s,%s,%s,%s,NULL,%s,'pending',0,NOW()) RETURNING id""",
+                   (society_id, admin_uid, when, acc, particulars, amount, mode, ref))
+        conn.commit()
+        made += 1
+        if confirm and verifier:
+            cur.execute("SELECT fn_verify_expense(%s,%s,%s)", (row["id"], verifier["id"], mode))
+            conn.commit()
+            confirmed += 1
+    if made:
+        print(f"  ✓ Expenses: {made} added ({confirmed} confirmed by the accountant, {made - confirmed} left pending); "
+              f"petty cash each ≤ ₹{CASH_LIMIT:,.0f}")
+
+
+# ── Receivable permutations ───────────────────────────────────────────────────────────────────────────────────
+def seed_receivable_scenarios(cur, conn, society_id: int, users: dict):
+    """Every state a bill or a payment can be in: partial, paid by reported payment, rejected, awaiting verification,
+    disputed (open / upheld / dismissed), overdue with interest."""
+    if _one(cur, "SELECT 1 FROM receivable_disputes WHERE society_id=%s LIMIT 1", (society_id,)):
+        print("  · Receivable scenarios already seeded — skipped.")
+        return
+    acct = _one(cur, "SELECT id FROM users WHERE society_id=%s AND role='accountant' ORDER BY id LIMIT 1", (society_id,))["id"]
+    admin = _one(cur, "SELECT id FROM users WHERE society_id=%s AND role='admin' ORDER BY id LIMIT 1", (society_id,))["id"]
+
+    def first_bill(flat):
+        return _one(cur, """SELECT r.id FROM receivables r JOIN apartments a ON a.id=r.entity_id
+                             WHERE r.society_id=%s AND a.flat_number=%s AND r.role='apartment' AND r.status='pending'
+                             ORDER BY r.period_month LIMIT 1""", (society_id, flat))["id"]
+
+    # 1. partial payment in cash (A-101 pays 2,000 of a 3,600 bill)
+    _guard("partial payment A-101", date(2026, 8, 5), 2000, "cash")
+    t, r = _marks(cur)
+    out = _one(cur, "SELECT * FROM fn_pay_apartment_dues_fifo(%s,%s,'cash',%s,%s)",
+               (_flat_user(users, "A-101")["linked_id"], 2000, acct, "Part payment of maintenance - A-101"))
+    conn.commit()
+    _set_dates_since(cur, conn, society_id, t, r, when=date(2026, 8, 5))
+    print("  ✓ Receivable: A-101 partial payment ₹2,000 cash (bill left 'partial')")
+
+    # 2. self-reported UPI payment, confirmed by the accountant
+    u = _flat_user(users, "A-102")
+    rep = _one(cur, "SELECT * FROM fn_report_apartment_payment_fifo(%s,%s,'upi',%s,%s,%s)",
+               (u["linked_id"], 3300, u["user_id"], "Maintenance paid via UPI - A-102", "UPI0812A102"))
+    conn.commit()
+    t, r = _marks(cur)
+    cur.execute("SELECT fn_confirm_apartment_self_payment(%s,%s,'upi')", (rep["receipt_id"], acct))
+    conn.commit()
+    _set_dates_since(cur, conn, society_id, t, r, when=date(2026, 8, 12))
+    cur.execute("ALTER TABLE receipts DISABLE TRIGGER trg_receipts_source_guard")
+    cur.execute("UPDATE receipts SET receipt_date=%s WHERE id=%s", (date(2026, 8, 12), rep["receipt_id"]))
+    cur.execute("ALTER TABLE receipts ENABLE TRIGGER trg_receipts_source_guard")
+    conn.commit()
+    print("  ✓ Receivable: A-102 self-reported UPI ₹3,300, confirmed by the accountant")
+
+    # 3. self-reported payment the accountant rejects
+    u = _flat_user(users, "A-103")
+    t, r = _marks(cur)
+    rep = _one(cur, "SELECT * FROM fn_report_apartment_payment_fifo(%s,%s,'upi',%s,%s,%s)",
+               (u["linked_id"], 3750, u["user_id"], "Maintenance paid via UPI - A-103", "UPI0902A103"))
+    cur.execute("SELECT fn_reject_apartment_self_payment('receipt',%s,%s,0)", (str(rep["receipt_id"]), acct))
+    conn.commit()
+    _set_dates_since(cur, conn, society_id, t, r, when=date(2026, 9, 2))
+    print("  ✓ Receivable: A-103 reported payment REJECTED (no matching credit at the bank)")
+
+    # 4. self-reported payment still awaiting verification
+    u = _flat_user(users, "A-203")
+    t, r = _marks(cur)
+    _one(cur, "SELECT * FROM fn_report_apartment_payment_fifo(%s,%s,'upi',%s,%s,%s)",
+         (u["linked_id"], 3900, u["user_id"], "Maintenance paid via UPI - A-203", "UPI0928A203"))
+    conn.commit()
+    _set_dates_since(cur, conn, society_id, t, r, when=date(2026, 9, 28))
+    print("  ✓ Receivable: A-203 reported payment awaiting verification")
+
+    # 5. disputes: open (B-101), upheld (A-201), dismissed (B-102)
+    for flat, outcome in (("B-101", None), ("A-201", "upheld"), ("B-102", "dismissed")):
+        rid = first_bill(flat)
+        d = _one(cur, "SELECT fn_raise_receivable_dispute(%s,%s,%s,%s,%s) AS id",
+                 (society_id, rid, admin, f"{flat}: bill contested - flat was locked and unoccupied that month", "MC-2026/09"))
+        if outcome:
+            t, r = _marks(cur)
+            cur.execute("SELECT fn_decide_receivable_dispute(%s,%s,%s,%s,%s,%s)",
+                        (society_id, d["id"], outcome, admin, f"Committee decision: {outcome}", "MC-2026/10"))
+            conn.commit()
+            _set_dates_since(cur, conn, society_id, t, r, when=date(2026, 9, 25))   # reversal legs
+        conn.commit()
+        print(f"  ✓ Receivable: {flat} bill dispute {outcome or 'OPEN (interest held)'}")
+
+    # 6. overdue interest on everything still unpaid
+    t, r = _marks(cur)
+    cur.execute("SELECT fn_apply_receivable_interest(%s)", (society_id,))
+    conn.commit()
+    _set_dates_since(cur, conn, society_id, t, r)
+    print("  ✓ Receivable: overdue interest applied")
+
+
+# ── Error case set-up ─────────────────────────────────────────────────────────────────────────────────────────
+def seed_error_case_arrears(cur, conn, society_id: int, users: dict):
+    """Start billing the flat of one seated committee member from the beginning of the year, so by the time the
+    receivables are generated it is in bye-law 7 arrears while still holding office (committee screen warning)."""
+    apt = _flat_user(users, ERROR_CASE_ARREARS_FLAT)["linked_id"]
+    cur.execute("UPDATE apartments SET apt_calc_start_date=%s WHERE id=%s", (SEED_FY_START, apt))
+    conn.commit()
+    print(f"  ✓ Error case: {ERROR_CASE_ARREARS_FLAT} billed from {SEED_FY_START} (will be in bye-law 7 arrears while in office)")
+
+
+# ── Bank statements ───────────────────────────────────────────────────────────────────────────────────────────
+BANK_ONLY_LINES = {
+    # acc_id: [(date, description, debit, credit, reference)] - on the statement, not in the books
+    1311: [(date(2026, 6, 30), "SMS alert charges Q1",                  23.60,  None,    "CHG0630SMS"),
+           (date(2026, 8, 22), "Cheque book issue charges",            118.00,  None,    "CHG0822CHQBK"),
+           (date(2026, 9, 30), "Interest credited for the quarter",      None, 1125.40,  "INT0930Q2")],
+    1312: [(date(2026, 9, 30), "Interest credited for the quarter",      None,  312.50,  "INT0930Q2"),
+           (date(2026, 9, 30), "Account maintenance charges",           59.00,  None,    "CHG0930AMC")],
+}
+STATEMENT_ACCOUNTS = ((1311, "SBI"), (1312, "ICICI"))
+
+
+def seed_bank_statements(cur, conn, society_id: int, admin_uid: int):
+    """Statement lines for SBI and ICICI, built from the ledger so they tie to the books, with every reconciliation
+    state: exact match, manual match, left for review (no reference), amount mismatch, cheque in transit (in the books,
+    not yet on the statement) and bank-only charges and interest.
+
+    transactions.bank_reconciled is deliberately NOT touched: fn_balance_sheet_fy and the cashbook count only legs with
+    bank_reconciled = TRUE, because FALSE marks bank-statement-only postings that are still outside the books. Setting it
+    FALSE on one leg of an ordinary entry removes that leg from the balance sheet and unbalances it. Reconciliation state
+    lives in bank_statement_lines.reconciled and receipts/expenses.reconciled_at instead."""
+    if _one(cur, "SELECT 1 FROM bank_statement_lines WHERE society_id=%s LIMIT 1", (society_id,)):
+        print("  · Bank statements already seeded — skipped.")
+        return
+    accountant = _one(cur, "SELECT id FROM users WHERE society_id=%s AND role='accountant' ORDER BY id LIMIT 1",
+                      (society_id,))["id"]
+    stats = {"exact": 0, "manual": 0, "review": 0, "mismatch": 0, "transit": 0, "bank_only": 0, "internal": 0}
+    cur.execute("ALTER TABLE receipts DISABLE TRIGGER trg_receipts_source_guard")
+    try:
+        for acc_id, label in STATEMENT_ACCOUNTS:
+            batch = str(_uuid.uuid4())
+            cur.execute("""SELECT t.id, t.trx_date, t.entry_side, t.amount, t.source_table, t.source_id, t.acc_particulars,
+                                  rc.transaction_id AS r_ref, rc.cheque_no AS r_chq, rc.particulars AS r_part,
+                                  ex.transaction_id AS e_ref, ex.cheque_no AS e_chq
+                             FROM transactions t
+                             LEFT JOIN receipts rc ON t.source_table='receipts' AND rc.id=t.source_id
+                             LEFT JOIN expenses ex ON t.source_table='expenses' AND ex.id=t.source_id
+                            WHERE t.society_id=%s AND t.acc_id=%s AND t.trx_date >= %s AND NOT COALESCE(t.is_reversal,FALSE)
+                            ORDER BY t.trx_date, t.id""", (society_id, acc_id, SEED_FY_START))
+            events = []     # (date, sort, description, debit, credit, ref, link) link = (kind, id, confidence, leg_id) | None
+            for t in cur.fetchall():
+                money_in = t["entry_side"] == "Dr"          # Dr on a bank account = money in
+                amt = float(t["amount"])
+                ref = t["r_ref"] or t["r_chq"] or t["e_ref"] or t["e_chq"]
+                desc = (t["acc_particulars"] or "")[:120]
+                when = t["trx_date"]
+                kind = {"receipts": "receipt", "expenses": "expense"}.get(t["source_table"])
+                link = None
+                if kind and ref:
+                    link = (kind, t["source_id"], "exact", t["id"])
+                elif kind:
+                    ref = f"BNK{when:%m%d}{t['id']}"          # the bank's own reference; the books hold none -> review
+                if t["source_table"] in ("deposits", "assets", "bank_transfer"):
+                    stats["internal"] += 1
+                    link = ("internal", None, None, t["id"])
+                    ref = ref or f"{t['source_table'][:3].upper()}{when:%m%d}{t['id']}"
+                part = t["r_part"] or ""
+                if t["r_chq"] == "000512":                    # cheque deposited, not yet cleared: in the books only
+                    stats["transit"] += 1       # not on the statement, so no line and no match; the books stay as posted
+                    continue
+                if part.startswith("Community Event Ticket Sales"):   # gateway deducted its fee: amounts differ
+                    amt -= 24.00
+                    link = None
+                    stats["mismatch"] += 1
+                if part.startswith("Diwali Mela Stall"):              # credited 3 days late, still an exact match
+                    when = when + timedelta(days=3)
+                if part.startswith("Old Furniture Sold") and link:     # matched by hand
+                    link = (link[0], link[1], "manual", link[3])
+                events.append((when, len(events), desc, None if money_in else amt, amt if money_in else None, ref, link))
+            for (d, desc, deb, cred, ref) in BANK_ONLY_LINES.get(acc_id, []):
+                events.append((d, 10_000 + len(events), desc, deb, cred, ref, ("bank_only", None, None, None)))
+                stats["bank_only"] += 1
+            events.sort(key=lambda e: (e[0], e[1]))
+            bal = _bf_amount(acc_id)
+            for (d, _s, desc, deb, cred, ref, link) in events:
+                bal += (cred or 0) - (deb or 0)
+                if bal < 0:
+                    raise RuntimeError(f"seed: {label} statement balance would go negative ({bal:,.2f}) on {d}")
+                line = _one(cur, """INSERT INTO bank_statement_lines
+                                      (society_id,txn_date,description,debit,credit,reference_no,balance,batch_id,
+                                       bank_acc_id,uploaded_by)
+                                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                            (society_id, d, desc, deb, cred, ref, round(bal, 2), batch, acc_id, admin_uid))
+                kind, mid, conf, leg = link if link else (None, None, None, None)
+                if kind in ("receipt", "expense"):
+                    cur.execute("""UPDATE bank_statement_lines SET matched_entity=%s, matched_id=%s, match_confidence=%s,
+                                          reconciled=TRUE WHERE id=%s""", (kind, mid, conf, line["id"]))
+                    tbl = "receipts" if kind == "receipt" else "expenses"
+                    cur.execute(f"UPDATE {tbl} SET reconciled_at=NOW(), reconciled_by=%s, bank_statement_line_id=%s "
+                                f"WHERE id=%s", (accountant, line["id"], mid))
+                    cur.execute("UPDATE transactions SET bank_line_id=%s, bank_reconciled=TRUE WHERE id=%s", (line["id"], leg))
+                    stats["exact" if conf == "exact" else "manual"] += 1
+                elif kind == "internal":
+                    cur.execute("UPDATE bank_statement_lines SET reconciled=TRUE WHERE id=%s", (line["id"],))
+                    cur.execute("UPDATE transactions SET bank_line_id=%s, bank_reconciled=TRUE WHERE id=%s", (line["id"], leg))
+                elif kind is None:
+                    stats["review"] += 1                       # unmatched (no reference / amount differs): needs a human
+    finally:
+        cur.execute("ALTER TABLE receipts ENABLE TRIGGER trg_receipts_source_guard")
+    conn.commit()
+    print(f"  ✓ Bank statements: SBI + ICICI lines built from the ledger — {stats['exact']} exact, {stats['manual']} manual, "
+          f"{stats['internal']} deposits/assets/transfers, {stats['review']} to review (incl. {stats['mismatch']} amount mismatch), "
+          f"{stats['transit']} cheque in transit, {stats['bank_only']} bank-only charge/interest lines")
+
+
+def audit_bank_and_cash(cur, society_id: int) -> bool:
+    """Cash-in-Hand AND both bank accounts must stay positive, and each statement must add up internally."""
+    ok = True
+    for acc_id, label in STATEMENT_ACCOUNTS:
+        led = _one(cur, """SELECT %(open)s::numeric + COALESCE(SUM(CASE WHEN entry_side='Dr' THEN amount ELSE -amount END),0) AS closing
+                             FROM transactions WHERE society_id=%(s)s AND acc_id=%(a)s AND trx_date >= %(f)s
+                              AND NOT COALESCE(is_reversal,FALSE)""",
+                   {"open": _bf_amount(acc_id), "s": society_id, "a": acc_id, "f": SEED_FY_START})
+        run = _one(cur, """WITH l AS (SELECT %(open)s::numeric + SUM(CASE WHEN entry_side='Dr' THEN amount ELSE -amount END)
+                                             OVER (ORDER BY trx_date, id) AS bal
+                                      FROM transactions WHERE society_id=%(s)s AND acc_id=%(a)s AND trx_date >= %(f)s
+                                       AND NOT COALESCE(is_reversal,FALSE))
+                           SELECT COALESCE(MIN(bal), %(open)s) AS lowest FROM l""",
+                   {"open": _bf_amount(acc_id), "s": society_id, "a": acc_id, "f": SEED_FY_START})
+        if float(run["lowest"]) < 0 or float(led["closing"]) < 0:
+            ok = False
+            print(f"  ⚠  {label}: ledger balance dips to ₹{float(run['lowest']):,.2f} (closing ₹{float(led['closing']):,.2f})")
+        else:
+            print(f"  ✓ {label}: books never below ₹{float(run['lowest']):,.2f}, closing ₹{float(led['closing']):,.2f}")
+        st = _one(cur, """SELECT COUNT(*) AS n, COALESCE(MIN(balance),0) AS lowest,
+                                  COALESCE(SUM(COALESCE(credit,0)-COALESCE(debit,0)),0) AS net,
+                                  (SELECT balance FROM bank_statement_lines WHERE society_id=%(s)s AND bank_acc_id=%(a)s
+                                    ORDER BY txn_date DESC, id DESC LIMIT 1) AS last_bal
+                             FROM bank_statement_lines WHERE society_id=%(s)s AND bank_acc_id=%(a)s""",
+                   {"s": society_id, "a": acc_id})
+        if not st["n"]:
+            ok = False
+            print(f"  ⚠  {label}: no bank statement lines")
+            continue
+        expect = round(_bf_amount(acc_id) + float(st["net"]), 2)
+        if float(st["lowest"]) < 0 or abs(float(st["last_bal"]) - expect) > 0.005:
+            ok = False
+            print(f"  ⚠  {label} statement: lowest ₹{float(st['lowest']):,.2f}, closing ₹{float(st['last_bal']):,.2f}, "
+                  f"opening+lines ₹{expect:,.2f}")
+        else:
+            diff = float(st["last_bal"]) - float(led["closing"])
+            print(f"  ✓ {label} statement: {st['n']} lines, closing ₹{float(st['last_bal']):,.2f} "
+                  f"(differs from the books by ₹{diff:,.2f} = the reconciling items shown in the app)")
+    return ok
+
+
 def _validate_users():
     """Fail fast on a malformed USERS list: unknown roles, duplicate logins or flats, short passwords, and a
     Managing Committee that is not exactly one President, one Secretary and COMMITTEE_SIZE members."""
@@ -2702,11 +3148,12 @@ def _validate_users():
     for code in SINGLE_SEAT_OFFICES:
         if offices.count(code) > 1:
             raise ValueError(f"single-seat office '{code}' is given to more than one user")
-    if offices.count("president") != 1 or offices.count("secretary") != 1 \
+    if any(offices.count(code) != 1 for code in SINGLE_SEAT_OFFICES) \
             or offices.count("working_committee_member") != COMMITTEE_SIZE:
-        raise ValueError(f"the Managing Committee must be 1 President, 1 Secretary and {COMMITTEE_SIZE} members; got "
-                         f"{offices.count('president')}/{offices.count('secretary')}/"
-                         f"{offices.count('working_committee_member')}")
+        raise ValueError(f"the Managing Committee must be 1 President, 1 Vice-President, 1 Secretary, 1 Joint Secretary, "
+                         f"1 Treasurer and {COMMITTEE_SIZE} members; got "
+                         + "/".join(str(offices.count(c)) for c in SINGLE_SEAT_OFFICES)
+                         + f"/{offices.count('working_committee_member')}")
     for u in USERS:
         if u.get("office") and u["role"] != "apartment":
             raise ValueError(f"{u['email']}: an office-bearer must be an apartment owner (the flat holds the office)")
@@ -2875,6 +3322,8 @@ def audit_seed_invariants(cur, society_id: int) -> bool:
     else:
         print(f"  ✓ Cash-in-Hand: opening Rs {float(cih['opening']):,.2f}, "
               f"running balance never below Rs {float(cih['lowest']):,.2f}")
+    if not audit_bank_and_cash(cur, society_id):
+        ok = False
     if not audit_office_bearers(cur, society_id):
         ok = False
     return ok
@@ -2936,25 +3385,40 @@ def audit_office_bearers(cur, society_id: int) -> bool:
     ok = True
     rows = _one(cur, """
         SELECT COUNT(*) FILTER (WHERE office_code = 'president')                 AS pres,
+               COUNT(*) FILTER (WHERE office_code = 'vice_president')            AS vp,
                COUNT(*) FILTER (WHERE office_code = 'secretary')                 AS sec,
+               COUNT(*) FILTER (WHERE office_code = 'joint_secretary')           AS js,
+               COUNT(*) FILTER (WHERE office_code = 'treasurer')                 AS tr,
                COUNT(*) FILTER (WHERE office_code = 'working_committee_member')  AS wc,
-               COUNT(*) FILTER (WHERE user_id IS NULL)                           AS no_login
+               COUNT(*) FILTER (WHERE user_id IS NULL)                           AS no_login,
+               COUNT(*) FILTER (WHERE signature_image IS NULL)                   AS no_sign
           FROM committee_offices WHERE society_id = %s AND status = 'active'""", (society_id,))
-    if (rows["pres"], rows["sec"], rows["wc"]) != (1, 1, COMMITTEE_SIZE) or rows["no_login"]:
+    got = (rows["pres"], rows["vp"], rows["sec"], rows["js"], rows["tr"], rows["wc"])
+    if got != (1, 1, 1, 1, 1, COMMITTEE_SIZE) or rows["no_login"]:
         ok = False
-        print(f"  ⚠  Committee is {rows['pres']} president / {rows['sec']} secretary / {rows['wc']} members "
-              f"({rows['no_login']} without a login); expected 1 / 1 / {COMMITTEE_SIZE}")
+        print(f"  ⚠  Committee is {got} (president/vp/secretary/joint-secretary/treasurer/members), "
+              f"{rows['no_login']} without a login; expected (1, 1, 1, 1, 1, {COMMITTEE_SIZE})")
     else:
-        print(f"  ✓ Committee: 1 President, 1 Secretary, {COMMITTEE_SIZE} members, each with a login")
-    bad = _one(cur, "SELECT COUNT(*) AS n FROM fn_committee_current(%s) WHERE ineligible_stand", (society_id,))
-    if bad["n"]:
+        print(f"  ✓ Committee: President, Vice-President, Secretary, Joint Secretary, Treasurer and "
+              f"{COMMITTEE_SIZE} members, each with a login")
+    if rows["no_sign"]:
         ok = False
-        print(f"  ⚠  {bad['n']} office-bearer flat(s) are in bye-law 7 arrears")
+        print(f"  ⚠  {rows['no_sign']} office(s) have no signature image (run seed_images)")
+    else:
+        print("  ✓ Committee: every office has a signature image")
+    bad = _one(cur, "SELECT COUNT(*) AS n, array_agg(flat_number) AS flats FROM fn_committee_current(%s) "
+                    "WHERE ineligible_stand", (society_id,))
+    flagged = sorted(f for f in (bad["flats"] or []) if f)
+    if flagged != sorted(EXPECTED_BYELAW7_FLATS):
+        ok = False
+        print(f"  ⚠  bye-law 7 arrears on {flagged}; expected exactly {sorted(EXPECTED_BYELAW7_FLATS)}")
+    elif flagged:
+        print(f"  ✓ Committee: bye-law 7 arrears only on the deliberate error-case flat(s) {flagged}")
     else:
         print("  ✓ Committee: every office-bearer flat is eligible to hold office (bye-law 7)")
     missing = _one(cur, """
         SELECT COUNT(*) AS n FROM (VALUES ('society_president'), ('society_secretary'), ('committee_member'),
-                                          ('accountant')) v(code)
+                                          ('treasurer'), ('accountant')) v(code)
          WHERE NOT EXISTS (SELECT 1 FROM user_role_assignments ura
                              JOIN role_definitions rd ON rd.id = ura.role_definition_id
                             WHERE rd.code = v.code AND ura.society_id = %s AND ura.status = 'active')""", (society_id,))
@@ -3035,6 +3499,7 @@ def seed_rbac_roles(cur, conn):
         )
         inserted += cur.rowcount
     if tr:
+        # Like the secretary post: the admin holds treasurer only while no Treasurer is seated.
         cur.execute(
             """ INSERT INTO user_role_assignments
                   (user_id, role_definition_id, society_id, source, status)
@@ -3043,7 +3508,7 @@ def seed_rbac_roles(cur, conn):
                   WHERE u.role = 'admin' AND u.society_id IS NOT NULL
                     AND NOT EXISTS (
                           SELECT 1 FROM user_role_assignments ura
-                           WHERE ura.user_id = u.id AND ura.role_definition_id = %s
+                           WHERE ura.role_definition_id = %s
                              AND ura.society_id = u.society_id AND ura.status = 'active'
                              AND (ura.effective_to IS NULL OR ura.effective_to > NOW())
                     )
@@ -3078,6 +3543,9 @@ def _run_seed_unguarded(conn):
     users = seed_users(cur, conn, society_id)
     seed_office_bearers(cur, conn, society_id, users, users["admin@srr.com"]["user_id"])
     seed_rbac_roles(cur, conn)
+    seed_images(cur, conn, society_id, users)
+    seed_grievance_officer(cur, conn, society_id, users)
+    seed_error_case_arrears(cur, conn, society_id, users)
     cur.execute("SELECT fn_backfill_undivided_interest(%s)", (society_id,))   # Act s.5(2): area share until the Declaration % is entered
     conn.commit()
 
@@ -3121,10 +3589,14 @@ def _run_seed_unguarded(conn):
 
     seed_receipts_and_salary(cur, conn, society_id, admin_uid, security_uid_1, apt1_id, users)
     seed_advance_credit_demo(cur, conn, society_id, apt2_id, admin_uid)
+    seed_inter_bank_transfers(cur, conn, society_id, admin_uid)
+    seed_expense_permutations(cur, conn, society_id, admin_uid)
+    seed_receivable_scenarios(cur, conn, society_id, users)
 
     seed_polls(cur, conn, society_id, admin_uid, users)
 
     seed_up_aoa_compliance_data(cur, conn, society_id, admin_uid, apt1_id, apt2_id)
+    seed_bank_statements(cur, conn, society_id, admin_uid)
 
     print()
     print("  Seed rule audit:")

@@ -22,9 +22,9 @@ def by(**kw):
 
 
 # ── seed data (hermetic) ──────────────────────────────────────────────────────────────────────────────────────
-def test_committee_is_one_president_one_secretary_ten_members():
-    assert len(by(office="president")) == 1
-    assert len(by(office="secretary")) == 1
+def test_committee_has_all_five_signing_offices_and_ten_members():
+    for code in seed.SINGLE_SEAT_OFFICES:
+        assert len(by(office=code)) == 1, code
     assert len(by(office="working_committee_member")) == seed.COMMITTEE_SIZE == 10
 
 
@@ -42,7 +42,7 @@ def test_accountant_auditor_supervisor_staff_logins_exist_with_valid_roles():
 
 def test_every_office_bearer_is_an_owner_of_their_own_flat():
     flats = [u["flat_number"] for u in seed.USERS if u.get("office")]
-    assert len(flats) == len(set(flats)) == 12
+    assert len(flats) == len(set(flats)) == 15
     assert all(u["role"] == "apartment" and u.get("user_type", "owner") == "owner" for u in seed.USERS if u.get("office"))
     assert not set(flats) & {u["flat_number"] for u in seed.USERS if not u.get("office") and u["role"] == "apartment"}
 
