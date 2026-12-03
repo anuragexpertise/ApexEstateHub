@@ -298,7 +298,14 @@ def register_card_catalogue_callbacks(app):
         # timestamp on every call.
         Input("portal-content-store", "data"),
         Input("auth-store", "data"),
-        State("kpi-card-ids-store", "data"),
+        # Read card IDs from the live DOM elements rather than from the
+        # dynamically-created kpi-card-ids-store, which may not exist yet on
+        # the first callback invocation (before route_page rebuilds the
+        # portal-content). route_page() writes portal-content-store AFTER
+        # portal-content's children (and the new kpi-value elements) are in
+        # place, so this callback always fires after the DOM rebuild and can
+        # read the current page's kpi-value element IDs directly.
+        State({"type": "kpi-value", "card_id": ALL}, "id"),
         # drilldown-store, not State("kpi-row", "style"): kpi-row exists only on the dashboard page, so on the Hub, Enrolled
         # and other pages the missing State raised a ReferenceError in the browser. The row is hidden exactly when the
         # drill stack is deeper than one level, which this store carries.
@@ -306,12 +313,12 @@ def register_card_catalogue_callbacks(app):
         State("url", "pathname"),
     )
     @require_session
-    def refresh_kpi_values(_refresh_clicks, _content_store, auth_data, kpi_ids, drill_store, pathname):
-        print("refresh_kpi_values triggered by:", ctx.triggered_id, "kpi_ids:", kpi_ids)
+    def refresh_kpi_values(_refresh_clicks, _content_store, auth_data, kpi_id_dicts, drill_store, pathname):
+        print("refresh_kpi_values triggered by:", ctx.triggered_id, "kpi_id_dicts:", kpi_id_dicts)
         manual_refresh = ctx.triggered_id == "hdr-refresh-kpi-btn"
         icon_class = "fas fa-rotate"  # always reset the spin once we're done
 
-        if not kpi_ids:
+        if not kpi_id_dicts:
             raise PreventUpdate
 
         # Skip refresh entirely when KPIs are hidden (e.g. in drill-down mode).
@@ -319,7 +326,7 @@ def register_card_catalogue_callbacks(app):
             raise PreventUpdate
 
         if not auth_data or not auth_data.get("authenticated"):
-            return ["—"] * len(kpi_ids), {"toast": no_update, "icon_class": icon_class, "ts": time.time()}
+            return ["—"] * len(kpi_id_dicts), {"toast": no_update, "icon_class": icon_class, "ts": time.time()}
 
         # Scope every KPI query from the server session, not the browser's
         # auth-store: a forged society_id/role there would otherwise read
@@ -597,7 +604,7 @@ def register_card_catalogue_callbacks(app):
             else None
         )
 
-        results   = [None] * len(kpi_ids)
+        results   = [None] * len(kpi_id_dicts)
         first_err = None
         cache_hits = 0
         active_groups = set()
@@ -606,7 +613,8 @@ def register_card_catalogue_callbacks(app):
         # pending entries: (index, card_id, sql, params, fmt, ckey, is_scoped)
         pending: list[tuple] = []
 
-        for idx, card_id in enumerate(kpi_ids):
+        for idx, id_dict in enumerate(kpi_id_dicts):
+            card_id = id_dict.get("card_id") if isinstance(id_dict, dict) else id_dict
             cfg     = KPI_CARDS.get(card_id)
 
             if not cfg:

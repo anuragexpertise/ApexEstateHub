@@ -141,10 +141,9 @@ def _sec_hdr(title: str, sub: str = "", icon: str = "fa-layer-group") -> html.Di
     ], style={"display": "flex", "alignItems": "center", "marginBottom": "14px", "marginTop": "2px"})
 
 
-def _kpi_row(*kpis, card_ids: list | None = None, cols: str = KPI_GRID_COLS) -> html.Div:
+def _kpi_row(*kpis, cols: str = KPI_GRID_COLS) -> html.Div:
     return html.Div(
-        [dcc.Store(id="kpi-card-ids-store", data=card_ids or []), *list(kpis)],
-        id="kpi-row", className="kpi-row",
+        list(kpis), id="kpi-row", className="kpi-row",
         style={"gridTemplateColumns": cols, "marginBottom": "20px"},
     )
 
@@ -241,7 +240,6 @@ def _kpi_row_dynamic(portal: str, tab: str, sid, *default_kpi_ids: str,
 
     return _kpi_row(
         *[_kpi_from_id(cid, value=seeded.get(cid) or "Loading…") for cid in ids],
-        card_ids=ids,
         cols=cols,
     )
 
