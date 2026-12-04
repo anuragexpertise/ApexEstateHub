@@ -1384,7 +1384,7 @@ def verify_evidence(society_id: int, evidence_id: int, actor_id: int, ok: bool, 
     if not row:
         raise OnboardingError("Evidence not found.")
     db._execute("UPDATE onboarding_evidence SET manually_verified=%s, verified_by=%s, verified_at=%s, verification_note=%s WHERE id=%s",
-                (bool(ok), actor_id, now_ist() if bool(ok) else None, (note or "").strip()[:1000] or None, evidence_id))
+                (bool(ok), actor_id if bool(ok) else None, now_ist() if bool(ok) else None, (note or "").strip()[:1000] or None, evidence_id))
     _audit(society_id, actor_id, "EVIDENCE_VERIFIED" if ok else "EVIDENCE_VERIFICATION_REVOKED", "onboarding_evidence", evidence_id,
            {"verified": bool(ok), "note": (note or "").strip()[:1000] or None})
     return _row("SELECT id, purpose, filename, sha256, manually_verified, verified_by, verified_at, verification_note "
@@ -2078,7 +2078,8 @@ def _write_agreement_on(cur, society_id: int, ag: dict) -> str:
 
 def seal_annexes(society_id: int, actor_id: int) -> dict:
     """Seal A, B, C, D, E (refused while any control blocks) and write the Agreement text with their hashes into it,
-    all in ONE transaction: on any failure the annexes stay unsealed and nothing is committed."""
+    all in ONE transaction: on any failure the annexes stay unsealed and nothing is committed (no empty
+    Agreement row is left behind)."""
     _assert_admin(society_id, actor_id)
     if state_of(society_id) != "setup draft":
         raise OnboardingError("Submit the Setup Wizard before sealing the annexes.")
@@ -2091,14 +2092,35 @@ def seal_annexes(society_id: int, actor_id: int) -> dict:
         raise OnboardingError("Fix the failing controls before sealing: Annex " + ", ".join(sorted(blocked)) + ".")
     if not operator_confirmed(society_id):
         raise OnboardingError("Confirm the operator (legal name and address) before sealing: it is named in the Agreement.")
-    from app.dash_apps.callbacks.drilldown_callbacks import _get_or_create_agreement
-    existed = bool(_row("SELECT 1 AS x FROM society_agreements WHERE society_id=%s", (society_id,)))
-    ag = _get_or_create_agreement(db, society_id)
-    if _row("SELECT 1 AS x FROM signed_records WHERE subject_kind='agreement' AND subject_id=%s AND status='valid'", (ag["id"],)):
-        raise OnboardingError("The Agreement is already sealed.")
     try:
         with db._conn() as conn:
             cur = conn.cursor()
+            # Get-or-create the agreement row INSIDE the transaction so a failed
+            # seal never leaves an empty Agreement row behind (one-transaction sealing).
+            cur.execute("SELECT id FROM society_agreements WHERE society_id=%s", (society_id,))
+            ag = cur.fetchone()
+            if not ag:
+                society = db._execute("SELECT * FROM societies WHERE id=%s", (society_id,), fetch_one=True) or {}
+                cur.execute(
+                    "INSERT INTO society_agreements("
+                    "society_id, body_text, society_name, society_address, registration_number, "
+                    "secretary_name, secretary_email, secretary_sign) "
+                    "VALUES(%s,'',%s,%s,%s,%s,%s,%s) RETURNING *",
+                    (society_id,
+                     society.get("name"), society.get("address"), society.get("registration_number"),
+                     society.get("secretary_name"), society.get("secretary_email"), society.get("secretary_sign")),
+                )
+                ag = cur.fetchone()
+                agreement_id = ag["id"]
+                agreement_no = f"AGR/{society_id}/{today_ist().year}/{agreement_id}"
+                cur.execute(
+                    "UPDATE society_agreements SET agreement_no=%s WHERE id=%s",
+                    (agreement_no, agreement_id),
+                )
+            # Already-signed check inside the transaction.
+            cur.execute("SELECT 1 AS x FROM signed_records WHERE subject_kind='agreement' AND subject_id=%s AND status='valid'", (ag["id"],))
+            if cur.fetchone():
+                raise OnboardingError("The Agreement is already sealed.")
             for code in drafts:
                 cur.execute("DELETE FROM onboarding_annexes WHERE society_id=%s AND annex_code=%s AND status IN ('superseded')", (society_id, code))
                 cur.execute("UPDATE onboarding_annexes SET status='superseded' WHERE society_id=%s AND annex_code=%s AND status='sealed'", (society_id, code))
@@ -2106,13 +2128,6 @@ def seal_annexes(society_id: int, actor_id: int) -> dict:
                             (society_id, code))
             _write_agreement_on(cur, society_id, ag)
     except Exception as exc:
-        # The seal rolled back. A blank Agreement row created just for this attempt would make the signing panel
-        # think an Agreement exists, so remove it (a pre-existing row is left alone).
-        if not existed:
-            try:
-                db._execute("DELETE FROM society_agreements WHERE id=%s AND COALESCE(body_text,'')=''", (ag["id"],))
-            except Exception:
-                log.exception("could not remove the blank Agreement row for society %s", society_id)
         if isinstance(exc, OnboardingError):
             raise
         log.exception("seal_annexes failed for society %s", society_id)

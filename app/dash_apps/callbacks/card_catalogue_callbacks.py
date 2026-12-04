@@ -310,7 +310,15 @@ def register_card_catalogue_callbacks(app):
         # and other pages the missing State raised a ReferenceError in the browser. The row is hidden exactly when the
         # drill stack is deeper than one level, which this store carries.
         State("drilldown-store", "data"),
-        State("url", "pathname"),
+        # url.pathname is an Input (not just State) so refresh_kpi_values gets a second
+        # chance to fire on initial page load — portal-content-store starts at
+        # {"rendered": False} and only changes once route_page rebuilds the DOM with
+        # kpi-value elements in place. url.pathname changes on every navigation,
+        # guaranteeing the callback re-fires after route_page has rendered the new
+        # kpi-value elements (portal-content-store's change covers the same case on
+        # tab switches; url.pathname covers initial load where the store change may
+        # be coalesced into the same cycle).
+        Input("url", "pathname"),
     )
     @require_session
     def refresh_kpi_values(_refresh_clicks, _content_store, auth_data, kpi_id_dicts, drill_store, pathname):

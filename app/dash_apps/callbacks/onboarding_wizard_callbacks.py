@@ -191,10 +191,12 @@ def _bf_rows(form):
     except Exception:                                                      # noqa: BLE001
         saved = {}
     rows = []
+    seen = set()
     for aid, amt in amts.items():
         a = meta.get(aid)
         if not a:
             continue
+        seen.add(int(aid))
         prev = saved.get(int(aid)) or {}
         has_saved = bool(prev.get("evidence_id") or prev.get("ledger_rows") or prev.get("bf_amount") or prev.get("remarks"))
         if amt in (None, "", 0, 0.0) and not rems.get(aid) and not has_saved:
@@ -203,6 +205,23 @@ def _bf_rows(form):
             "acc_id": aid, "tab": a[2], "side": a[5],
             "bf_amount": str(amt or prev.get("bf_amount") or 0),
             "remarks": rems.get(aid) or prev.get("remarks") or "",
+            "evidence_id": prev.get("evidence_id"),
+            "sha256": prev.get("sha256"),
+            "filename": prev.get("filename"),
+            "ledger_rows": prev.get("ledger_rows"),
+        })
+    # Preserve saved rows for accounts that have no input in this render (e.g. hidden
+    # accounts) so a re-save never wipes previously entered BF data.
+    for acc_id, prev in saved.items():
+        if acc_id in seen:
+            continue
+        a = meta.get(acc_id)
+        if not a:
+            continue
+        rows.append({
+            "acc_id": acc_id, "tab": a[2], "side": a[5],
+            "bf_amount": str(prev.get("bf_amount") or 0),
+            "remarks": prev.get("remarks") or "",
             "evidence_id": prev.get("evidence_id"),
             "sha256": prev.get("sha256"),
             "filename": prev.get("filename"),
