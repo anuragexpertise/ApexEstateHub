@@ -33,6 +33,22 @@
 
 ---
 
+## ⚠️ Security notice — rotate previously hardcoded secrets
+
+Real secrets were previously committed to this repository and are still present
+in Git history (see commits `699903f7`, `dbd7b029`, `39dc3ff0`, `b1e5f5c9`,
+`cbe11acb`). The old `.env` contained a Neon PostgreSQL password
+(`PGPASSWORD=npg_N3ePJVTq7WFC`), a Flask `SECRET_KEY`
+(`Iamagoodboy#@!9453`), a `JWT_SECRET_KEY` (`akkan33232!@dnkwkwnk`), and
+VAPID keys. Deleting `.env` from the working tree does **not** remove those
+values from Git history.
+
+**If you deploy this app, rotate every secret that was ever hardcoded
+immediately:** the Aiven database password, `SECRET_KEY`, `JWT_SECRET_KEY`,
+`VAPID_PRIVATE`, `SMTP_PASS`, and `SECRET_VAULT_KEY`. Generate fresh values
+and set them in `.env` (git-ignored) / your Render environment, never in
+source code. Treat any value that appears in `git log -p` as compromised.
+
 ## Recent Changes — 20 Nov 2026
 
 | Change | Files | Description |
