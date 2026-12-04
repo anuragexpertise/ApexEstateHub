@@ -128,3 +128,123 @@ def test_no_session_is_a_silent_no_op(monkeypatch):
     _, fns = _callbacks(monkeypatch, "auditor", uid=None)
     with pytest.raises(PreventUpdate):
         fns["run_checks"]([None] * 10, 1, None, None, None)
+
+
+# ── MSME creditor screening (item 15) ────────────────────────────────────────
+class _MsmeRec:
+    """Canned rows for msme_creditors: vendors, payables, expenses, vendor_aging."""
+    def __init__(self, canned):
+        self.canned, self.calls = canned, []
+
+    def execute(self, sql, params=None, fetch_one=False, fetch_all=False):
+        self.calls.append((sql, params))
+        s = sql.upper()
+        if "FN_CREDITORS_SPLIT" in s:
+            return self.canned.get("fn_creditors_split", [{"mse_dues": 0, "other_dues": 0, "total_dues": 0}])
+        if "FROM VENDORS" in s:
+            return self.canned.get("vendors", [])
+        if "FROM PAYABLES" in s:
+            return self.canned.get("payables", [])
+        if "FROM EXPENSES" in s:
+            return self.canned.get("expenses", [])
+        if "FN_VENDOR_AGING" in s:
+            return self.canned.get("vendor_aging", {"bucket_46_90": 0, "bucket_90_plus": 0})
+        return []
+
+
+@pytest.fixture
+def msme_rec(monkeypatch):
+    def make(canned):
+        r = _MsmeRec(canned)
+        monkeypatch.setattr(ac, "db", r)
+        return r
+    return make
+
+
+def test_msme_creditors_pass_when_no_vendors(msme_rec):
+    msme_rec({"fn_creditors_split": [{"mse_dues": 10000, "other_dues": 20000, "total_dues": 30000}]})
+    res = ac.run("msme_creditors", 1)
+    assert res["status"] == "pass"
+    assert res["rows"] == []
+
+
+def test_msme_creditors_flags_msme_past45(msme_rec, monkeypatch):
+    orig = ac.vendor_aging
+    ac.vendor_aging = lambda sid, vid: {"bucket_46_90": 5000, "bucket_90_plus": 2000}
+    try:
+        msme_rec({
+            "fn_creditors_split": [{"mse_dues": 10000, "other_dues": 20000, "total_dues": 30000}],
+            "vendors": [{"id": 1, "name": "MicroVendor", "msme_registered": True, "outstanding": 7000}],
+            "payables": [],
+            "expenses": [],
+        })
+        res = ac.run("msme_creditors", 1)
+        assert res["status"] == "finding"
+        assert len(res["rows"]) == 1
+        assert res["columns"][0] == "vendor"
+        assert res["rows"][0][0] == "MicroVendor"
+        assert res["rows"][0][1] == "Yes"
+        assert res["rows"][0][6] == "YES"
+    finally:
+        ac.vendor_aging = orig
+
+
+def test_msme_creditors_pass_when_msme_current(msme_rec, monkeypatch):
+    orig = ac.vendor_aging
+    ac.vendor_aging = lambda sid, vid: {"bucket_46_90": 0, "bucket_90_plus": 0}
+    try:
+        msme_rec({
+            "fn_creditors_split": [{"mse_dues": 10000, "other_dues": 20000, "total_dues": 30000}],
+            "vendors": [{"id": 1, "name": "MicroVendor", "msme_registered": True, "outstanding": 7000}],
+            "payables": [],
+            "expenses": [],
+        })
+        res = ac.run("msme_creditors", 1)
+        assert res["status"] == "pass"
+        assert len(res["rows"]) == 1
+        assert res["rows"][0][6] == "no"
+    finally:
+        ac.vendor_aging = orig
+
+
+# ── TDS completeness (item 15) ───────────────────────────────────────────────
+class _TdsRec:
+    def __init__(self, canned):
+        self.canned, self.calls = canned, []
+
+    def execute(self, sql, params=None, fetch_one=False, fetch_all=False):
+        self.calls.append((sql, params))
+        s = sql.upper()
+        if "FROM EXPENSES" in s and "VENDORS" in s:
+            return self.canned.get("expenses_vendors", [])
+        return []
+
+
+@pytest.fixture
+def tds_rec(monkeypatch):
+    def make(canned):
+        r = _TdsRec(canned)
+        monkeypatch.setattr(ac, "db", r)
+        return r
+    return make
+
+
+def test_tds_completeness_pass(tds_rec):
+    tds_rec({"expenses_vendors": []})
+    res = ac.run("tds_completeness", 1)
+    assert res["status"] == "pass"
+    assert res["rows"] == []
+
+
+def test_tds_completeness_finding(tds_rec):
+    tds_rec({
+        "expenses_vendors": [
+            {"id": 1, "trx_date": "2026-05-01", "vendor": "Vendor X", "amount": 10000,
+             "tds_section": "194C", "tds_deducted": 0},
+        ],
+    })
+    res = ac.run("tds_completeness", 1)
+    assert res["status"] == "finding"
+    assert len(res["rows"]) == 1
+    assert res["columns"][4] == "tds_section"
+    assert res["rows"][0][4] == "194C"
