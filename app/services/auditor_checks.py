@@ -37,7 +37,7 @@ TAMPER_GUARDS: tuple[tuple[str, str, str], ...] = (
 )
 
 # Checks that need no input (run by "Run all").
-SIMPLE_CHECKS = ("ledger_chain", "anchors", "integrity", "cash_vouchers", "receipt_chains", "tamper_guards", "legal")
+SIMPLE_CHECKS = ("ledger_chain", "anchors", "integrity", "cash_vouchers", "receipt_chains", "tamper_guards", "legal", "msme_creditors", "tds_completeness")
 
 
 def _cell(v):
@@ -206,6 +206,84 @@ def legal(sid=None):
     return _result("info", rows, note)
 
 
+# ── 9. MSME creditor ageing (micro / small / medium) ──────────────────────────
+def msme_creditors(sid=None):
+    """Creditor ageing split by MSE registration status.
+
+    Combines fn_creditors_split (MSE vs other dues) with per-vendor ageing
+    from fn_vendor_aging, flagged for MSE vendors past the 45-day s.15 window.
+    Returns rows: vendor, msme_registered, outstanding, current, 46-90d, 90+d,
+    past_45d flag.
+    """
+    split_row = _q("SELECT * FROM fn_creditors_split(%s, EXTRACT(YEAR FROM CURRENT_DATE)::INT)", (sid,))
+    split = split_row[0] if split_row else {"mse_dues": 0, "other_dues": 0, "total_dues": 0}
+
+    vendors = _q("""
+        SELECT v.id, v.name, v.msme_registered,
+               COALESCE(greatest(
+                 (SELECT COALESCE(SUM(amount),0) FROM payables WHERE society_id=%s AND role='vendor'
+                  AND status IN ('pending','verified') AND entity_id=v.id), 0)
+                 - (SELECT COALESCE(SUM(amount),0) FROM expenses WHERE society_id=%s AND role='vendor'
+                  AND status='confirmed' AND entity_id=v.id), 0) AS outstanding
+        FROM vendors v WHERE v.society_id = %s
+    """, (sid, sid, sid))
+
+    rows = []
+    mse_past_45 = 0
+    other_past_45 = 0
+    for v in vendors or []:
+        outstanding = D(v.get("outstanding") or 0)
+        if outstanding <= 0:
+            continue
+        aging = vendor_aging(sid, int(v["id"]))
+        bucket_46_90 = D(aging.get("bucket_46_90") or 0)
+        bucket_90p = D(aging.get("bucket_90_plus") or 0)
+        past_45 = bucket_46_90 + bucket_90p
+        if v.get("msme_registered"):
+            mse_past_45 += past_45
+        else:
+            other_past_45 += past_45
+        rows.append({
+            "vendor": v.get("name") or f"Vendor #{v['id']}",
+            "msme": "Yes" if v.get("msme_registered") else "No",
+            "outstanding": str(outstanding),
+            "current": str(outstanding - past_45),
+            "46_90d": str(bucket_46_90),
+            "90_plus": str(bucket_90p),
+            "past_45d": "YES" if past_45 > 0 else "no",
+        })
+
+    note = (f"MSE dues Rs {split.get('mse_dues', 0)} / other Rs {split.get('other_dues', 0)} "
+            f"(total Rs {split.get('total_dues', 0)}). "
+            f"MSE past 45 days: Rs {mse_past_45}; other past 45 days: Rs {other_past_45}.")
+    status = "finding" if (mse_past_45 + other_past_45) > 0 else "pass"
+    return _result(status, rows, note,
+                   ["vendor", "msme", "outstanding", "current", "46_90d", "90_plus", "past_45d"])
+
+
+def tds_completeness(sid=None):
+    """TDS completeness: vendor payments that should have TDS deducted but
+    may not have. Flags vendor expense legs with a TDS section but no
+    corresponding TDS deduction."""
+    rows = _q("""
+        SELECT e.id, e.trx_date, v.name AS vendor, e.amount, e.tds_section,
+               COALESCE(e.tds_amount, 0) AS tds_deducted
+        FROM expenses e
+        JOIN vendors v ON v.id = e.entity_id AND v.society_id = e.society_id
+        WHERE e.society_id = %s
+          AND e.role = 'vendor'
+          AND e.status = 'confirmed'
+          AND e.tds_section IS NOT NULL
+          AND COALESCE(e.tds_amount, 0) <= 0
+        ORDER BY e.trx_date DESC
+        LIMIT 50
+    """, (sid,))
+    status = "finding" if rows else "pass"
+    note = f"{len(rows)} confirmed vendor payment(s) with a TDS section but no TDS deducted." if rows else "All TDS-applicable vendor payments have TDS deducted."
+    return _result(status, rows, note,
+                   ["id", "trx_date", "vendor", "amount", "tds_section", "tds_deducted"])
+
+
 def _parse_day(v):
     if isinstance(v, date):
         return v
@@ -226,7 +304,8 @@ def run(check: str, sid: int, day=None, acc_id=None, resolution_id=None) -> dict
             return resolution_tally(sid, resolution_id)
         fn = {"tieout": tieout, "ledger_chain": ledger_chain, "anchors": anchors, "integrity": integrity,
               "cash_vouchers": cash_vouchers, "receipt_chains": receipt_chains,
-              "tamper_guards": tamper_guards, "legal": legal}.get(check)
+              "tamper_guards": tamper_guards, "legal": legal, "msme_creditors": msme_creditors,
+              "tds_completeness": tds_completeness}.get(check)
         if fn is None:
             return _result("error", [], f"Unknown check '{check}'.")
         return fn(sid)

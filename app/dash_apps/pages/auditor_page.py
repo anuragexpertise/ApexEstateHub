@@ -34,6 +34,10 @@ CHECKS = (
      "A resolution's recorded percentages against the tally computed from the attendance and vote registers.", "res"),
     ("legal", "8 · Acts, Rules and Bye-laws",
      "Instruments that bind the society and when each was last verified.", None),
+    ("msme_creditors", "9 · MSME creditor ageing",
+     "Creditors split by MSE registration with 46-90 and 90+ day buckets; MSE vendors past 45 days flagged (s.15 MSMED Act).", None),
+    ("tds_completeness", "10 · TDS completeness",
+     "Vendor payments with a TDS section but no TDS deducted. Empty = all TDS-applicable payments have TDS.", None),
 )
 
 REFERENCE = """-- 1. Automated suite (live-DB tests are skipped unless a Postgres 16 URL is configured)

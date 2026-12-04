@@ -220,6 +220,23 @@ class DatabaseManager:
             _get_elapsed = time.monotonic() - _t_get0
             if _get_elapsed > 0.5:
                 print(f"    ↳ getconn() took {_get_elapsed:.2f}s (new/blocked connection)")
+            # ── Audit attribution: bind app.actor_id / app.actor_role on every
+            # connection so SQL triggers that read current_setting('app.actor_id')
+            # capture who acted, instead of NULL.  Missing actor → NULL (seed,
+            # background jobs), which is the safe fallback.
+            try:
+                from app.security.audit_context import get_actor as _get_actor
+                _aid, _arole = _get_actor()
+                if _aid is not None:
+                    with conn.cursor() as _cur:
+                        _cur.execute("SET app.actor_id = %s", (str(_aid),))
+                    if _arole:
+                        with conn.cursor() as _cur:
+                            _cur.execute("SET app.actor_role = %s", (_arole,))
+            except Exception:  # noqa: BLE001
+                # audit_context may not be importable in some contexts; actor
+                # stays NULL which is the pre-existing safe fallback.
+                pass
             try:
                 yield conn
                 try:

@@ -19,6 +19,7 @@ from werkzeug.exceptions import HTTPException
 # callback request is handled). See app/dash_patch.py for details.
 import app.dash_patch  # noqa: F401  (side effect: patches Dash.dispatch)
 from app.auth.token_blacklist import ensure_blacklist_table
+from app.security.audit_context import set_actor, clear_actor
 from app.security.secret_policy import is_production
 
 log = logging.getLogger(__name__)
@@ -224,6 +225,25 @@ def create_app(config_name: str | None = None) -> Flask:
         request.correlation_id = (
             request.headers.get("X-Correlation-ID") or str(uuid.uuid4())
         )
+
+    @app.before_request
+    def _bind_audit_actor():
+        """Bind the current request's actor to PostgreSQL session variables
+        app.actor_id / app.actor_role so SQL audit triggers capture who acted,
+        instead of NULL. Uses the server-side Flask-Login session (never the
+        client-editable auth-store)."""
+        try:
+            from flask_login import current_user
+            if current_user and current_user.is_authenticated:
+                set_actor(int(current_user.get_id()), getattr(current_user, 'role', None))
+            else:
+                set_actor(None, None)
+        except Exception:
+            set_actor(None, None)
+
+    @app.teardown_request
+    def _clear_audit_actor(exc=None):
+        clear_actor()
 
     _HSTS = "max-age=31536000; includeSubDomains"          # 1 year
     _CSP = (

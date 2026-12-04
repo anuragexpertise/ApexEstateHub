@@ -17,6 +17,37 @@ ownership checks — see its docstring below.
 
 from __future__ import annotations
 
+import threading
+
+
+_actor_local = threading.local()
+
+
+def set_actor(actor_id: int | None, actor_role: str | None) -> None:
+    """Set the current request's actor so DB audit triggers capture who acted.
+
+    Call once per request (e.g. in a Flask ``before_request`` or Dash callback
+    entry) with the server-resolved user id and role. Audit triggers read
+    ``app.actor_id`` / ``app.actor_role`` PostgreSQL session variables; without
+    them every audit row has NULL actor, which defeats the audit trail.
+    """
+    _actor_local.actor_id = actor_id
+    _actor_local.actor_role = actor_role
+
+
+def get_actor() -> tuple[int | None, str | None]:
+    """Return ``(actor_id, actor_role)`` for the current request, or ``(None, None)``."""
+    return (
+        getattr(_actor_local, "actor_id", None),
+        getattr(_actor_local, "actor_role", None),
+    )
+
+
+def clear_actor() -> None:
+    """Clear the actor for the current request (call at request teardown)."""
+    _actor_local.actor_id = None
+    _actor_local.actor_role = None
+
 
 def get_current_user_id() -> int | None:
     """
