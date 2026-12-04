@@ -1633,4 +1633,26 @@ def register_shell_callbacks(app):
         kpi_style = {"display": "none"} if hide_kpis else {"display": "grid"}
         return new_store, content, bc, kpi_style
 
+    # ── 12. RESET DRILL STACK ON PORTAL NAVIGATION ─────────────────────────
+    # drilldown-store lives in app_shell with storage_type="session", so it
+    # outlives route_page() rebuilding portal-content. Without this, a stack
+    # pushed on one tab (e.g. Financials -> Fund Management) is still "active"
+    # after switching to Dashboard. Keyed off portal-content-store, which
+    # route_page() stamps with a fresh ts on every navigation, so this only
+    # fires on real page rebuilds, never on in-page drill clicks.
+    @app.callback(
+        Output("drilldown-store", "data", allow_duplicate=True),
+        Input("portal-content-store", "data"),
+        State("drilldown-store", "data"),
+        prevent_initial_call=True,
+    )
+    @require_session
+    def _reset_drill_on_navigation(content_store, drill_store):
+        if not (content_store or {}).get("rendered"):
+            raise PreventUpdate
+        if len((drill_store or {}).get("stack") or []) <= 1:
+            raise PreventUpdate
+        from app.dash_apps.drilldown import state as nav_state
+        return nav_state.initial_state(get_current_user_role(), get_current_society_id())
+
     print("  ✓ Shell callbacks registered")

@@ -321,8 +321,11 @@ def register_card_catalogue_callbacks(app):
         if not kpi_id_dicts:
             raise PreventUpdate
 
-        # Skip refresh entirely when KPIs are hidden (e.g. in drill-down mode).
-        if len((drill_store or {}).get("stack") or []) > 1:
+        # Skip only for a manual Refresh while drilled in (KPI row is hidden).
+        # A tab navigation / login builds a fresh, visible kpi-row and must
+        # always populate, even if drilldown-store still holds a stale stack
+        # left over from another tab (e.g. Financials -> Fund Management).
+        if manual_refresh and len((drill_store or {}).get("stack") or []) > 1:
             raise PreventUpdate
 
         if not auth_data or not auth_data.get("authenticated"):
