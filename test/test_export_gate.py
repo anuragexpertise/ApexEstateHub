@@ -180,20 +180,21 @@ def test_export_lock_state_locked_year(monkeypatch):
 
 
 def test_export_lock_state_unlocked_with_blockers(monkeypatch):
-    # No lock row, but blockers present → locked=False, can_lock=False,
-    # blockers listed; export refused.
+    # No lock row (already_locked=False), but blockers present in the lock
+    # preview (e.g. "year not ended yet"). Those are lock-preview concerns,
+    # not export concerns — export is allowed when already_locked is False.
     bf = [
         {"acc_id": 1, "bf_amount": "100000"},
         {"acc_id": 2, "bf_amount": "100000"},
     ]
     accs = [_bank_tab("BkAc", "Dr", 1), _bank_tab("SinkFund", "Cr", 2)]
     _gate(monkeypatch, tb_balanced=True, can_lock=False, already_locked=False,
-          blockers=("year already locked", "close the year first"),
+          blockers=("FY 2026-2027 has not ended yet (it ends 31-Mar-2027)",),
           bf_rows=bf, accounts=accs, declared_arrears=Decimal(0))
     g = st.export_gate(1, 2026)
-    assert g["allowed"] is False
-    assert g["status"] == "refused"
-    _assert_lock_fields(g, False, False, ["year already locked", "close the year first"])
+    assert g["allowed"] is True
+    assert g["status"] == "ok"
+    _assert_lock_fields(g, False, False, ["FY 2026-2027 has not ended yet (it ends 31-Mar-2027)"])
 
 
 def test_export_lock_state_unlocked_no_blockers(monkeypatch):

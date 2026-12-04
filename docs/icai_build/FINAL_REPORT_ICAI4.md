@@ -102,7 +102,7 @@ ICAI4 corrective work on top of the ICAI3 baseline.
   totals and contra netting, empty result raises `StatementUnavailable`. Live
   equality test (skipped without Postgres): engine totals equal
   `fn_balance_sheet_fy` / `fn_income_expenditure_fy` for FY 2025 and 2026;
-  FY 2026 Assets = Liabilities + Equity = 2,110,025.00; surplus = 410,025.00.
+  FY 2026 Assets = Liabilities + Equity = 2,114,445.00; surplus = 414,445.00.
   Verified passing on the live scratch DB.
 
 ## I6 — Gating that actually gates
@@ -166,7 +166,7 @@ outside `fn_fy_close_reserve_appropriation` (live C6 passes).
 - `fn_balance_sheet_fy(1,2026)` account_code=1190 → Assets \| 1190 \| -1650.00
 - `fn_trial_balance_check(1,2026)` → balanced = t (also FY 2025)
 - `contra_acc_id` from `fn_fy_close_preview(1,2026)` → 3300
-- Balance sheet: Assets = Liabilities + Equity = 2,110,025.00
-- Income & Expenditure surplus = 410,025.00
+- Balance sheet: Assets = Liabilities + Equity = 2,114,445.00
+- Income & Expenditure surplus = 414,445.00
 - `psql -f test/live_icai_checks.sql` → exit 0
 - Ruff F/E9 clean on all changed files

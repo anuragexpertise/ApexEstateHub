@@ -94,6 +94,7 @@ Usage
 """
 
 import os
+import re
 import sys
 import logging
 import random
@@ -2451,6 +2452,16 @@ RECEIPT_TYPES = [
      "vendor2", "vendor", "cheque", "000512"),
     ("2026-09-27", 4230, "Community Event Ticket Sales", 1200.00,
      None, "other", "upi", "UPI0214TICKET"),
+    # More cash collected over the year, each within the cash limit, so Cash-in-Hand really moves (audit_bank_and_cash
+    # tests its end-of-day balance after every cash day).
+    ("2026-05-18", 4230, "Tenant Registration Fee - A-201", 2000.00,
+     "owner2", "apartment", "cash", "RCPT0518TRF"),
+    ("2026-06-25", 4220, "Late Maintenance Payment Fine - A-102", 750.00,
+     "owner4", "apartment", "cash", "RCPT0625FINE"),
+    ("2026-07-30", 4230, "Club House Booking Fee - A-102", 2400.00,
+     "owner4", "apartment", "cash", "RCPT0730HALL"),
+    ("2026-08-12", 4230, "Parking Sticker Fee - A-201", 1500.00,
+     "owner2", "apartment", "cash", "RCPT0812PARK"),
 ]
 
 
@@ -2849,6 +2860,9 @@ EXPENSES = [
     (date(2026, 9, 26), 5119, "Garden maintenance labour (petty cash)", 2200.00, "cash", None,             True),
     (date(2026, 8, 15), 5107, "Lift AMC - quarterly instalment",       18000.00, "bank", "NEFT0815LIFTAMC", True),
     (date(2026, 9, 3),  5106, "Statutory audit fee - first instalment", 12000.00, "bank", "NEFT0903AUDIT",   True),
+    (date(2026, 4, 14), 5119, "Cleaning consumables (petty cash)",        1200.00, "cash", None,             True),
+    (date(2026, 6, 8),  5103, "Photocopy and notice printing (petty cash)", 650.00, "cash", None,           True),
+    (date(2026, 7, 24), 5160, "Courier charges (petty cash)",              380.00, "cash", None,             True),
     # left pending on purpose: shows the "awaiting verification" state on the expense screens
     (date(2026, 9, 29), 5102, "Repair - clubhouse door lock (awaiting approval)", 1500.00, "cash", None,   False),
 ]
@@ -3070,8 +3084,31 @@ def seed_bank_statements(cur, conn, society_id: int, admin_uid: int):
 
 
 def audit_bank_and_cash(cur, society_id: int) -> bool:
-    """Cash-in-Hand AND both bank accounts must stay positive, and each statement must add up internally."""
+    """Cash-in-Hand AND both bank accounts must stay positive, and each statement must add up internally.
+
+    Cash-in-Hand has no ledger rows, so it is measured the way the app measures it: fn_cih_balance_asof() at the end of
+    every day that has a cash leg. It must never be negative and must close inside the petty-cash limit."""
     ok = True
+    days = _one(cur, """SELECT COUNT(*) AS n, MIN(fn_cih_balance_asof(%(s)s, d)) AS lowest
+                          FROM (SELECT DISTINCT trx_date AS d FROM transactions
+                                 WHERE society_id=%(s)s AND mode='cash' AND trx_date >= %(f)s) x""",
+                {"s": society_id, "f": SEED_FY_START})
+    closing = float(_one(cur, "SELECT fn_cih_balance_asof(%s, %s) AS b", (society_id, SEED_CUTOFF_DATE))["b"])
+    lowest = float(days["lowest"]) if days["lowest"] is not None else closing
+    limit = _one(cur, "SELECT limit_amount FROM fn_petty_cash_check(%s, %s)", (society_id, SEED_CUTOFF_DATE))
+    limit = float(limit["limit_amount"]) if limit and limit["limit_amount"] is not None else None
+    if lowest < 0 or closing <= 0:
+        ok = False
+        print(f"  ⚠  Cash-in-Hand: dips to ₹{lowest:,.2f}, closes ₹{closing:,.2f} — must stay positive")
+    else:
+        print(f"  ✓ Cash-in-Hand: {days['n']} cash day(s), never below ₹{lowest:,.2f}, closing ₹{closing:,.2f}"
+              + (f" (petty-cash limit ₹{limit:,.0f})" if limit is not None else ""))
+        if limit is not None and closing > limit:
+            # Expected, and deliberate for testing: the app has no cash-deposit / cash-withdrawal entry (an all-cash
+            # voucher must cite a receipt, expense, receivable, payable or loan), so cash can never be banked and the
+            # opening ₹300,000 stays above the UP AOA petty-cash limit. The admin dashboard shows the breach.
+            print(f"  ⚠  Expected error case: Cash-in-Hand ₹{closing:,.2f} is above the ₹{limit:,.0f} petty-cash limit "
+                  f"(shown as a breach in the app)")
     for acc_id, label in STATEMENT_ACCOUNTS:
         led = _one(cur, """SELECT %(open)s::numeric + COALESCE(SUM(CASE WHEN entry_side='Dr' THEN amount ELSE -amount END),0) AS closing
                              FROM transactions WHERE society_id=%(s)s AND acc_id=%(a)s AND trx_date >= %(f)s
