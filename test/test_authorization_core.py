@@ -243,3 +243,65 @@ def test_build_principal_derives_master_and_ignores_browser_claims():
 def test_decision_carries_policy_version_and_role():
     d = authorize(ADMIN, Cap.POLL_MANAGE, "poll")
     assert d.allowed and d.role == az.SOCIETY_ADMIN and d.policy_version == az.POLICY_VERSION
+
+
+# ── Auditor / adviser deny tests (Item 16) ────────────────────────────────────
+AUDITOR_PRINCIPAL = Principal(base_role=az.AUDITOR, user_id=11, society_id=SOC)
+
+
+def test_auditor_cannot_prepare_post_approve_or_reverse_finance():
+    """Auditor holds only AUDIT_VIEW and REPORT_EXPORT — no finance powers."""
+    for cap, rt in [(Cap.FINANCE_RECEIPT_PREPARE, "receipt"),
+                    (Cap.FINANCE_PAYMENT_PREPARE, "payment"),
+                    (Cap.FINANCE_PAYMENT_APPROVE, "payment"),
+                    (Cap.FINANCE_POST, "journal_entry"),
+                    (Cap.FINANCE_REVERSE, "journal_entry"),
+                    (Cap.FINANCE_RECONCILE, "bank_line"),
+                    (Cap.FINANCE_PERIOD_CLOSE, "fy_lock")]:
+        d = authorize(AUDITOR_PRINCIPAL, cap, rt)
+        assert not d, f"auditor must not hold {cap}: {d.reason}"
+
+
+def test_auditor_cannot_manage_roles_or_polls():
+    """Auditor has no governance powers."""
+    for cap, rt in [(Cap.ROLES_MANAGE, "role_assignment"),
+                    (Cap.CONCERN_TRIAGE, "concern"),
+                    (Cap.CONCERN_ASSIGN, "concern"),
+                    (Cap.POLL_MANAGE, "poll"),
+                    (Cap.CHANNEL_MANAGE, "alert_channel"),
+                    (Cap.EVENT_MANAGE, "event")]:
+        d = authorize(AUDITOR_PRINCIPAL, cap, rt)
+        assert not d, f"auditor must not hold {cap}: {d.reason}"
+
+
+def test_auditor_can_view_audit_and_export_reports():
+    """Auditor may read audit reports and export financial reports."""
+    assert authorize(AUDITOR_PRINCIPAL, Cap.AUDIT_VIEW, "audit_report")
+    assert authorize(AUDITOR_PRINCIPAL, Cap.REPORT_EXPORT, "financial_report")
+
+
+# ── adviser_access capability deny tests ──────────────────────────────────────
+def test_adviser_access_capabilities_known():
+    """adviser_access.CAPABILITIES covers auditor, ca, advocate with no wildcards."""
+    from app.security import adviser_access as aa
+    for kind, caps in aa.CAPABILITIES.items():
+        assert kind in ("auditor", "ca", "advocate"), kind
+        assert not any("*" in c for c in caps), kind
+
+
+def test_advocate_cannot_read_ledger():
+    """Advocate may see resolutions/agreements only — every ledger read is refused."""
+    from app.security import adviser_access as aa
+    assert "ledger" not in aa.CAPABILITIES["advocate"]
+    assert "statements" not in aa.CAPABILITIES["advocate"]
+    assert "export" not in aa.CAPABILITIES["advocate"]
+    assert aa.CAPABILITIES["advocate"] == frozenset({"resolutions", "agreements", "appointments"})
+
+
+def test_auditor_ca_can_read_ledger_and_export():
+    """Auditor and CA may read ledger, statements, resolutions, agreements, appointments, export."""
+    from app.security import adviser_access as aa
+    for kind in ("auditor", "ca"):
+        caps = aa.CAPABILITIES[kind]
+        assert caps == frozenset({"ledger", "statements", "resolutions", "agreements", "appointments", "export"}), kind
+
