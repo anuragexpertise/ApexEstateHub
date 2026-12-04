@@ -117,9 +117,9 @@ def test_04_three_seats_move_the_society_to_committee_seated(world):
 
 
 def test_05_grievance_officer(world):
-    world["ob"].set_grievance_officer(world["sid"], "Meera Rao", "meera@v5test.example", "9811111111")
+    world["ob"].set_grievance_officer(world["sid"], "Meera Rao", "meera@v5test.example", "9811111111", actor_id=world["admin"])
     with pytest.raises(world["ob"].OnboardingError):
-        world["ob"].set_grievance_officer(world["sid"], "", "bad", None)
+        world["ob"].set_grievance_officer(world["sid"], "", "bad", None, actor_id=world["admin"])
 
 
 # ── V5.4 wizard draft posts nothing ───────────────────────────────────────────────────────────────────────────────
@@ -194,6 +194,10 @@ def test_10_seal_annexes_puts_their_hashes_in_the_agreement(world):
     db._execute("INSERT INTO onboarding_evidence (society_id, purpose, filename, stored_name, sha256, size_bytes, uploaded_by) "
                 "VALUES (%s,'registration_certificate','reg.pdf','x.pdf',%s,10,%s)", (sid, "e" * 64, world["admin"]))   # Annex E blocks without it
     ob.confirm_operator(sid, world["admin"], "EstateHub LLP", "Agra, UP, India")      # sealing is gated on this since dcc5dd9
+    # Annex A blocks sealing while any catalogue instrument is unverified (every seeded one is); the advocate verifies them first.
+    db._execute("UPDATE legal_instrument_catalog SET verification='verified', source_url=COALESCE(source_url,'https://example.org/test'), "
+                "notification_no=COALESCE(notification_no,'TEST'), last_verified_on=CURRENT_DATE, verified_by=%s, verifier_role='master', "
+                "opinion_ref='test-fixture' WHERE verification IS DISTINCT FROM 'verified'", (world["admin"],))
     ob.build_annexes(sid, world["admin"])
     st = ob.seal_annexes(sid, world["admin"])
     assert {k: v["status"] for k, v in st.items()} == {"A": "sealed", "B": "sealed", "C": "sealed", "D": "sealed", "E": "sealed"}

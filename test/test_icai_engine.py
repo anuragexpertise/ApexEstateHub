@@ -180,9 +180,9 @@ def test_live_balance_sheet_equals_sql(monkeypatch):
 
         # FY 2026 anchor values from the seeded DB.
         bs26 = st.balance_sheet(1, 2026)
-        assert abs(Decimal(bs26["assets"]) - Decimal("1391175.00")) <= Decimal("0.01")
+        assert abs(Decimal(bs26["assets"]) - Decimal("2110025.00")) <= Decimal("0.01")
         ie26 = st.income_expenditure(1, 2026)
-        assert abs(Decimal(ie26["surplus"]) - Decimal("470700.00")) <= Decimal("0.01")
+        assert abs(Decimal(ie26["surplus"]) - Decimal("410025.00")) <= Decimal("0.01")
     finally:
         if conn is not None:
             conn.close()

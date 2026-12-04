@@ -344,7 +344,8 @@ def test_the_hold_list_offers_unpaid_unheld_bills_only(cur, svc):
     svc.raise_dispute(SOC, rid, uid, "Flat was vacant that month", "MC-2026/11", db=db)
     assert rid not in [b["id"] for b in svc.holdable_bills(SOC, db=db)]         # already held
     cur.execute("UPDATE receivables SET status='paid', paid_amount=amount, paid_principal=amount WHERE id=%s", (rid,))
-    cur.execute("UPDATE receivable_disputes SET status='withdrawn', decided_on=raised_on, decision_reason='x', decision_resolution_ref='y'")
+    cur.execute("UPDATE receivable_disputes SET status='withdrawn', decided_on=raised_on, decision_reason='x', decision_resolution_ref='y' "
+                "WHERE receivable_id=%s", (rid,))            # only this test's dispute: the seed ships decided ones
     assert rid not in [b["id"] for b in svc.holdable_bills(SOC, db=db)]         # paid
 
 
@@ -352,23 +353,24 @@ def test_raise_then_decide_through_the_service_shows_in_the_register(cur, svc):
     db, uid = _CursorDB(cur), _admin_id(cur)
     rid, apt = _unpaid_bill(cur)
     did = svc.raise_dispute(SOC, rid, uid, "Flat was vacant that month", "MC-2026/11", db=db)
-    row = svc.register(SOC, db=db)[0]
+    row = next(r for r in svc.register(SOC, db=db) if r["id"] == did)         # the seed ships other disputes
     assert row["id"] == did and row["status"] == "open" and row["resolution_ref"] == "MC-2026/11"
     assert row["bill"] == "Maintenance Oct-2026" and float(row["bill_amount"]) == 1200
     assert "upheld" in svc.decide(SOC, did, "upheld", uid, "Vacant, confirmed by the guard register", "MC-2026/12", db=db)
-    assert svc.register(SOC, db=db)[0]["status"] == "upheld"
+    assert next(r for r in svc.register(SOC, db=db) if r["id"] == did)["status"] == "upheld"
     assert q1(cur, "SELECT status FROM receivables WHERE id=%s", (rid,))["status"] == "cancelled"
 
 
 def test_an_ordinary_resident_cannot_hold_or_decide_and_cannot_see_the_section(cur, svc):
     db = _CursorDB(cur)
     rid, apt = _unpaid_bill(cur)
+    before = q1(cur, "SELECT COUNT(*) AS n FROM receivable_disputes")["n"]
     resident = q1(cur, "SELECT id FROM users WHERE role='apartment' AND society_id=%s LIMIT 1", (SOC,))["id"]
     assert svc.may_act(SOC, resident, db=db) is False
     assert svc.may_act(SOC, _admin_id(cur), db=db) is True
     with pytest.raises(svc.DisputeRefused, match="administrator or a serving office-bearer"):
         svc.raise_dispute(SOC, rid, resident, "Flat was vacant that month", "MC-1", db=db)
-    assert q1(cur, "SELECT COUNT(*) AS n FROM receivable_disputes")["n"] == 0
+    assert q1(cur, "SELECT COUNT(*) AS n FROM receivable_disputes")["n"] == before          # the refused attempt wrote nothing
 
 
 # ══════════════════════ task 1.7: proportionate ITC reversal (Rule 42) ═══════════════════════════════════════

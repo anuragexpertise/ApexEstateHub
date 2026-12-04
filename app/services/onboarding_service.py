@@ -591,7 +591,7 @@ def seat_founding_committee(actor_id: int, society_id: int, rows: list[dict], mi
     note = ""
     g = data["grievance_officer"]
     try:
-        set_grievance_officer(society_id, g["name"], g["email"], g["phone"] or None)
+        set_grievance_officer(society_id, g["name"], g["email"], g["phone"] or None, actor_id=actor_id)
     except OnboardingError as exc:
         note = f" The grievance officer was not saved: {exc}"
     try:

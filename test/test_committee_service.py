@@ -132,6 +132,18 @@ def svc(monkeypatch):
     conn.close()
 
 
+@pytest.fixture()
+def vacant_board(svc):
+    """The seed seats a full board. These tests appoint a Treasurer / Vice-President themselves, so end the seeded seats
+    first (through the service, in the test's own rolled-back transaction)."""
+    a = admin_uid(svc)
+    for r in q(svc, "SELECT id FROM committee_offices WHERE society_id=1 AND status='active' "
+                    "AND office_code IN ('treasurer','vice_president')"):
+        ok, msg = cs.end_office(a, "admin", 1, r["id"], "test setup", actor_society_id=1)
+        assert ok, msg
+    return svc
+
+
 def q(conn, sql, params=None):
     cur = conn.cursor()
     cur.execute(sql, params)
@@ -156,7 +168,7 @@ def roles_of(conn, uid):
 
 
 @live
-def test_appointing_a_treasurer_records_the_office_and_grants_the_power(svc):
+def test_appointing_a_treasurer_records_the_office_and_grants_the_power(svc, vacant_board):
     aid, uid, name = b202(svc)
     assert "Treasurer" in cs.vacant_core_offices(1)
     ok, msg = cs.appoint(admin_uid(svc), "admin", 1, aid, "treasurer", name, uid, resolution_ref="GBM/1",
@@ -210,7 +222,7 @@ def test_ending_an_office_revokes_the_power_it_gave(svc):
 
 
 @live
-def test_a_power_two_seats_confer_survives_until_both_end(svc):
+def test_a_power_two_seats_confer_survives_until_both_end(svc, vacant_board):
     aid, uid, name = b202(svc)
     a = admin_uid(svc)
     assert cs.appoint(a, "admin", 1, aid, "working_committee_member", name, uid, actor_society_id=1)[0]
@@ -327,7 +339,7 @@ def test_picking_a_flat_fills_the_owner_and_says_whether_it_may_hold_office(cbs,
 
 
 @live
-def test_appoint_then_end_through_the_callbacks(cbs, svc):
+def test_appoint_then_end_through_the_callbacks(cbs, svc, vacant_board):
     aid, uid, name = b202(svc)
     toast, body, opts = cbs.fns["mc_appoint"](1, "treasurer", aid, uid, name, "2026-04-01", None, "GBM/9")
     assert toast.color == "success" and "treasurer" in roles_of(svc, uid)
@@ -369,7 +381,7 @@ def test_the_capability_is_checked_for_the_sessions_own_society(cbs, monkeypatch
 
 
 @live
-def test_appointing_and_ending_write_audit_rows_in_the_same_transaction(cbs, svc, monkeypatch):
+def test_appointing_and_ending_write_audit_rows_in_the_same_transaction(cbs, svc, vacant_board, monkeypatch):
     rows = []
     monkeypatch.setattr(cs, "has_request_context", lambda: True)
     monkeypatch.setattr(cs, "audit_event", lambda action, rtype, rid, **k: rows.append((action, rtype, rid, k)))

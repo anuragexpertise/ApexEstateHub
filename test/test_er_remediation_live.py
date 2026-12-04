@@ -151,6 +151,8 @@ def test_bank_import_posts_one_balanced_journal_per_line(cur, bank):
 
 def test_bank_import_withdrawal_reverses_instead_of_deleting(cur, bank):
     primary = bank.get_primary_bank_account_id(SOC)
+    cur.execute("DELETE FROM bank_statement_lines WHERE society_id=%s AND matched_id IS NULL "      # the seed ships unmatched lines
+                "AND reconciled=FALSE AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.bank_line_id=id)", (SOC,))
     line_id = _statement_line(cur, primary, debit=Decimal("75.00"))
     assert bank.post_unmatched_bank_lines(SOC, None) == 1
     cur.execute("SELECT COUNT(*) FROM transactions WHERE bank_line_id=%s", (line_id,))

@@ -90,9 +90,9 @@ def clone_society_books(cur, src=SOC):
     c = _cols(cur, "brought_forward", {"id", "society_id"})
     cur.execute(f"INSERT INTO brought_forward (society_id, {', '.join(c)}) "
                 f"SELECT %s, {', '.join(c)} FROM brought_forward WHERE society_id=%s", (new, src))
-    c = _cols(cur, "transactions", {"id", "society_id", "transaction_number", "journal_id", "bank_line_id", "created_by"})
+    c = _cols(cur, "transactions", {"id", "society_id", "transaction_number", "journal_id", "bank_line_id", "created_by", "reverses_id"})
     cur.execute(f"INSERT INTO transactions (society_id, journal_id, {', '.join(c)}) "
-                f"SELECT %s, journal_id + 1000000, {', '.join(c)} FROM transactions WHERE society_id=%s", (new, src))
+                f"SELECT %s, journal_id + 1000000, {', '.join(c)} FROM transactions WHERE society_id=%s AND reverses_id IS NULL", (new, src))
     return new
 
 

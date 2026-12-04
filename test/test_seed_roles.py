@@ -131,8 +131,11 @@ def test_seeded_committee_is_seated_and_in_good_standing(cur):
     cur.execute("SELECT office_code, count(*), bool_or(ineligible_stand), bool_and(user_id IS NOT NULL) "
                 "FROM fn_committee_current(1) GROUP BY office_code")
     got = {r[0]: r[1:] for r in cur.fetchall()}
-    assert got == {"president": (1, False, True), "secretary": (1, False, True),
-                   "working_committee_member": (10, False, True)}
+    # The seed seats the full board plus ten working-committee members; exactly one (Nisha Chaturvedi, see seed.py
+    # "ineligible to stand") is deliberately ineligible so the committee screen can show its warning.
+    assert got == {"president": (1, False, True), "vice_president": (1, False, True), "secretary": (1, False, True),
+                   "joint_secretary": (1, False, True), "treasurer": (1, False, True),
+                   "working_committee_member": (10, True, True)}
 
 
 @live
@@ -142,7 +145,7 @@ def test_seeded_roles_are_assigned_and_the_admin_does_not_hold_secretary(cur):
                     WHERE ura.society_id = 1 AND ura.status = 'active' GROUP BY rd.code""")
     got = dict(cur.fetchall())
     assert got["society_president"] == got["society_secretary"] == got["accountant"] == 1
-    assert got["committee_member"] == 10
+    assert got["committee_member"] == 12        # ten working-committee members + vice-president + joint secretary
     cur.execute("""SELECT count(*) FROM user_role_assignments ura JOIN users u ON u.id = ura.user_id
                      JOIN role_definitions rd ON rd.id = ura.role_definition_id
                     WHERE rd.code = 'society_secretary' AND u.role = 'admin'""")
