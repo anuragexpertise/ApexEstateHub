@@ -3511,6 +3511,73 @@ def seed_rbac_roles(cur, conn):
         print("  ✓ RBAC roles already backfilled — skipped")
 
 
+def seed_annex_c_for_society1(cur, conn, society_id: int) -> None:
+    """Q2: Seed a sealed Annex C (opening financial position) for society 1,
+    so the export gate can read declared arrears for the onboarding FY instead
+    of returning cannot_verify.
+
+    The arrears_by_flat total equals the Sundry Debtors BF (330,000) so the
+    arrears_tie control passes: debtors_dr (330,000) == declared arrears.
+    Idempotent: skips when a sealed Annex C already exists for this society/FY.
+    """
+    existing = _one(
+        cur,
+        "SELECT 1 FROM onboarding_annexes WHERE society_id=%s AND annex_code='C' AND status='sealed'",
+        (society_id,))
+    if existing:
+        print("  · Sealed Annex C already exists for society 1 — skipped.")
+        return
+
+    arrears_by_flat = [
+        {"flat_number": "A-101", "amount": "120000.00", "overdue_days": 60, "remarks": "Opening maintenance dues"},
+        {"flat_number": "B-202", "amount": "110000.00", "overdue_days": 45, "remarks": "Opening maintenance dues"},
+        {"flat_number": "C-101", "amount": "100000.00", "overdue_days": 30, "remarks": "Opening maintenance dues"},
+    ]
+    arrears_total = sum(money(a["amount"]) for a in arrears_by_flat)
+
+    # Opening balances mirror BF_VALUES so the three Annex C controls pass.
+    opening_balances = [
+        {"acc_id": 1330, "name": "Cash-in-hand", "drcr": "Dr", "amount": "300000.00", "remarks": "Opening cash"},
+        {"acc_id": 1311, "name": "SBI A/c - Society", "drcr": "Dr", "amount": "1000000.00", "remarks": "Opening bank"},
+        {"acc_id": 1312, "name": "ICICI A/c - Society", "drcr": "Dr", "amount": "50000.00", "remarks": "Opening bank"},
+        {"acc_id": 1120, "name": "Furniture", "drcr": "Dr", "amount": "10000.00", "remarks": "Opening furniture"},
+        {"acc_id": 1200, "name": "Investments", "drcr": "Dr", "amount": "10000.00", "remarks": "Opening investments"},
+        {"acc_id": 1510, "name": "Sundry Debtors (Digital)", "drcr": "Dr", "amount": "330000.00", "remarks": "Opening arrears"},
+        {"acc_id": 3100, "name": "Capital Account", "drcr": "Cr", "amount": "1700000.00", "remarks": "Opening capital"},
+    ]
+    total_debits = sum(money(b["amount"]) for b in opening_balances if b["drcr"] == "Dr")
+    total_credits = sum(money(b["amount"]) for b in opening_balances if b["drcr"] == "Cr")
+
+    content = {
+        "financial_year": 2026,
+        "as_at_date": "2026-04-01",
+        "opening_balances": opening_balances,
+        "total_debits": str(total_debits),
+        "total_credits": str(total_credits),
+        "fund_balances": "0.00",
+        "bank_and_deposit_balances": "1360000.00",
+        "receivables_control": str(arrears_total),
+        "arrears_by_flat": arrears_by_flat,
+        "last_audited_statements_sha256": None,
+        "ca_review": "none obtained",
+        "ca_reviewed": False,
+        "year_to_date_carry_ins": "not captured at setup; the CA to confirm TDS, GST and s.44AB carry-ins",
+    }
+    import hashlib as _hl, json as _json
+    content_hash = _hl.sha256(_json.dumps(content, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")).hexdigest()
+
+    cur.execute(
+        """INSERT INTO onboarding_annexes
+           (society_id, annex_code, content, content_hash, status,
+            controls_json, blocking, sealed_at, created_at, updated_at)
+           VALUES (%s,'C',%s::jsonb,%s,'sealed',
+                   '{}'::jsonb,FALSE,NOW(),NOW(),NOW())""",
+        (society_id, _json.dumps(content, default=str), content_hash),
+    )
+    conn.commit()
+    print(f"  ✓ Sealed Annex C for society 1 FY 2026 (arrears ₹{arrears_total})")
+
+
 def _run_seed_unguarded(conn):
     _validate_seed_constants()
     cur = conn.cursor()
@@ -3544,6 +3611,7 @@ def _run_seed_unguarded(conn):
     security_lid_2 = users["guard2@srr.com"]["linked_id"]
 
     seed_brought_forward(cur, conn, society_id, admin_uid)
+    seed_annex_c_for_society1(cur, conn, society_id)
     seed_primary_bank_account(cur, conn, society_id)
     seed_compliance_settings(cur, conn, society_id)
     seed_tds_section_rates(cur, conn, society_id)

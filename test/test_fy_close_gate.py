@@ -4,6 +4,7 @@ close_fy_with_reserve_appropriation runs export_gate first and refuses a
 blocked close with the list of failed controls, posting nothing.
 """
 
+from datetime import date
 from decimal import Decimal
 
 from app.dash_apps.drilldown import loaders
@@ -16,7 +17,8 @@ def _bank_tab(name, drcr, aid):
 
 def _install_gate(monkeypatch, tb_balanced=True, can_lock=True,
                   already_locked=False, declared_arrears=Decimal(0),
-                  creditors_total=Decimal(0), sundry_creditors=Decimal(0)):
+                  creditors_total=Decimal(0), sundry_creditors=Decimal(0),
+                  calc_start=None):
     """Make export_gate return the given state via st.db."""
     sql_state = {
         "tb_balanced": tb_balanced,
@@ -29,6 +31,9 @@ def _install_gate(monkeypatch, tb_balanced=True, can_lock=True,
 
     def fake(sql, params=None, fetch_one=False, fetch_all=False):
         s = (sql or "").upper()
+        if "CALC_START_DATE" in s:
+            d = calc_start or date(2026, 4, 1)
+            return {"calc_start_date": d} if fetch_one else None
         if "FN_TRIAL_BALANCE_CHECK" in s:
             return {"balanced": sql_state["tb_balanced"]} if fetch_one else None
         if "FN_FY_LOCK_PREVIEW" in s:
@@ -51,6 +56,9 @@ def _install_gate(monkeypatch, tb_balanced=True, can_lock=True,
             ] if fetch_all else []
         if "FROM ACCOUNTS" in s:
             return [_bank_tab("BkAc", "Dr", 1), _bank_tab("SinkFund", "Cr", 2)] if fetch_all else []
+        if "FROM RECEIVABLES" in s:
+            amt = declared_arrears if declared_arrears is not None else Decimal(0)
+            return {"total": amt} if fetch_one else [{"total": amt}]
         return None
 
     monkeypatch.setattr(st.db, "execute", fake)

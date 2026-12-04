@@ -247,33 +247,70 @@ def _first_row(result) -> dict:
     return {}
 
 
-def declared_arrears_total(society_id: int, fy: int) -> Decimal | None:
-    """Declared Apt-Arrears total for the FY, from the sealed Annex C.
+def _onboarding_fy(society_id: int) -> int | None:
+    """The society's onboarding financial year, derived from calc_start_date.
 
-    Annex C (onboarding_annexes, annex_code='C', status='sealed') carries
-    ``arrears_by_flat``: [{flat_number, amount, overdue_days, remarks}]. The
-    declared total is the sum of those amounts for the annex whose
-    financial_year matches `fy`.
+    FY runs 1 April - 31 March. A date on/before 31 March belongs to the
+    previous calendar year's FY.
+    """
+    row = db.execute("SELECT calc_start_date FROM societies WHERE id=%s",
+                     (society_id,), fetch_one=True)
+    if row is None or not row.get("calc_start_date"):
+        return None
+    d = row["calc_start_date"]
+    if hasattr(d, "month"):
+        return d.year if d.month >= 4 else d.year - 1
+    return None
 
-    Returns None when no sealed Annex C exists for this society/FY — the
-    figure is unreadable and the gate must say cannot_verify, never substitute 0.
-    Returns 0 when the annex exists but declares no arrears.
+
+def _live_arrears_total(society_id: int) -> Decimal:
+    """Live outstanding apartment arrears across all open receivables.
+
+    Sums (amount - paid_amount) over receivables still pending or partial,
+    for apartment-role entities only. Returns 0 when nothing is outstanding.
     """
     row = db.execute(
-        "SELECT content FROM onboarding_annexes "
-        "WHERE society_id=%s AND annex_code='C' AND status='sealed' "
-        "AND (content->>'financial_year')::INT=%s",
-        (society_id, fy), fetch_one=True)
-    if row is None:
-        return None
-    arrears = (row.get("content") or {}).get("arrears_by_flat") or []
-    total = ZERO
-    for item in arrears or []:
-        try:
-            total += money(item.get("amount"))
-        except (TypeError, ValueError):
-            continue
-    return total
+        "SELECT COALESCE(SUM(amount - paid_amount), 0) AS total "
+        "FROM receivables WHERE society_id=%s AND role='apartment' "
+        "AND status IN ('pending', 'partial')",
+        (society_id,), fetch_one=True)
+    try:
+        return money(row.get("total") or 0) if row else ZERO
+    except (TypeError, ValueError):
+        return ZERO
+
+
+def declared_arrears_total(society_id: int, fy: int) -> Decimal | None:
+    """Declared Apt-Arrears total for the FY.
+
+    Q1: For the onboarding FY (from societies.calc_start_date) the figure
+    comes from the sealed Annex C (arrears_by_flat). For later FYs it falls
+    back to live receivables so the gate is never refused solely because an
+    old opening annex is missing.
+
+    Returns None only when the onboarding FY has no sealed Annex C — the gate
+    must say cannot_verify, never substitute 0.
+    Returns 0 when no arrears exist.
+    """
+    onboarding = _onboarding_fy(society_id)
+    if onboarding is not None and fy == onboarding:
+        row = db.execute(
+            "SELECT content FROM onboarding_annexes "
+            "WHERE society_id=%s AND annex_code='C' AND status='sealed' "
+            "AND (content->>'financial_year')::INT=%s",
+            (society_id, fy), fetch_one=True)
+        if row is None:
+            return None
+        arrears = (row.get("content") or {}).get("arrears_by_flat") or []
+        total = ZERO
+        for item in arrears or []:
+            try:
+                total += money(item.get("amount"))
+            except (TypeError, ValueError):
+                continue
+        return total
+    # Later FY (or onboarding FY unknown): live arrears from receivables.
+    return _live_arrears_total(society_id)
 
 
 def export_gate(society_id: int, fy: int) -> dict:

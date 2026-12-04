@@ -7,8 +7,12 @@ sent. The gate must refuse when the trial balance is unbalanced, when the FY
 is locked, or when arrears_tie fails; it must pass only when everything is
 clear; and it must return `cannot_verify` (not a pass, not a 0 substitution)
 when the declared arrears figure cannot be read.
+
+Q1: FY 2026 is the onboarding FY (calc_start_date 2026-04-01) so Annex C is
+consulted. Later FYs fall back to live receivables.
 """
 
+from datetime import date
 from decimal import Decimal
 
 from app.services import icai_statements as st
@@ -19,8 +23,9 @@ def _bank_tab(name, drcr, aid):
 
 
 def _gate(monkeypatch, tb_balanced=True, can_lock=True, already_locked=False,
-          blockers=(), bf_rows=None, accounts=None, declared_arrears=Decimal(0),
-          creditors_total=Decimal(0), sundry_creditors=Decimal(0)):
+          blockers=(), bf_rows=None, accounts=None, declared_arrears=None,
+          creditors_total=Decimal(0), sundry_creditors=Decimal(0),
+          calc_start=None, fy=2026, live_arrears=None):
     if bf_rows is None:
         bf_rows = []
     if accounts is None:
@@ -29,6 +34,9 @@ def _gate(monkeypatch, tb_balanced=True, can_lock=True, already_locked=False,
 
     def fake(sql, params=None, fetch_one=False, fetch_all=False):
         s = (sql or "").upper()
+        if "CALC_START_DATE" in s:
+            d = calc_start or date(2026, 4, 1)
+            return {"calc_start_date": d} if fetch_one else None
         if "FN_TRIAL_BALANCE_CHECK" in s:
             return {"balanced": tb_balanced} if fetch_one else None
         if "FN_FY_LOCK_PREVIEW" in s:
@@ -48,6 +56,9 @@ def _gate(monkeypatch, tb_balanced=True, can_lock=True, already_locked=False,
             return list(bf_rows) if fetch_all else []
         if "FROM ACCOUNTS" in s:
             return list(accounts) if fetch_all else []
+        if "FROM RECEIVABLES" in s:
+            amt = live_arrears if live_arrears is not None else Decimal(0)
+            return {"total": amt} if fetch_one else [{"total": amt}]
         return None
 
     monkeypatch.setattr(st.db, "execute", fake)
@@ -250,3 +261,45 @@ def test_export_passes_when_all_clear(monkeypatch):
     assert all(c["passed"] for c in g["controls"].values())
     assert g["reason"] == "ok"
     _assert_lock_fields(g, False, True, [])
+
+
+# ── Q1: later FY falls back to live arrears ──────────────────────────────
+
+
+def test_later_fy_uses_live_arrears_not_annex_c(monkeypatch):
+    """FY 2027 is not the onboarding FY (calc_start_date 2026-04-01 → FY 2026).
+    The gate reads live receivables instead of Annex C, so a missing sealed
+    Annex C for FY 2027 does NOT cause cannot_verify."""
+    bf = [
+        {"acc_id": 1, "bf_amount": "100000"},
+        {"acc_id": 2, "bf_amount": "100000"},
+    ]
+    accs = [_bank_tab("BkAc", "Dr", 1), _bank_tab("SinkFund", "Cr", 2)]
+    # No sealed Annex C for FY 2027 (declared_arrears=None) but live arrears
+    # tie to debtors (both 0) → allowed, not cannot_verify.
+    _gate(monkeypatch, tb_balanced=True, can_lock=True, bf_rows=bf, accounts=accs,
+          declared_arrears=None, fy=2027, live_arrears=Decimal(0))
+    g = st.export_gate(1, 2027)
+    assert g["allowed"] is True
+    assert g["status"] == "ok"
+    assert g["trial_balance_balanced"] is True
+
+
+def test_later_fy_live_arrears_mismatch_refuses(monkeypatch):
+    """Live arrears (7,000) differ from debtors_dr (5,000) → arrears_tie
+    fails → refuse, even though no Annex C exists for this later FY."""
+    bf = [
+        {"acc_id": 1, "bf_amount": "100000"},
+        {"acc_id": 2, "bf_amount": "100000"},
+        {"acc_id": 3, "bf_amount": "5000"},
+        {"acc_id": 4, "bf_amount": "5000"},
+    ]
+    accs = [_bank_tab("BkAc", "Dr", 1), _bank_tab("SinkFund", "Cr", 2),
+            _bank_tab("SDr", "Dr", 3), _bank_tab("BkAc", "Cr", 4)]
+    _gate(monkeypatch, tb_balanced=True, can_lock=True, bf_rows=bf, accounts=accs,
+          declared_arrears=None, fy=2027, live_arrears=Decimal(7000))
+    g = st.export_gate(1, 2027)
+    assert g["allowed"] is False
+    assert g["status"] == "refused"
+    assert g["controls"]["arrears_tie"]["passed"] is False
+    assert "arrears" in g["reason"]

@@ -68,8 +68,8 @@ Generated from the ICAI3 corrective plan.
 - `fn_balance_sheet_fy(1,2026)` where account_code=1190 → Assets \| 1190 \| -1650.00
 - `fn_trial_balance_check(1,2026)` → balanced = t (also FY 2025)
 - `contra_acc_id` from `fn_fy_close_preview(1,2026)` → 3300
-- Balance sheet: Assets = Liabilities + Equity = 1,391,175.00
-- Income & Expenditure surplus = 470,700.00
+- Balance sheet: Assets = Liabilities + Equity = 2,110,025.00
+- Income & Expenditure surplus = 410,025.00
 - `psql -f test/live_icai_checks.sql` → exit 0
 - pglast clean: 875 statements, 0 forward references
 - Ruff F/E9 clean on all changed files; unit suite: 0 new failures
