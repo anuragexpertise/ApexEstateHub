@@ -6973,27 +6973,18 @@ FOR EACH ROW EXECUTE FUNCTION trg_payable_update_amount();
 -- ============================================
 -- Same two fixes as fn_save_expense: entry_side was entirely missing
 -- (0 references, confirmed in the live repo), and this adds the same
--- p_tds_pct-driven split (default 10) using fn_resolve_tds_account.
+-- p_tds_pct-driven split using fn_resolve_tds_account.
 --
--- NOT wired to any UI prompt yet — "Verify Payment" is currently a
--- single-click row action (drilldown_callbacks.py, action=="verify_payment")
--- with no modal and no field collection at all, unlike the "New Expense"
--- form which is schema-introspected from a real table. Exposing p_tds_pct
--- here means either:
---   (a) always applying the default 10% silently (no prompt), or
---   (b) building a small confirm-modal to ask before calling verify,
---       mirroring how other confirm actions in this codebase collect a
---       value before submitting (need to look at an existing example of
---       that pattern before building it, rather than inventing one).
--- Left as an open question rather than guessed at.
---
--- STATUS: draft, not yet run against a live PG16 instance.
+-- p_tds_pct DEFAULTS TO 0: a caller that omits the rate deducts no TDS (it used to default to 10, which silently
+-- withheld 10% on every payable, salaries included). The Python caller (loaders.verify_payment) passes the rate
+-- explicitly. "Verify Payment" is still a single-click row action with no TDS prompt, so it passes 0 until a
+-- confirm-modal collects a rate.
 
 CREATE OR REPLACE FUNCTION fn_verify_payment(
     p_payment_id   INT,
     p_confirmed_by INT,
     p_mode         VARCHAR DEFAULT 'cash',
-    p_tds_pct      NUMERIC DEFAULT 10
+    p_tds_pct      NUMERIC DEFAULT 0
 )
 RETURNS TABLE(expense_id INT, msg TEXT) LANGUAGE plpgsql AS $$
 DECLARE

@@ -324,3 +324,62 @@ def test_cash_disposals_with_tds_stay_an_all_cash_voucher(cur, ctx):
     cur.execute("SELECT * FROM fn_dispose_asset((SELECT id FROM assets WHERE society_id=%s AND NOT disposed ORDER BY id LIMIT 1),"
                 "9000,'cash',%s,date '2026-09-28','Cash sale',%s,100)", (SOC, ctx["admin"], BANK_ACC))
     cur.execute("SET CONSTRAINTS ALL IMMEDIATE")              # used to raise "journal ... is out of balance: Dr 100, Cr 1000"
+
+
+# ── fn_verify_payment: no silent default TDS; the Python caller passes the rate ───────────────────────────────
+def test_fn_verify_payment_does_not_default_a_tds_rate():
+    assert re.search(r"p_tds_pct\s+NUMERIC\s+DEFAULT\s+0\b", _function_body("fn_verify_payment")), \
+        "omitting the rate must not deduct TDS (it used to default to 10 and withheld 10% on every payable)"
+
+
+def test_loader_verify_payment_passes_the_rate_explicitly(monkeypatch):
+    pytest.importorskip("dash")
+    from app.dash_apps.drilldown import loaders
+    seen = []
+
+    def fake_execute(sql, params=None, **_kw):
+        seen.append((sql, params))
+        return {"msg": "Payment verified", "expense_id": 7}
+
+    monkeypatch.setattr(loaders.db, "_execute", fake_execute)
+    assert loaders.verify_payment(5, 2) == (True, "Payment verified", 7)
+    sql, params = seen[-1]
+    assert sql.count("%s") == 4 and params[:3] == (5, 2, "cash") and params[3] == 0   # rate passed, = 0
+    loaders.verify_payment(5, 2, mode="bank", tds_pct=10)
+    assert seen[-1][1][3] == 10
+    n = len(seen)
+    assert loaders.verify_payment(5, 2, tds_pct=150)[0] is False        # rejected before touching the database
+    assert loaders.verify_payment(5, 2, tds_pct="abc")[0] is False
+    assert len(seen) == n
+
+
+def _pending_payable(cur, amount=1000):
+    cur.execute("INSERT INTO payables(society_id, entity_id, role, acc_id, description, amount, status) "
+                "VALUES (%s, 1, 'vendor', %s, 'Regression payable', %s, 'pending') RETURNING id", (SOC, 5102, amount))
+    return cur.fetchone()[0]
+
+
+@live
+def test_verify_payment_without_a_rate_deducts_no_tds(cur, ctx):
+    tdsp = _tds_payable(cur)
+    pid = _pending_payable(cur)
+    cur.execute("SELECT msg FROM fn_verify_payment(%s,%s,'bank')", (pid, ctx["admin"]))
+    assert not cur.fetchone()[0].startswith("Error")
+    cur.execute("SELECT acc_id, entry_side, amount FROM transactions WHERE source_table='payables' AND source_id=%s", (pid,))
+    legs = cur.fetchall()
+    assert tdsp not in {a for a, _s, _m in legs}
+    assert sorted((s, float(m)) for _a, s, m in legs) == [("Cr", 1000.0), ("Dr", 1000.0)]
+
+
+@live
+def test_verify_payment_with_a_rate_credits_tds_payable_and_pays_the_net(cur, ctx):
+    tdsp = _tds_payable(cur)
+    pid = _pending_payable(cur)
+    cur.execute("SELECT msg FROM fn_verify_payment(%s,%s,'bank',10)", (pid, ctx["admin"]))
+    assert not cur.fetchone()[0].startswith("Error")
+    cur.execute("SELECT acc_id, entry_side, amount FROM transactions WHERE source_table='payables' AND source_id=%s", (pid,))
+    legs = {(a, s): float(m) for a, s, m in cur.fetchall()}
+    assert legs[(5102, "Dr")] == 1000.0
+    assert legs[(tdsp, "Cr")] == 100.0 and (tdsp, "Dr") not in legs
+    assert legs[(BANK_ACC, "Cr")] == 900.0
+    cur.execute("SET CONSTRAINTS ALL IMMEDIATE")

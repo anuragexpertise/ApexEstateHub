@@ -3143,11 +3143,20 @@ def reject_receivable_bill_group(bill_group_id: str, confirmed_by: int, penalty_
         return False, str(e)
 
 
-def verify_payment(payment_id: int, confirmed_by: int, mode: str = "cash") -> tuple[bool, str, int | None]:
+def verify_payment(payment_id: int, confirmed_by: int, mode: str = "cash",
+                   tds_pct: float | int | str = 0) -> tuple[bool, str, int | None]:
+    """Verify a payable. The TDS rate is always passed to fn_verify_payment explicitly (0 = no TDS) so the outcome
+    never depends on a database-side default."""
+    try:
+        rate = D(tds_pct) if tds_pct not in (None, "") else D(0)
+    except (ValueError, TypeError, ArithmeticError):
+        return False, "Invalid TDS %", None
+    if rate < 0 or rate > 100:
+        return False, "TDS % must be between 0 and 100", None
     try:
         r = db._execute(
-            "SELECT * FROM fn_verify_payment(%s,%s,%s)",
-            (payment_id, confirmed_by, mode), fetch_one=True,
+            "SELECT * FROM fn_verify_payment(%s,%s,%s,%s)",
+            (payment_id, confirmed_by, mode, rate), fetch_one=True,
         )
         msg = (r or {}).get("msg", "Done")
         expense_id = (r or {}).get("expense_id")
