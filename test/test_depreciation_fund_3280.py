@@ -72,3 +72,47 @@ def test_fn_check_depreciation_on_fund_accounts_exists():
     assert "CREATE OR REPLACE FUNCTION fn_check_depreciation_on_fund_accounts" in sql
     assert "tab_name IN ('DepFund','SinkFund','RepFund','CorpusFund','MajRepFund','Gifts')" in sql
     assert "acc_particulars ILIKE '%depreciation%'" in sql
+
+
+# ── Live confirmation (opt-in): no depreciation sits on a fund account ───────
+# Skipped unless ESTATEHUB_LIVE_TESTS=1 and a throwaway Postgres is configured.
+# Runs the same SELECT the diagnostic function does, with ::text casts so it is
+# immune to the live DB's accounts.name varchar(100) vs the seed's TEXT return
+# type (a known schema drift that makes the function itself error on that DB).
+import os
+
+import psycopg2
+
+from test.live_db_gate import LIVE_DB_REASON, live_db_enabled
+
+_live = pytest.mark.skipif(not live_db_enabled(), reason=LIVE_DB_REASON)
+
+
+@_live
+def test_live_no_depreciation_on_fund_accounts():
+    conn = psycopg2.connect(
+        host=os.getenv("PGHOST"), port=os.getenv("PGPORT"), user=os.getenv("PGUSER"),
+        password=os.getenv("PGPASSWORD"), dbname=os.getenv("PGDATABASE"),
+        sslmode=os.getenv("PGSSLMODE", "disable"),
+    )
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM societies ORDER BY id")
+            society_ids = [r[0] for r in cur.fetchall()]
+            assert society_ids, "no societies seeded"
+            query = (
+                "SELECT t.id FROM transactions t "
+                "JOIN accounts a ON a.id = t.acc_id AND a.society_id = t.society_id "
+                "WHERE t.society_id = %s "
+                "AND a.tab_name IN ('DepFund','SinkFund','RepFund','CorpusFund','MajRepFund','Gifts') "
+                "AND t.acc_particulars ILIKE %s"
+            )
+            offenders = {}
+            for sid in society_ids:
+                cur.execute(query, (sid, "%depreciation%"))
+                rows = cur.fetchall()
+                if rows:
+                    offenders[sid] = rows
+            assert not offenders, f"depreciation posted on fund accounts: {offenders}"
+    finally:
+        conn.close()

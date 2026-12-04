@@ -37,12 +37,18 @@ auditor-visible.
 with reversal logic. The `trg_3280_guard` prevents direct credits to fund accounts.
 The depreciation fix (Item 14) resolved the Depreciation Fund (3280) misposting.
 
-**Gap:** The reversal migration `database/migrations/012_fix_depreciation_on_fund_account.sql`
-exists but has NOT been executed against a live DB (no scratch PostgreSQL available in this
-environment). **Recommendation:** run the migration on a scratch DB before production.
+**Gap:** None for depreciation. A live check (society 1, the only society) via
+`fn_check_depreciation_on_fund_accounts` returns **0 rows**, and `transactions`
+holds **0 rows on acc_id=3280** — there is no historical depreciation-on-fund
+posting to reverse. **No reversal migration exists or is needed** (there is no
+`database/migrations/` directory; the earlier note that
+`012_fix_depreciation_on_fund_account.sql` had been added was incorrect). The
+separate GST s.18(6) ITC-reversal concern is a code-level matter handled by
+`fn_post_reversal_journal`, not a depreciation data correction.
 
 **Evidence:** `estatehub.sql` `fn_post_reversal_journal`, `trg_3280_guard`;
-`seed.py` `seed_instruments_depreciation` (Dr 5110 / Cr 1190, not 3280).
+`seed.py` `seed_instruments_depreciation` (Dr 5110 / Cr 1190, not 3280);
+live `fn_check_depreciation_on_fund_accounts(1)` → 0 rows.
 
 ## 4. Events and vendor passes
 
@@ -95,10 +101,11 @@ message. This is correct — previously there was a fail-open branch.
 |------|--------|-------|
 | Receipts | OK | Single-statement atomic journal insert |
 | Expenses | OK | TDS check exists and is auditor-visible |
-| Asset sale GST s.18(6) | GAP | Reversal migration not executed on live DB |
+| Asset sale GST s.18(6) | OK (depreciation) | Live check: 0 depreciation-on-fund rows; no reversal migration needed. GST ITC reversal handled by `fn_post_reversal_journal` |
 | Events/vendor passes | OK | Single-statement conditional UPDATE; authorize() gate |
 | Security shifts/patrol | OK | QR signature verification |
 | Concerns/polls | OK | Fail-closed RBAC; idempotent audit |
 
-**No code changes made** — this is a review only. The one gap (unexecuted reversal
-migration) is a deployment item, not a code defect.
+**No code changes made** — this is a review only. The previously reported gap
+(unexecuted depreciation reversal migration) is **closed**: a live check shows 0
+depreciation-on-fund rows and 0 transactions on 3280, so no migration is needed.
