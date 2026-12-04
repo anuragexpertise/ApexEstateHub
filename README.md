@@ -1077,7 +1077,7 @@ Login modal:
 **Plan expiry (A13).** A paid society whose `plan_validity` has passed can no longer log in, and open sessions are cut off at the router with a "Plan Expired" page. The `Free` plan never expires and Master (no society) is exempt. `PLAN_GRACE_DAYS` (env, default 7) keeps an expired society usable for a few days after the validity date; set it to `0` for a hard cut-off. The rule lives in `app/security/plan_guard.py`; Master renews by editing the society's validity date.
 
 1. User enters email → `request_password_reset()` → SHA-256 token stored in DB with a 1h expiry (`RESET_TOKEN_HOURS`)
-2. Token is emailed via `app/services/mailer.py` (uses the `SMTP_*` settings). If SMTP is not configured or the send fails, the token is written to the server log so an operator can relay it. The user always sees the same message, "Reset mail sent if account available in database.", whether or not the account exists or the mail went out. The mail server should offer **STARTTLS**; if it does not, the mail is still sent but a warning is logged and the message travels unencrypted
+2. Token is emailed via `app/services/mailer.py` (uses the `SMTP_*` settings). If SMTP is not configured or the send fails, the token is written to the server log so an operator can relay it. The user always sees the same message, "Reset mail sent if account available in database.", whether or not the account exists or the mail went out. The mail server should offer **STARTTLS**; if it does not, the mail is still sent but a warning is logged and the message travels unencrypted. **For Gmail (`smtp.gmail.com:587`):** Gmail rejects a regular account password at `AUTH` and closes the connection. Enable **2-Step Verification** on the Google account, then go to **Security → 2-Step Verification → App passwords**, generate a password for "Mail", and paste the resulting **16-character App Password** (no spaces) into `SMTP_PASS` in `.env`. Restart the app after changing it.
 3. User enters token + new password → `reset_password()` → hash updated, token cleared
 
 ### Roles, residencies and seats — three different things
@@ -2556,7 +2556,7 @@ The code reads the variables below (`os.getenv` / `os.environ.get` across
 | `LEDGER_ANCHOR_SECRET` | legacy only | Verifies anchors signed before per-society ledger keys. |
 | `ESIGN_CALLBACK_SECRET` | eSign only | HMAC secret for the vendor callback; with none set every callback is refused. |
 | `ESIGN_SANDBOX` | no | `1` enables the demo-vendor completion helper in `esign_adapter.py`; leave unset in production. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | no | Password-reset and notification mail. Without SMTP, reset tokens go to the log. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | no | Password-reset and notification mail. Without SMTP, reset tokens go to the log. For Gmail (`smtp.gmail.com:587`), `SMTP_PASS` must be a **16-char App Password** (Google Account → Security → 2-Step Verification → App passwords → Mail), not the regular account password; enable 2-Step Verification first. |
 | `FRONTEND_URL` | no | Base URL used in reset/notification links. |
 | `VAPID_PUBLIC` / `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE` / `VAPID_PRIVATE_KEY`, `VAPID_EMAIL` / `VAPID_CLAIM_EMAIL` | web push only | Web-push key pair and contact. Both spellings are read. |
 | `FCM_SERVER_KEY` | no | Legacy FCM push hook; also needs `firebase_admin`, which is not pinned. |
