@@ -157,7 +157,7 @@ def register_login_callbacks(app):
         else:
             raise PreventUpdate
 
-        print(f"\n🔐 Password login: {email}")
+        print("\n🔐 Password login: [REDACTED]")
         society_id = (auth or {}).get("society_id")
         try:
             user = authenticate_user(email.strip(), password, society_id)
@@ -165,9 +165,9 @@ def register_login_callbacks(app):
             print("❌ Database connection error during password login")
             return _login_error("No Database connection")
         if not user:
-            print(f"❌ Password login failed: {email}")
+            print("❌ Password login failed: [REDACTED]")
             return _login_error("Invalid email or password")
-        print(f"✅ Password login success: {email}")
+        print("✅ Password login success: [REDACTED]")
         return _login_response(user, remember_device=bool(remember_device))
 
     # ── 2. PIN LOGIN ───────────────────────────────────────────────
@@ -201,7 +201,7 @@ def register_login_callbacks(app):
         else:
             raise PreventUpdate
 
-        print(f"\n🔢 PIN login: {email}")
+        print("\n🔢 PIN login: [REDACTED]")
         society_id = (auth or {}).get("society_id")
         from app.services.auth_service import authenticate_pin
         try:
@@ -210,9 +210,9 @@ def register_login_callbacks(app):
             print("❌ Database connection error during PIN login")
             return _login_error("No Database connection")
         if not user:
-            print(f"❌ PIN login failed: {email}")
+            print("❌ PIN login failed: [REDACTED]")
             return _login_error("Wrong PIN, or this device isn't set up for PIN sign-in — use your password")
-        print(f"✅ PIN login success: {email}")
+        print("✅ PIN login success: [REDACTED]")
         return _login_response(user, via_device=True)
 
     # ── 3. PATTERN LOGIN ──────────────────────────────────────────
@@ -231,7 +231,7 @@ def register_login_callbacks(app):
         if not n or not email or not pattern:
             raise PreventUpdate
 
-        print(f"\n🔵 Pattern login: {email}")
+        print("\n🔵 Pattern login: [REDACTED]")
         society_id = (auth or {}).get("society_id")
         from app.services.auth_service import authenticate_pattern
         try:
@@ -240,9 +240,9 @@ def register_login_callbacks(app):
             print("❌ Database connection error during pattern login")
             return _login_error("No Database connection")
         if not user:
-            print(f"❌ Pattern login failed: {email}")
+            print("❌ Pattern login failed: [REDACTED]")
             return _login_error("Wrong pattern, or this device isn't set up for pattern sign-in — use your password")
-        print(f"✅ Pattern login success: {email}")
+        print("✅ Pattern login success: [REDACTED]")
         return _login_response(user, via_device=True)
 
     # ── 4. MASTER ADMIN LOGIN ──────────────────────────────────────
@@ -260,7 +260,7 @@ def register_login_callbacks(app):
         if not n or not email or not password:
             raise PreventUpdate
 
-        print(f"\n👑 Master admin login: {email}")
+        print("\n👑 Master admin login: [REDACTED]")
         try:
             user = authenticate_user(email.strip(), password, society_id=None)
         except Exception:  # noqa: BLE001
@@ -269,7 +269,7 @@ def register_login_callbacks(app):
         if not user or user.get("role") != "master":
             return _login_error("Invalid master admin credentials")
 
-        print(f"✅ Master admin login success: {email}")
+        print("✅ Master admin login success: [REDACTED]")
         return _login_response(user)
 
     # ── 5. FORGOT PASSWORD — OPEN MODAL ──────────────────────────
@@ -311,7 +311,7 @@ def register_login_callbacks(app):
                 return no_update, no_update, \
                        {"type": "error", "message": "Please enter your email address"}
 
-            print(f"\n📧 Password reset requested for: {email}")
+            print("\n📧 Password reset requested for: [REDACTED]")
             society_id = (auth or {}).get("society_id")
             from app.services.auth_service import request_password_reset
             ok, msg, _ = request_password_reset(email.strip(), society_id)

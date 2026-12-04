@@ -43,7 +43,7 @@ def _send_fcm(fcm_token, title, body, data=None):
             token=fcm_token,
         )
         response = messaging.send(message)
-        logger.info(f"FCM sent to {fcm_token}: {response}")
+        logger.info(f"FCM sent to [REDACTED]: {response}")
         return True, response
     except Exception as e:  # noqa: BLE001
         logger.error(f"FCM send error: {e}")

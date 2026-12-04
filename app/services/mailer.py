@@ -86,5 +86,5 @@ def send_email(to_addr: str, subject: str, body: str, attachments=None) -> bool:
             Config.SMTP_HOST, Config.SMTP_PORT, "AUTH/SEND", exc)
         return False
     except Exception:
-        log.exception("send_email failed (to=%s)", to_addr)
+        log.exception("send_email failed (to=[REDACTED])")
         return False

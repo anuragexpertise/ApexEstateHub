@@ -102,7 +102,7 @@ async function subscribeUser() {
             applicationServerKey: applicationServerKey
         });
         
-        console.log('User is subscribed:', subscription);
+        console.log('User is subscribed: [REDACTED]');
         
         const headers = { 'Content-Type': 'application/json' };
         headers['Authorization'] = `Bearer ${token}`;
