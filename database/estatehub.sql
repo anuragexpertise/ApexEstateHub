@@ -25156,4 +25156,4 @@ VALUES (
         'Various Central Acts',
         DATE '1860-01-01',
         'Central Acts that bind every society whatever its state: Income-tax Act, CGST Act, RERA, labour laws'
-    ) ON CONFLICT (code) DO NOTHING;
+    ) ON CONFLICT (code) DO NOTHING;R
