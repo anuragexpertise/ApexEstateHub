@@ -1227,15 +1227,31 @@ def admin_portal_page(active_tab: str = "dashboard", sid=None) -> html.Div:
 
     # ── Dashboard ────────────────────────────────────────────────────────────
     if active_tab == "dashboard":
-        return html.Div([
+        out = [
             _page_title("fa-user-shield", c, "Admin Dashboard"),
             _sec_hdr("Society Overview", "click any KPI to drill down"),
+        ]
+        # DPDP pending legal-review flag (item 22): visible to admin while any
+        # [Verify] item awaits the advocate's sign-off.
+        try:
+            from app.services import dpdp_service as ds
+            if ds.dpdp_pending_legal_review(sid):
+                out.append(dbc.Alert([
+                    html.I(className="fas fa-exclamation-triangle me-2"),
+                    html.Strong("DPDP legal review pending: "),
+                    "The advocate has not yet signed off the response period and lawful bases. "
+                    "Go to Settings → Privacy to review them.",
+                ], color="warning", className="py-2 mb-3", style={"fontSize": "12.5px"}))
+        except Exception:  # noqa: BLE001
+            pass
+        out += [
             _kpi_row_dynamic(
                 "admin", "dashboard", sid,
                 cols=KPI_GRID_COLS,
             ),
             _divider(), _drill_panel(),
-        ], className="portal-page")
+        ]
+        return html.Div(out, className="portal-page")
 
     # ── Enrolled ───────────────────────────────────────────────────────────────
     if active_tab == "enrolled":
