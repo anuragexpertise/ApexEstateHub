@@ -1427,7 +1427,6 @@ def shell_layout() -> html.Div:
                             osc.start(audioCtx.currentTime);
                             osc.stop(audioCtx.currentTime + 0.4);
                         } catch (e) {
-                            console.debug('Tone play failed', e);
                         }
                     }
 
@@ -1455,10 +1454,8 @@ def shell_layout() -> html.Div:
                         try {
                             es = new EventSource('/api/sse/events');
                             es.addEventListener('open', function() {
-                                console.log('SSE connected');
                             });
                             es.addEventListener('error', function() {
-                                console.debug('SSE error, will retry');
                             });
                             es.addEventListener('message', function(e) {
                                 try {
@@ -1499,11 +1496,9 @@ def shell_layout() -> html.Div:
                                     showToast(body, 'info');
                                     playTone();
                                 } catch (err) {
-                                    console.debug('SSE message parse error', err);
                                 }
                             });
                         } catch (e) {
-                            console.debug('SSE start failed', e);
                         }
                     }
 

@@ -1,5 +1,7 @@
 # app/routes/auth.py
 
+import logging
+
 import jwt
 from flask import Blueprint, jsonify, request, session
 from flask_login import current_user, login_required, login_user, logout_user
@@ -13,7 +15,10 @@ from app.auth.jwt_handler import JWT_SECRET
 from app.auth.jwt_handler import generate_tokens_for as generate_tokens
 from app.models.user import User
 from app.security.roles import portal_home
+from app.utils.rate_limit import rate_ok
 from database.db_manager import db
+
+log = logging.getLogger(__name__)
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
 
@@ -36,6 +41,13 @@ def login():
     # PIN / pattern only work from a trusted device: the token comes in the JSON body (native clients) or from the
     # httpOnly "eh_device" cookie (browsers). It is issued after a PASSWORD login with "remember_device": true.
     device_token = data.get('device_token') or None
+
+    # IP-based rate limit on password logins: 5 attempts per minute per client IP.
+    if method == 'password':
+        _ip = request.remote_addr or "unknown"
+        if not rate_ok(f"login:{_ip}", 5, 60.0):
+            log.warning("Login rate limit exceeded for ip=%s", _ip)
+            return jsonify({'success': False, 'message': 'Too many login attempts. Try again later.'}), 429
 
     user_dict = None
 
@@ -192,8 +204,9 @@ def subscribe_push():
         from app.services.push_service import save_push_subscription
         ok = save_push_subscription(current_user.id, subscription)
         return jsonify({'success': ok})
-    except Exception as e:  # noqa: BLE001
-        return jsonify({'success': False, 'error': str(e)}), 500
+    except Exception:
+        log.exception("subscribe-push failed for user %s", current_user.id)
+        return jsonify({'success': False, 'message': 'Unable to save subscription. Try again shortly.'}), 500
 
 
 @auth_bp.route('/unsubscribe-push', methods=['POST'])
@@ -208,5 +221,6 @@ def unsubscribe_push():
         for sub in subs:
             remove_push_subscription(current_user.id, sub["endpoint"])
         return jsonify({'success': True})
-    except Exception as e:  # noqa: BLE001
-        return jsonify({'success': False, 'error': str(e)}), 500
+    except Exception:
+        log.exception("unsubscribe-push failed for user %s", current_user.id)
+        return jsonify({'success': False, 'message': 'Unable to remove subscription. Try again shortly.'}), 500

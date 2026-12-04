@@ -5,6 +5,7 @@ Flask + Dash application factory for EstateHub.
 
 import logging
 import os
+import uuid
 from pathlib import Path
 
 from flask import Flask, abort, jsonify, request
@@ -16,10 +17,16 @@ from werkzeug.exceptions import HTTPException
 # Must be imported before dash.Dash.dispatch is used (i.e. before any
 # callback request is handled). See app/dash_patch.py for details.
 import app.dash_patch  # noqa: F401  (side effect: patches Dash.dispatch)
+from app.security.secret_policy import is_production
 
 log = logging.getLogger(__name__)
 
 login_manager = LoginManager()
+
+
+def _cid() -> str:
+    """Correlation ID for the current request (set by before_request)."""
+    return getattr(request, "correlation_id", "") or str(uuid.uuid4())
 
 
 def _wants_json() -> bool:
@@ -62,7 +69,11 @@ def _register_error_handlers(app: Flask) -> None:
     @app.errorhandler(404)
     def _not_found(exc):
         if _wants_json():
-            return jsonify({"success": False, "message": "Not found"}), 404
+            return jsonify({
+                "success": False,
+                "message": "Not found",
+                "correlation_id": _cid(),
+            }), 404
         return _ERROR_PAGE.format(
             title="Page not found",
             message="That page doesn't exist or may have moved.",
@@ -75,6 +86,7 @@ def _register_error_handlers(app: Flask) -> None:
             return jsonify({
                 "success": False,
                 "message": "You don't have permission to access this resource.",
+                "correlation_id": _cid(),
             }), 403
         return _ERROR_PAGE.format(
             title="Access Denied",
@@ -88,6 +100,7 @@ def _register_error_handlers(app: Flask) -> None:
             return jsonify({
                 "success": False,
                 "message": "Something went wrong on our end. Please try again shortly.",
+                "correlation_id": _cid(),
             }), 500
         return _ERROR_PAGE.format(
             title="Something went wrong",
@@ -118,12 +131,13 @@ def _register_error_handlers(app: Flask) -> None:
             msg = str(exc).lower()
             if "pool unavailable" in msg or "connection pool" in msg:
                 is_db_error = True
-            
+        
         if is_db_error:
             if _wants_json():
                 return jsonify({
                     "success": False,
                     "message": "Database connection temporarily unavailable. Please try again shortly.",
+                    "correlation_id": _cid(),
                 }), 503
             return _ERROR_PAGE.format(
                 title="Database Unreachable",
@@ -134,6 +148,7 @@ def _register_error_handlers(app: Flask) -> None:
             return jsonify({
                 "success": False,
                 "message": "Something went wrong on our end. Please try again shortly.",
+                "correlation_id": _cid(),
             }), 500
         return _ERROR_PAGE.format(
             title="Something went wrong",
@@ -162,6 +177,14 @@ def create_app(config_name: str | None = None) -> Flask:
     from app.config import config as config_map
     app.config.from_object(config_map[config_name])
 
+    # Production must never silently fall back to SQLite. Refuse to start if no
+    # real database (DATABASE_URL or PG* vars) is configured.
+    if is_production() and str(app.config.get("SQLALCHEMY_DATABASE_URI", "")).startswith("sqlite"):
+        raise RuntimeError(
+            "DATABASE_URL (or PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD) must be set "
+            "in production. Refusing to start with a SQLite fallback database."
+        )
+
     # Render terminates TLS and forwards X-Forwarded-*. Trust exactly one proxy
     # hop so request.is_secure, url_for(_external) and remote_addr (rate
     # limiting, audit log) reflect the real client. Set TRUSTED_PROXY_HOPS=0
@@ -179,6 +202,35 @@ def create_app(config_name: str | None = None) -> Flask:
     if _origins:
         CORS(app, origins=_origins, supports_credentials=True)
     _register_error_handlers(app)
+
+    # ── Correlation ID + security headers on every response ──────────────────
+    # A correlation ID (client-supplied via X-Correlation-ID, else generated)
+    # is attached to every request so error logs and the client-visible
+    # correlation ID refer to the same server-side log entry.
+    @app.before_request
+    def _set_correlation_id():
+        request.correlation_id = (
+            request.headers.get("X-Correlation-ID") or str(uuid.uuid4())
+        )
+
+    _HSTS = "max-age=31536000; includeSubDomains"          # 1 year
+    _CSP = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com; "
+        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com; "
+        "img-src 'self' data: https:; "
+        "connect-src 'self'; "
+        "font-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com; "
+        "frame-ancestors 'none';"
+    )
+    @app.after_request
+    def _security_headers(response):
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Strict-Transport-Security"] = _HSTS
+        response.headers["Content-Security-Policy"] = _CSP
+        response.headers.setdefault("X-Correlation-ID", getattr(request, "correlation_id", ""))
+        return response
 
     # Offline/local runs: when the database is unreachable at startup, boot in
     # degraded mode instead of crashing. DB-backed requests then return 503 via

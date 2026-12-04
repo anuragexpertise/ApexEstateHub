@@ -8,10 +8,12 @@ Password / PIN / pattern authentication.
 import dash
 from dash import Input, Output, State, no_update
 from dash.exceptions import PreventUpdate
+from flask import request
 
 from app.security.roles import portal_home
 from app.services import device_service
 from app.services.auth_service import authenticate_user
+from app.utils.rate_limit import rate_ok
 
 
 def _login_response(user: dict, remember_device: bool = False, via_device: bool = False):
@@ -311,7 +313,12 @@ def register_login_callbacks(app):
                 return no_update, no_update, \
                        {"type": "error", "message": "Please enter your email address"}
 
-            print("\n📧 Password reset requested for: [REDACTED]")
+            # IP-based rate limit on password-reset requests: 3 per hour per client IP.
+            _ip = request.remote_addr or "unknown"
+            if not rate_ok(f"reset:{_ip}", 3, 3600.0):
+                return no_update, no_update, \
+                       {"type": "error", "message": "Too many reset requests. Try again later."}
+
             society_id = (auth or {}).get("society_id")
             from app.services.auth_service import request_password_reset
             ok, msg, _ = request_password_reset(email.strip(), society_id)
@@ -326,7 +333,6 @@ def register_login_callbacks(app):
                 return no_update, no_update, \
                        {"type": "error", "message": "Passwords do not match"}
 
-            print("\n🔑 Confirming password reset")
             from app.services.auth_service import reset_password
             ok, msg = reset_password(token.strip(), new_pass)
             return no_update, (not ok), {"type": "success" if ok else "error", "message": msg}

@@ -16,8 +16,6 @@ clientside_callback(
     function(map_id, lat_val, lon_val) {
         if (!map_id) return window.dash_clientside.no_update;
 
-        console.log("[patrol-map] Init callback fired — container just mounted, starting readiness poll.");
-
         if (typeof L === 'undefined') {
             console.error("[patrol-map] Leaflet JS is not loaded yet — check that " +
                           "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js loaded " +
@@ -26,7 +24,6 @@ clientside_callback(
                           "initialize; the default 'Fetch/XHR' filter will NOT show it).");
             return window.dash_clientside.no_update;
         }
-        console.log("[patrol-map] Leaflet JS is loaded (L is defined).");
 
         // Dash sorts dictionary keys alphabetically in the DOM id attribute
         var containerIdStr = '{"entity":"patrol_location","type":"patrol-map-container"}';
@@ -42,7 +39,6 @@ clientside_callback(
 
         function initMap(container) {
             if (container._leaflet_id) {
-                console.log("[patrol-map] Container already initialized, skipping.");
                 return;
             }
 
@@ -50,11 +46,7 @@ clientside_callback(
             var parsedLon = parseFloat(lon_val);
             var defaultLat = isNaN(parsedLat) ? 28.6139 : parsedLat;
             var defaultLon = isNaN(parsedLon) ? 77.2090 : parsedLon;
-
-            console.log("[patrol-map] Container ready (" + container.offsetWidth + "x" +
-                        container.offsetHeight + "px). Calling L.map()...");
             var map = L.map(container).setView([defaultLat, defaultLon], 16);
-            console.log("[patrol-map] L.map() succeeded. Adding OSM tile layer...");
 
             var tileLoadedOnce = false;
             var tiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -64,7 +56,6 @@ clientside_callback(
             tiles.on('load', function() {
                 if (!tileLoadedOnce) {
                     tileLoadedOnce = true;
-                    console.log("[patrol-map] ✅ Tiles loaded successfully — map should be visible now.");
                 }
             });
 
@@ -180,7 +171,6 @@ clientside_callback(
         if (!n_clicks) {
             return [window.dash_clientside.no_update, window.dash_clientside.no_update, window.dash_clientside.no_update];
         }
-        console.log("[patrol-map] Pin trigger clicked (n_clicks=" + n_clicks + ") — syncing coordinates into form fields.");
 
         var pickedBtnIdStr = '{"entity":"patrol_location","type":"patrol-map-picked"}';
         var readoutIdStr    = '{"entity":"patrol_location","type":"patrol-map-readout"}';
