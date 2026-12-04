@@ -1,11 +1,13 @@
 import logging
 import os
 import time
+import uuid
 from functools import wraps
 
 import jwt
 from flask import jsonify, request
 
+from app.auth.token_blacklist import _exp_to_tstz, blacklist_token, is_blacklisted
 from app.models.user import User
 
 log = logging.getLogger(__name__)
@@ -38,14 +40,21 @@ def generate_tokens_for(user_id, email, role, society_id=None):
     Core token generator — everything else (generate_tokens(user) below,
     and app/routes/auth.py's login/refresh routes) wraps this so there is
     exactly one place that builds JWT payloads and signs them.
+
+    Every token carries a unique `jti` (JWT ID) so it can be individually
+    revoked via the blacklist (app/auth/token_blacklist.py) — e.g. on
+    logout, password change or account disable.
     """
     now = int(time.time())
+    access_jti = uuid.uuid4().hex
+    refresh_jti = uuid.uuid4().hex
     access_payload = {
         'user_id': user_id,
         'email': email,
         'role': role,
         'society_id': society_id,
         'type': 'access',
+        'jti': access_jti,
         'iat': now,
         'exp': now + JWT_ACCESS_TOKEN_EXPIRES
     }
@@ -53,6 +62,7 @@ def generate_tokens_for(user_id, email, role, society_id=None):
     refresh_payload = {
         'user_id': user_id,
         'type': 'refresh',
+        'jti': refresh_jti,
         'iat': now,
         'exp': now + JWT_REFRESH_TOKEN_EXPIRES
     }
@@ -60,7 +70,7 @@ def generate_tokens_for(user_id, email, role, society_id=None):
     access_token = jwt.encode(access_payload, JWT_SECRET, algorithm='HS256')
     refresh_token = jwt.encode(refresh_payload, JWT_SECRET, algorithm='HS256')
 
-    return access_token, refresh_token
+    return access_token, refresh_token, access_jti, refresh_jti
 
 
 def generate_tokens(user):
@@ -91,12 +101,17 @@ def authenticate_bearer(token, expected_type='access'):
     demotion or deleted account takes effect on the next request instead of
     when the token expires. A refresh token is rejected where an access
     token is expected (it used to be accepted by every push route).
+
+    Revocation: a blacklisted jti is refused immediately, even before expiry.
     """
     payload = verify_token(token)
     if payload.get('error'):
         return None, payload['error']
     if payload.get('type') != expected_type:
         return None, 'Invalid token type'
+    jti = payload.get('jti')
+    if jti and is_blacklisted(jti):
+        return None, 'Token revoked'
     user_id = payload.get('user_id')
     if not user_id:
         return None, 'Invalid token'
@@ -107,17 +122,31 @@ def authenticate_bearer(token, expected_type='access'):
 
 
 def refresh_access_token(refresh_token):
-    """Generate new access token using refresh token"""
+    """Generate new access token using refresh token.
+
+    Refresh-token rotation: the presented refresh jti is blacklisted once a
+    new access token is issued, so the old refresh token can never be reused.
+    """
     payload = verify_token(refresh_token)
     if payload.get('error') or payload.get('type') != 'refresh':
         return None, 'Invalid refresh token'
-
+    jti = payload.get('jti')
+    if jti and is_blacklisted(jti):
+        return None, 'Token revoked'
     user = User.get(payload.get('user_id'))
     if not user:
         return None, 'User not found'
 
-    access_token, _ = generate_tokens(user)
+    # Rotate: retire the refresh token just used.
+    if jti:
+        blacklist_token(
+            jti, user.id, 'refresh',
+            _exp_to_tstz(payload.get('exp')), reason='rotated',
+        )
+
+    access_token, _rt, _ajti, _rjti = generate_tokens(user)
     return access_token, None
+
 
 def _bearer_from_request():
     header = request.headers.get('Authorization', '')

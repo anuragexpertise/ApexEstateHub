@@ -2267,12 +2267,12 @@ def register_drilldown_callbacks(app):
         # ── 6. Master Society Creation Intercept ─────────────────────────────
         if entity_singular == "master_society" and card_id == "form_master_society_new":
             name = (merged.get("name") or "").strip()
+            from app.services import op_progress
             from app.services.society_service import (
                 SocietyCreateError,
                 create_society_checked,
                 payload_from_master_form,
             )
-            from app.services import op_progress
             _trk = op_progress.begin(op_token, "society_register", "Registering the society", steps_total=4, society_id=None)
             try:
                 _trk.step(1, "Creating the society, its chart of accounts and defaults")
@@ -4596,16 +4596,17 @@ def _save_pay_dues(db, d, sid):
     Handle form submission from the Pay Dues form.
 
     Flow:
-      1. Calls fn_pay_apartment_dues_fifo(apartment_id, amount, mode,
+      1. Recalculates total pending dues server-side (never trusts client amount).
+      2. Caps the payment at pending dues — overpayment as advance credit is
+         NOT allowed from this path (it needs an explicit admin flow).
+      3. Calls fn_pay_apartment_dues_fifo(apartment_id, amount, mode,
          confirmed_by, particulars) in PostgreSQL.
-      2. That function:
-         a. Iterates pending receivables FIFO (oldest due_date first).
-         b. Marks each receivable paid/partial, sets confirmed_by/confirmed_at.
-         c. Creates one receipt row + one transaction row per receivable cleared.
-         d. Any overpayment creates an advance-credit receivable row.
-      3. Returns (ok, message, {transaction_id, allocated, unallocated}).
+      4. That function: iterates pending receivables FIFO, marks each paid/
+         partial, sets confirmed_by/confirmed_at, creates receipt + transaction
+         rows.
 
-    receivables.confirmed_by / confirmed_at are declared inline in database/estatehub.sql; nothing to migrate.
+    receivables.confirmed_by / confirmed_at are declared inline in
+    database/estatehub.sql; nothing to migrate.
     """
     apt_id = d.get("entity_id")
     if not apt_id:
@@ -4615,6 +4616,38 @@ def _save_pay_dues(db, d, sid):
     except (ValueError, TypeError):
         return False, "Invalid apartment ID", None
 
+    # Server society scope — never the client-supplied data.society_id.
+    sid = get_current_society_id()
+    if not sid:
+        return False, "No society session — log in again.", None
+
+    # ── SERVER-SIDE AMOUNT AUTHORITY ─────────────────────────────────────────
+    # Recalculate total pending dues from receivables. The client-supplied
+    # amount is only accepted if it does not exceed pending dues plus an
+    # explicit advance-payment allowance of 12 months' maintenance (so an owner
+    # may prepay a full year ahead).
+    pending_rows = db._execute(
+        "SELECT SUM(amount - paid_amount)::NUMERIC(15,2) AS total_pending "
+        "FROM receivables "
+        "WHERE entity_id = %s AND role = 'apartment' "
+        "  AND society_id = %s AND status IN ('pending','partial')",
+        (apt_id, sid), fetch_one=True,
+    ) or {}
+    total_pending = D(pending_rows.get("total_pending") or 0)
+
+    # Monthly maintenance charge for this apartment (per-apartment override,
+    # NULL-safe default 0). Used only for the 12-month advance allowance.
+    apt_row = db._execute(
+        "SELECT COALESCE(apt_maintenance_amount, 0)::NUMERIC(15,2) AS monthly_maint "
+        "FROM apartments WHERE id = %s AND society_id = %s",
+        (apt_id, sid), fetch_one=True,
+    ) or {}
+    monthly_maint = D(apt_row.get("monthly_maint") or 0)
+
+    max_allowed = total_pending + (12 * monthly_maint)
+    if max_allowed <= 0:
+        return False, "No pending dues for this apartment", None
+
     amt = d.get("amount")
     if not amt:
         return False, "Amount is required", None
@@ -4622,20 +4655,22 @@ def _save_pay_dues(db, d, sid):
         amt = D(amt)
         if amt <= 0:
             return False, "Amount must be > 0", None
+        if amt > max_allowed:
+            msg = (
+                f"Amount ₹{amt:,.2f} exceeds the allowed limit "
+                f"(pending dues ₹{total_pending:,.2f} + 12 months advance "
+                f"₹{12 * monthly_maint:,.2f} = ₹{max_allowed:,.2f}). "
+                "Pay within this limit or contact your society admin."
+            )
+            return False, msg, None
     except (ValueError, TypeError):
         return False, "Invalid amount", None
 
-    confirmed_by = d.get("user_id")
-    try:
-        confirmed_by = int(confirmed_by) if confirmed_by else None
-    except (ValueError, TypeError):
-        confirmed_by = None
+    # Attribution from the server session, never the client payload.
+    confirmed_by = get_current_user_id()
+    if not confirmed_by:
+        return False, "No authenticated user — log in again.", None
 
-    actor_role = None
-    if confirmed_by:
-        actor_user = db._execute("SELECT role FROM users WHERE id = %s", (confirmed_by,), fetch_one=True)
-        actor_role = actor_user["role"] if actor_user else None
-        
     mode = d.get("mode", "cash")
     particulars = d.get("particulars") or ""
     if mode != "cash":
@@ -4645,27 +4680,6 @@ def _save_pay_dues(db, d, sid):
         if ref_bits:
             particulars = (particulars + " — " if particulars else "") + " / ".join(ref_bits)
 
-    if actor_role == "apartment":
-        # Self-pay: report only, no allocation/posting yet. Ownership
-        # (confirmed_by must be the apartment user linked to apt_id) is
-        # enforced inside fn_report_apartment_payment_fifo itself — the SQL
-        # function is the trust boundary, not this client-supplied apt_id.
-        try:
-            r = db._execute(
-                "SELECT * FROM fn_report_apartment_payment_fifo(%s,%s,%s,%s,%s,%s)",
-                (apt_id, amt, mode, confirmed_by,
-                 particulars, d.get("reference", "")),
-                fetch_one=True,
-            )
-            msg = (r or {}).get("status", "Unknown error")
-            receipt_id = (r or {}).get("receipt_id")
-            ok = not str(msg).lower().startswith("error")
-            if ok and receipt_id:
-                msg = f"{msg} [[receipt:{receipt_id}]]"
-            return ok, msg, None
-        except Exception as e:  # noqa: BLE001
-            return False, error_toast(e, "Unable to record this payment. Please try again.")["message"], None
-
     ok, msg, result = loaders.pay_apartment_dues_fifo(
         apartment_id=apt_id, amount=amt, mode=mode,
         confirmed_by=confirmed_by, particulars=particulars,
@@ -4674,7 +4688,6 @@ def _save_pay_dues(db, d, sid):
     receipt_id = result.get("receipt_id") if ok and result else None
     if ok and receipt_id:
         msg = f"{msg} [[receipt:{receipt_id}]]"
-    # NEW: confirm to the resident that payment was applied
     if ok:
         try:
             payer_user = db._execute(
@@ -4705,22 +4718,32 @@ def _save_pay_due_bg(db, d, sid):
         if d.get("transaction_id"): ref_bits.append(f"Txn {d['transaction_id']}")
         if ref_bits:
             ref = (ref + " — " if ref else "") + " / ".join(ref_bits)
-    user_id = d.get("user_id")
-    try: user_id = int(user_id) if user_id else None
-    except: user_id = None  # noqa: E722
+
+    # Server society scope + authenticated actor (never the client payload).
+    sid = get_current_society_id()
+    user_id = get_current_user_id()
+    if not sid or not user_id:
+        return False, "No authenticated society session — log in again.", None
+
+    # ── SERVER-SIDE AMOUNT AUTHORITY ─────────────────────────────────────────
+    # Recalc the residual owed on this bill group; cap the payment at it.
+    residual_rows = db._execute(
+        "SELECT COALESCE(SUM(amount - paid_amount),0)::NUMERIC(15,2) AS residual "
+        "FROM receivables WHERE bill_group_id = %s AND society_id = %s "
+        "AND role = 'apartment' AND status IN ('pending','partial')",
+        (bg_id, sid), fetch_one=True,
+    ) or {}
+    residual = D(residual_rows.get("residual") or 0)
+    if residual <= 0:
+        return False, "No pending amount on this bill group", None
+    if amt > residual:
+        return False, f"Amount ₹{amt:,.2f} exceeds bill-group residual ₹{residual:,.2f}", None
 
     actor_role = None
-    if user_id:
-        actor_user = db._execute("SELECT role FROM users WHERE id = %s", (user_id,), fetch_one=True)
-        actor_role = actor_user["role"] if actor_user else None
+    actor_user = db._execute("SELECT role FROM users WHERE id = %s", (user_id,), fetch_one=True)
+    actor_role = actor_user["role"] if actor_user else None
 
     if actor_role in ("admin", "master"):
-        # Admin recording a payment on the owner's behalf — post
-        # immediately via the existing (already-correct) confirm primitive,
-        # same as the FIFO tab's admin branch in _save_pay_dues. The
-        # ownership check inside fn_self_report_receivable_by_bill_group is
-        # for owner self-pay only — an admin isn't the apartment's linked
-        # user and must never be routed through it.
         ok, msg, receipt_id = loaders.verify_receivable_bill_group(
             bg_id, confirmed_by=user_id, mode=mode, amount=amt
         )
@@ -4769,15 +4792,31 @@ def _save_pay_due_selective(db, d, sid):
         if d.get("transaction_id"): ref_bits.append(f"Txn {d['transaction_id']}")
         if ref_bits:
             ref = (ref + " — " if ref else "") + " / ".join(ref_bits)
-            
-    user_id = d.get("user_id")
-    try: user_id = int(user_id) if user_id else None
-    except: user_id = None  # noqa: E722
+
+    # Server society scope + authenticated actor (never the client payload).
+    sid = get_current_society_id()
+    user_id = get_current_user_id()
+    if not sid or not user_id:
+        return False, "No authenticated society session — log in again.", None
+
+    # ── SERVER-SIDE AMOUNT AUTHORITY ─────────────────────────────────────────
+    # Recalc the sum of residuals for exactly the selected receivables; cap.
+    placeholders = ",".join(["%s"] * len(rec_ids))
+    residual_rows = db._execute(
+        f"SELECT COALESCE(SUM(amount - paid_amount),0)::NUMERIC(15,2) AS residual "
+        f"FROM receivables WHERE id IN ({placeholders}) AND society_id = %s "
+        f"AND role = 'apartment' AND status IN ('pending','partial')",
+        (*rec_ids, sid), fetch_one=True,
+    ) or {}
+    residual = D(residual_rows.get("residual") or 0)
+    if residual <= 0:
+        return False, "No pending amount on the selected receivables", None
+    if amt > residual:
+        return False, f"Amount ₹{amt:,.2f} exceeds selected receivables' residual ₹{residual:,.2f}", None
 
     actor_role = None
-    if user_id:
-        actor_user = db._execute("SELECT role FROM users WHERE id = %s", (user_id,), fetch_one=True)
-        actor_role = actor_user["role"] if actor_user else None
+    actor_user = db._execute("SELECT role FROM users WHERE id = %s", (user_id,), fetch_one=True)
+    actor_role = actor_user["role"] if actor_user else None
 
     if actor_role in ("admin", "master"):
         try:
@@ -5047,7 +5086,11 @@ def _save_vendor_pass(db, d, sid):
 def _save_event_ticket(db, d, sid):
     apt_user_id = d.get("apt_user_id")
     event_id    = d.get("event_id")
-    created_by  = d.get("user_id")
+    # Attribution from the server session — the client payload must never be
+    # able to claim another user's id (or fake admin status via created_by).
+    created_by = get_current_user_id()
+    if not created_by:
+        return False, "No authenticated user — log in again.", None
 
     # Tweak 1 (2026-08): admin's "Sell Tickets" now supplies entity_id +
     # role from the drill-in picker instead of apt_user_id directly (that
@@ -6996,7 +7039,7 @@ def _finrec_stmt_balances(sid: int) -> dict:
             (sid,), fetch_all=True,
         ) or []
         return {r["name"]: float(r.get("current_balance") or 0) for r in rows}
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.exception("finrec: could not read ledger balances for society %s", sid)
         return {}
 

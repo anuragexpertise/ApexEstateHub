@@ -100,9 +100,7 @@ def login():
     else:
         device_service.after_quick_login()
 
-    access_token, refresh_token = generate_tokens(
-        user_obj.id, user_obj.email, user_obj.role, user_obj.society_id
-    )
+    access_token, refresh_token, _ajti, _rjti = generate_tokens(user_obj)
 
     body = {
         'success':       True,
@@ -151,7 +149,7 @@ def refresh_token():
     # is_master_admin -> master). The old "no society => master" shortcut
     # here ignored the is_master_admin flag, so it could promote an
     # unflagged society-less admin to master in the token.
-    access_token, _ = generate_tokens(user.id, user.email, user.role, user.society_id)
+    access_token, _rt, _ajti, _rjti = generate_tokens(user)
     return jsonify({'success': True, 'access_token': access_token})
 
 
@@ -162,6 +160,23 @@ def refresh_token():
 def logout():
     from app.services import device_service
     device_service.sign_out_this_device((request.get_json(silent=True) or {}).get('device_token'))  # this device needs the password next time
+    # Revoke the bearer (JWT) access token, if one was used, so it can't be
+    # replayed after logout even before its natural expiry.
+    token = (request.headers.get('Authorization') or '').removeprefix('Bearer ').strip()
+    if token:
+        try:
+            from app.auth.jwt_handler import verify_token
+            from app.auth.token_blacklist import _exp_to_tstz, blacklist_token
+            payload = verify_token(token)
+            if not payload.get('error'):
+                jti = payload.get('jti')
+                if jti:
+                    blacklist_token(
+                        jti, current_user.id, 'access',
+                        _exp_to_tstz(payload.get('exp')), reason='logout',
+                    )
+        except Exception:
+            log.exception("logout token revocation failed")
     logout_user()
     session.clear()
     return jsonify({'success': True, 'message': 'Logged out'})

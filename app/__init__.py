@@ -11,17 +11,20 @@ from pathlib import Path
 from flask import Flask, abort, jsonify, request
 from flask_cors import CORS
 from flask_login import LoginManager, current_user, login_required
+from flask_wtf.csrf import CSRFProtect
 from werkzeug.exceptions import HTTPException
 
 # ── Patch Dash 2.14.2 IndexError bug (State + ALL pattern matching) ──
 # Must be imported before dash.Dash.dispatch is used (i.e. before any
 # callback request is handled). See app/dash_patch.py for details.
 import app.dash_patch  # noqa: F401  (side effect: patches Dash.dispatch)
+from app.auth.token_blacklist import ensure_blacklist_table
 from app.security.secret_policy import is_production
 
 log = logging.getLogger(__name__)
 
 login_manager = LoginManager()
+csrf = CSRFProtect()
 
 
 def _cid() -> str:
@@ -201,6 +204,15 @@ def create_app(config_name: str | None = None) -> Flask:
     _origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
     if _origins:
         CORS(app, origins=_origins, supports_credentials=True)
+    # Idempotently create the JWT blacklist table at boot so revoked tokens
+    # (logout, rotation) persist across restarts.
+    ensure_blacklist_table()
+    # CSRF protects state-changing Flask routes (/auth, /api, /push, /esign,
+    # ...). Dash endpoints are exempted below in create_dash_app() because the
+    # Dash UI is same-origin and its callbacks post to /_dash-update-component;
+    # API routes use Bearer tokens (not cookies), so CSRF is not applicable
+    # there either.
+    csrf.init_app(app)
     _register_error_handlers(app)
 
     # ── Correlation ID + security headers on every response ──────────────────
@@ -417,4 +429,12 @@ def create_app(config_name: str | None = None) -> Flask:
 
 def create_dash_app(flask_app: Flask):
     from app.dash_apps import create_dash_app as _make_dash
-    return _make_dash(flask_app)
+    dash_app = _make_dash(flask_app)
+    # Exempt Dash's own endpoints from CSRF: Dash posts to
+    # /_dash-update-component from the same origin, and API routes use Bearer
+    # tokens (not cookies), so CSRF is not applicable to them. Everything else
+    # under /auth, /api, /push, /esign remains CSRF-protected.
+    for _ep, _vf in list(flask_app.view_functions.items()):
+        if 'dash' in _ep or _ep.startswith('_dash'):
+            csrf.exempt(_vf)
+    return dash_app

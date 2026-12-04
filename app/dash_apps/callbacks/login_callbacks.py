@@ -37,7 +37,7 @@ def _login_response(user: dict, remember_device: bool = False, via_device: bool 
 
     try:
         from app.auth.jwt_handler import generate_tokens_for
-        access_token, refresh_token = generate_tokens_for(
+        access_token, refresh_token, _ajti, _rjti = generate_tokens_for(
             user.get("user_id") or user.get("id"),
             user.get("email", ""),
             role,
