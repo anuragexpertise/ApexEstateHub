@@ -1,6 +1,8 @@
 import json
 import logging
 import os
+from collections import namedtuple
+from concurrent.futures import ThreadPoolExecutor
 
 from dotenv import load_dotenv
 from pywebpush import WebPushException, webpush
@@ -236,18 +238,157 @@ def get_notification_targets(society_id, roles=None, exclude_user_id=None):
         return []
 
 
-def send_bulk_push(user_ids, title, body, url=None, society_id=None):
-    """Send the same notification to a list of user_ids. Never raises."""
-    sent, failed = 0, 0
-    for uid in user_ids:
-        try:
-            ok, _ = send_push_notification(uid, title, body, url=url, society_id=society_id)
-            sent += 1 if ok else 0
-            failed += 0 if ok else 1
-        except Exception as e:  # noqa: BLE001
-            logger.error(f"send_bulk_push error for user {uid}: {e}")
-            failed += 1
-    return sent, failed
+# ── Bulk delivery (set-based: constant number of queries regardless of N) ───
+#
+# Cost model for N recipients:
+#   before: 2N queries (INSERT + SELECT per user) + 1 UPDATE per subscription
+#   after : 1 INSERT ... SELECT, 1 SELECT, then at most 1 UPDATE + 1 DELETE,
+#           and the slow part (webpush HTTP calls) runs off the request thread.
+
+# _dispatch_pool runs whole deliveries in the background; _push_pool fans the
+# individual webpush() HTTP calls out in parallel. They are separate pools so a
+# delivery job waiting on its webpush tasks can never starve itself.
+_dispatch_pool = ThreadPoolExecutor(
+    max_workers=int(os.getenv('PUSH_DISPATCH_WORKERS', '2')), thread_name_prefix='push-dispatch')
+_push_pool = ThreadPoolExecutor(
+    max_workers=int(os.getenv('PUSH_WORKERS', '8')), thread_name_prefix='webpush')
+
+_PushResult = namedtuple('_PushResult', 'sub_id user_id ok status error')
+
+
+def _create_notifications_bulk(user_ids, title, body, society_id=None, url=None):
+    """Persist one in-app notification row per user in a single statement.
+
+    society_id falls back to each user's own users.society_id when not given,
+    mirroring what _create_notification does for a single user.
+    """
+    db._execute(
+        """INSERT INTO notifications (user_id, society_id, title, body, url, notification_type, read, created_at)
+           SELECT u.id, COALESCE(%s, u.society_id), %s, %s, %s, 'push', FALSE, NOW()
+           FROM users u
+           WHERE u.id = ANY(%s)""",
+        (society_id, title, body, url or '/dashboard/', list(user_ids)),
+    )
+
+
+def _webpush_one(sub, payload):
+    """Deliver to one subscription. Never raises; returns a _PushResult."""
+    try:
+        webpush(
+            subscription_info={
+                "endpoint": sub["endpoint"],
+                "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]},
+            },
+            data=payload,
+            vapid_private_key=VAPID_PRIVATE_KEY,
+            vapid_claims={'sub': f'mailto:{VAPID_CLAIM_EMAIL}'},
+            timeout=WEBPUSH_TIMEOUT,
+        )
+        return _PushResult(sub["id"], sub["user_id"], True, None, None)
+    except WebPushException as e:
+        resp = getattr(e, 'response', None)
+        status = getattr(resp, 'status_code', None)
+        logger.error(f"WebPush error for user {sub['user_id']} sub {sub['id']}: {e}")
+        if resp is not None:
+            logger.error(f"Push service responded {status}: {(getattr(resp, 'text', '') or '')[:200]}")
+        return _PushResult(sub["id"], sub["user_id"], False, status, str(e))
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"Push notification error for user {sub['user_id']} sub {sub['id']}: {e}")
+        return _PushResult(sub["id"], sub["user_id"], False, None, str(e))
+
+
+def _deliver_push(user_ids, title, body, url=None, icon=None):
+    """Browser-push half of a bulk send. Returns (users_reached, users_not_reached)."""
+    user_ids = list(user_ids)
+    subs = db._execute(
+        "SELECT id, user_id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ANY(%s)",
+        (user_ids,), fetch_all=True,
+    ) or []
+    if not subs:
+        logger.info(f"Bulk push: none of {len(user_ids)} target users has a push subscription.")
+        return 0, len(user_ids)
+
+    payload = json.dumps({
+        'title': title,
+        'body': body,
+        'icon': icon or '/static/assets/EH_logo.png',
+        'url': url or '/dashboard/',
+    })
+    results = list(_push_pool.map(lambda sub: _webpush_one(sub, payload), subs))
+
+    ok_ids = [r.sub_id for r in results if r.ok]
+    dead_ids = [r.sub_id for r in results if not r.ok and r.status in (404, 410)]
+    try:
+        if ok_ids:
+            db._execute("UPDATE push_subscriptions SET last_used_at = NOW() WHERE id = ANY(%s)", (ok_ids,))
+        if dead_ids:
+            db._execute("DELETE FROM push_subscriptions WHERE id = ANY(%s)", (dead_ids,))
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"Bulk push bookkeeping error: {e}")
+
+    reached = {r.user_id for r in results if r.ok}
+    return len(reached), len(user_ids) - len(reached)
+
+
+def _deliver_push_safe(*args, **kwargs):
+    try:
+        return _deliver_push(*args, **kwargs)
+    except Exception:  # noqa: BLE001
+        logger.exception("background bulk push failed")
+        return 0, 0
+
+
+def send_bulk_push(user_ids, title, body, url=None, society_id=None, background=True):
+    """Send the same notification to a list of user_ids. Never raises.
+
+    The in-app notification rows are written synchronously in ONE statement, so
+    the dashboard inbox/toast is up to date as soon as this returns. Browser
+    push (VAPID) is delivered in a background thread pool when background=True
+    (default); the returned (sent, failed) then means (queued, 0) rather than a
+    delivery result. Pass background=False to wait and get real delivery counts.
+    """
+    ids = list(dict.fromkeys(u for u in (user_ids or []) if u))
+    if not ids:
+        return 0, 0
+
+    try:
+        _create_notifications_bulk(ids, title, body, society_id=society_id, url=url)
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"send_bulk_push: in-app insert failed for {len(ids)} users: {e}")
+
+    if not VAPID_PRIVATE_KEY or not VAPID_PUBLIC_KEY:
+        logger.warning("Push notifications disabled: VAPID keys not configured. In-app notifications still recorded.")
+        return 0, len(ids)
+
+    if background:
+        _dispatch_pool.submit(_deliver_push_safe, ids, title, body, url)
+        return len(ids), 0
+    return _deliver_push_safe(ids, title, body, url)
+
+
+_LINKED_ROLE = {"VND": "vendor", "SEC": "security"}
+
+
+def _resolve_linked_users(society_id, pairs):
+    """Translate (role_name, linked_id) pairs to users.id with ONE query.
+
+    `pairs` holds role names as stored in users.role ('vendor' | 'security').
+    Returns {(role_name, str(linked_id)): users.id}; unresolved pairs are absent.
+    """
+    pairs = {(r, e) for r, e in pairs if r and e is not None}
+    if not pairs:
+        return {}
+    try:
+        rows = db._execute(
+            "SELECT id, role, linked_id FROM users "
+            "WHERE society_id = %s AND (linked_id, role) IN %s",
+            (society_id, tuple((e, r) for r, e in pairs)),
+            fetch_all=True,
+        ) or []
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"_resolve_linked_users error: {e}")
+        return {}
+    return {(r["role"], str(r["linked_id"])): r["id"] for r in rows}
 
 
 def notify_poll_created(society_id, poll_title):
@@ -337,34 +478,34 @@ def notify_concern_assigned(society_id, concern_id, concern_type, assignments):
     `assignments` is a list of (role, entity_id) tuples using the
     concerns_assigns role codes: 'ADM' | 'VND' | 'SEC'. For 'ADM', entity_id
     is already users.id. For 'VND'/'SEC', entity_id is vendors.id /
-    security_staff.id and must be translated to the linked users.id.
+    security_staff.id and must be translated to the linked users.id
+    (one batched lookup for all of them).
     """
     notify_kpi_update(society_id, "concerns")
-    from database.db_manager import db
-    sent, failed = 0, 0
     label = concern_type.replace('_', ' ').title() if concern_type else "Concern"
     body = f"A concern ({label}) has been assigned to you"
-    role_lookup = {"VND": "vendor", "SEC": "security"}
+    assignments = list(assignments or [])
+    resolved = _resolve_linked_users(
+        society_id,
+        [(_LINKED_ROLE[role], eid) for role, eid in assignments if role in _LINKED_ROLE],
+    )
+    user_ids, unresolved = [], 0
     for role, entity_id in assignments:
-        user_id = None
         if role == "ADM":
             user_id = entity_id  # concerns_assigns.entity_id IS users.id for admins
-        elif role in role_lookup:
-            row = db._execute(
-                "SELECT id FROM users WHERE linked_id=%s AND role=%s AND society_id=%s",
-                (entity_id, role_lookup[role], society_id), fetch_one=True,
-            )
-            user_id = row["id"] if row else None
-        if not user_id:
-            failed += 1
-            continue
-        ok, _ = send_push_notification(
-            user_id, "🧰 Concern Assigned", body,
-            url="/dashboard/concerns", society_id=society_id,
-        )
-        sent += 1 if ok else 0
-        failed += 0 if ok else 1
-    return sent, failed
+        elif role in _LINKED_ROLE:
+            user_id = resolved.get((_LINKED_ROLE[role], str(entity_id)))
+        else:
+            user_id = None
+        if user_id:
+            user_ids.append(user_id)
+        else:
+            unresolved += 1
+    sent, failed = send_bulk_push(
+        user_ids, "🧰 Concern Assigned", body,
+        url="/dashboard/concerns", society_id=society_id,
+    )
+    return sent, failed + unresolved
 
 
 def notify_concern_status_change(user_id, concern_type, new_status):
@@ -480,22 +621,24 @@ def notify_concern_closed(society_id, apartment_id, concern_type, assignments=No
     and every assignee. `assignments` is the list of rows returned by
     loaders.get_concern_assignments() (each with role/entity_id)."""
     notify_kpi_update(society_id, "concerns")
-    from database.db_manager import db
     targets = _concern_notify_targets(society_id, apartment_id)
-    role_lookup = {"VND": "vendor", "SEC": "security"}
-    for a in (assignments or []):
+    assignments = list(assignments or [])
+    resolved = _resolve_linked_users(
+        society_id,
+        [(_LINKED_ROLE[a.get("role")], a.get("entity_id"))
+         for a in assignments if a.get("role") in _LINKED_ROLE],
+    )
+    seen = set(targets)
+    for a in assignments:
         role, entity_id = a.get("role"), a.get("entity_id")
         if role == "ADM":
             user_id = entity_id
-        elif role in role_lookup:
-            row = db._execute(
-                "SELECT id FROM users WHERE linked_id=%s AND role=%s AND society_id=%s",
-                (entity_id, role_lookup[role], society_id), fetch_one=True,
-            )
-            user_id = row["id"] if row else None
+        elif role in _LINKED_ROLE:
+            user_id = resolved.get((_LINKED_ROLE[role], str(entity_id)))
         else:
             user_id = None
-        if user_id and user_id not in targets:
+        if user_id and user_id not in seen:
+            seen.add(user_id)
             targets.append(user_id)
     if not targets:
         return 0, 0
@@ -507,20 +650,16 @@ def notify_concern_closed(society_id, apartment_id, concern_type, assignments=No
 def notify_concern_invited(society_id, concern_id, concern_type, assignments):
     """Admin/Owner invited vendors/security to bid — notify the invited entities."""
     notify_kpi_update(society_id, "concerns")
-    from database.db_manager import db
-    targets = []
-    role_lookup = {"VND": "vendor", "SEC": "security"}
-    for role, entity_id in (assignments or []):
-        user_id = None
-        if role in role_lookup:
-            row = db._execute(
-                "SELECT id FROM users WHERE linked_id=%s AND role=%s AND society_id=%s",
-                (entity_id, role_lookup[role], society_id), fetch_one=True,
-            )
-            user_id = row["id"] if row else None
-        if not user_id:
-            continue
-        targets.append(user_id)
+    assignments = list(assignments or [])
+    resolved = _resolve_linked_users(
+        society_id,
+        [(_LINKED_ROLE[role], eid) for role, eid in assignments if role in _LINKED_ROLE],
+    )
+    targets = [
+        resolved[(_LINKED_ROLE[role], str(eid))]
+        for role, eid in assignments
+        if role in _LINKED_ROLE and (_LINKED_ROLE[role], str(eid)) in resolved
+    ]
     if not targets:
         return 0, 0
     label = concern_type.replace('_', ' ').title() if concern_type else "Concern"
