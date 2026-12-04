@@ -336,6 +336,46 @@ def test_next_saves_edits_and_drops_blank_rows(monkeypatch):
     assert v["fy"] == 2026 and v["as_on_date"] == "2026-09-30"
 
 
+def test_real_next_callback_keeps_saved_arrears(callbacks, monkeypatch):
+    """Drive the REAL wizard_nav 'Next' callback (not _bf_rows / _raw_step_values directly).
+
+    The admin opens Brought Forward, never touches the arrears grid, and clicks Next.
+    The saved receivables must survive the save the callback performs. If the Next
+    path ever rebuilt receivables from an empty grid, this fails.
+    """
+    saved = _arrears("330000.00")
+    _saved_draft(monkeypatch, saved)
+    captured = {}
+
+    def _fake_save(sid, uid, step_key, values, cleared=()):
+        captured["step_key"] = step_key
+        captured["values"] = values
+        return {"ok": True, "errors": [], "status": "done"}
+
+    monkeypatch.setattr(ob, "save_step", _fake_save)
+    monkeypatch.setattr(ob, "step_statuses", lambda sid: {})
+    monkeypatch.setattr(cb, "_frontier", lambda statuses: None)   # all steps done: no forward-jump block
+
+    grid = _find(_render(), "sw-bf-arrears-grid").data          # untouched grid, as rendered
+    states = [
+        {"id": "onb-setup-step", "property": "data", "value": cb.CATEGORIES.index("Brought Forward")},
+        {"id": "onb-wizard-step", "property": "data", "value": cb.CATEGORIES.index("Brought Forward")},
+        {"id": "sw-bf-fy", "property": "value", "value": 2026},
+        {"id": "sw-bf-as-on", "property": "date", "value": "2026-09-30"},
+        {"id": "sw-bf-arrears-grid", "property": "data", "value": grid},
+        {"id": {"type": "sw-bf-amt", "acc_id": 1510}, "property": "value", "value": ""},
+        {"id": {"type": "sw-bf-remarks", "acc_id": 1510}, "property": "value", "value": ""},
+    ]
+    monkeypatch.setattr(cb, "ctx", type("C", (), {
+        "triggered_id": "onb-btn-next", "states_list": states})())
+    step = cb.CATEGORIES.index("Brought Forward")
+    args = [None] * cb.NCAT + [None, 1, step, step]             # rails, prev, next, step, wizard-step
+    callbacks["wizard_nav"](*args)
+
+    assert captured["step_key"] == "brought_forward"
+    assert captured["values"]["receivables"] == saved           # arrears not wiped by Next
+
+
 # ── template downloads (NMF task A) ──────────────────────────────────────
 
 
