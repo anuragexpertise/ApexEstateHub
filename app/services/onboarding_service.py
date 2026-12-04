@@ -58,6 +58,10 @@ OPERATOR_ADDRESS_DEFAULT = "Agra, UP, India"
 OPERATOR_PLACEHOLDER = "[OPERATOR LEGAL ENTITY - TO BE CONFIRMED BY ADVOCATE BEFORE SIGNING]"
 EVIDENCE_MAX_BYTES = 5 * 1024 * 1024
 EVIDENCE_TYPES = {".pdf": b"%PDF-", ".png": b"\x89PNG", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff"}
+# Annex A "unverified instruments" control: when True, unverified instruments BLOCK sealing/signing;
+# when False they are a WARNING only and do not block. Flip this constant to change the deployment mode.
+# Q3 is open; default is WARNING so sealing is never refused solely because an instrument is unverified.
+ANNEX_A_UNVERIFIED_BLOCKING = False
 # Column widths an office-bearer's details are written into (apartments.flat_number / owner_name / mobile). A longer value
 # is refused by Postgres mid-seating, which used to surface only as "an unexpected error"; check it up front instead.
 FLAT_MAX_CHARS = 20
@@ -1784,7 +1788,7 @@ def _annex_a(society_id: int, soc: dict) -> tuple[dict, dict]:
                 "regime_assigned": _ctl(bool(regime_code), "A legal regime is assigned." if regime_code else
                                         "No legal regime is assigned. Choose the State and constitution (UP AOA gets UP_AOA_2010)."),
                 "unverified_instruments": _ctl(len(unverified) == 0, f"{len(unverified)} instrument(s) are unverified; the advocate should confirm before sealing.",
-                                               len(unverified) > 0)}
+                                               blocking=ANNEX_A_UNVERIFIED_BLOCKING if unverified else False)}
     return content, controls
 
 
