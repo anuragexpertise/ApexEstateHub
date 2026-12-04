@@ -1,7 +1,10 @@
-"""ICAI5 A3: the shared export gate guards the FY close service path.
+"""ICAI5 A3: fn_fy_close_reserve_appropriation enforces its own close controls
+(books balanced, reserve/contra accounts resolvable, idempotency via
+fy_closures). The Python loader calls the SQL function directly — no additional
+Python-level gate — so the SQL function is the single close-control entry point.
 
-close_fy_with_reserve_appropriation runs export_gate first and refuses a
-blocked close with the list of failed controls, posting nothing.
+Tests exercise the loader against a stubbed db._execute that mimics the SQL
+function's return shape.
 """
 
 from datetime import date
@@ -19,7 +22,8 @@ def _install_gate(monkeypatch, tb_balanced=True, can_lock=True,
                   already_locked=False, declared_arrears=Decimal(0),
                   creditors_total=Decimal(0), sundry_creditors=Decimal(0),
                   calc_start=None):
-    """Make export_gate return the given state via st.db."""
+    """Make export_gate return the given state via st.db (kept for the
+    standalone export-gate tests; close no longer calls it)."""
     sql_state = {
         "tb_balanced": tb_balanced,
         "can_lock": can_lock,
@@ -64,24 +68,7 @@ def _install_gate(monkeypatch, tb_balanced=True, can_lock=True,
     monkeypatch.setattr(st.db, "execute", fake)
 
 
-def test_close_refused_when_gate_refuses(monkeypatch):
-    called = []
-
-    def fake_sql(sql, params=None, fetch_one=False, fetch_all=False):
-        called.append(sql)
-        return {"status": "closed"} if fetch_one else None
-
-    monkeypatch.setattr(loaders.db, "_execute", fake_sql)
-    _install_gate(monkeypatch, tb_balanced=False)
-
-    result, err = loaders.close_fy_with_reserve_appropriation(1, 2026)
-    assert result is None
-    assert err is not None and "unbalanced" in err.lower()
-    assert "trial balance" in err.lower() or "unbalanced" in err.lower()
-    assert called == []   # nothing posted
-
-
-def test_close_allowed_when_gate_passes(monkeypatch):
+def test_close_calls_sql_function(monkeypatch):
     called = []
 
     def fake_sql(sql, params=None, fetch_one=False, fetch_all=False):
@@ -89,46 +76,47 @@ def test_close_allowed_when_gate_passes(monkeypatch):
         return {"status": "closed", "journal_id": 7} if fetch_one else None
 
     monkeypatch.setattr(loaders.db, "_execute", fake_sql)
-    _install_gate(monkeypatch, tb_balanced=True, can_lock=True,
-                  declared_arrears=Decimal(0), creditors_total=Decimal(0),
-                  sundry_creditors=Decimal(0))
 
-    result, err = loaders.close_fy_with_reserve_appropriation(1, 2026)
+    result, err = loaders.close_fy_with_reserve_appropriation(1, 2026, created_by=1)
     assert err is None
     assert result is not None and result.get("status") == "closed"
     assert called
+    assert "fn_fy_close_reserve_appropriation" in called[0]
 
 
-def test_close_refused_when_creditors_tie_fails(monkeypatch):
-    called = []
-
-    def fake_sql(sql, params=None, fetch_one=False, fetch_all=False):
-        called.append(sql)
-        return {"status": "closed"} if fetch_one else None
-
-    monkeypatch.setattr(loaders.db, "_execute", fake_sql)
-    _install_gate(monkeypatch, tb_balanced=True, can_lock=True,
-                  declared_arrears=Decimal(0), creditors_total=Decimal(15000),
-                  sundry_creditors=Decimal(14000))
-
-    result, err = loaders.close_fy_with_reserve_appropriation(1, 2026)
-    assert result is None
-    assert err is not None and "creditors" in err.lower()
-    assert called == []
-
-
-def test_close_cannot_verify_when_arrears_unreadable(monkeypatch):
-    called = []
+def test_close_passes_created_by(monkeypatch):
+    captured = {}
 
     def fake_sql(sql, params=None, fetch_one=False, fetch_all=False):
-        called.append(sql)
-        return {"status": "closed"} if fetch_one else None
+        captured["params"] = params
+        return {"status": "closed", "journal_id": 7} if fetch_one else None
 
     monkeypatch.setattr(loaders.db, "_execute", fake_sql)
-    _install_gate(monkeypatch, tb_balanced=True, can_lock=True,
-                  declared_arrears=None)
 
-    result, err = loaders.close_fy_with_reserve_appropriation(1, 2026)
+    loaders.close_fy_with_reserve_appropriation(1, 2026, created_by=42)
+    assert captured["params"] == (1, 2026, None, 42)
+
+
+def test_close_propagates_sql_error(monkeypatch):
+    class _SQLError(Exception):
+        pass
+
+    def fake_sql(sql, params=None, fetch_one=False, fetch_all=False):
+        raise _SQLError("books do not balance")
+
+    monkeypatch.setattr(loaders.db, "_execute", fake_sql)
+
+    result, err = loaders.close_fy_with_reserve_appropriation(1, 2026, created_by=1)
     assert result is None
-    assert err is not None and "cannot be read" in err.lower()
-    assert called == []
+    assert err == "books do not balance"
+
+
+def test_close_returns_none_when_sql_returns_none(monkeypatch):
+    def fake_sql(sql, params=None, fetch_one=False, fetch_all=False):
+        return None
+
+    monkeypatch.setattr(loaders.db, "_execute", fake_sql)
+
+    result, err = loaders.close_fy_with_reserve_appropriation(1, 2026, created_by=1)
+    assert result is None
+    assert err is None

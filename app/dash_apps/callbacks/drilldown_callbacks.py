@@ -537,8 +537,8 @@ def register_drilldown_callbacks(app):
 
     # ── 0. Image upload (drag/drop or file picker) ─────────────────────────────
     @app.callback(
-        Output({"type": "image-preview", "entity": MATCH, "field": MATCH}, "children"),
-        Output({"type": "form-field-hidden", "entity": MATCH, "field": MATCH}, "value"),
+        Output({"type": "image-preview", "entity": MATCH, "field": MATCH}, "children", allow_duplicate=True),
+        Output({"type": "form-field-hidden", "entity": MATCH, "field": MATCH}, "value", allow_duplicate=True),
         Input({"type": "form-upload", "entity": MATCH, "field": MATCH}, "contents"),
         State({"type": "form-upload", "entity": MATCH, "field": MATCH}, "filename"),
         State("auth-store", "data"),

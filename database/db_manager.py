@@ -221,18 +221,19 @@ class DatabaseManager:
             if _get_elapsed > 0.5:
                 print(f"    ↳ getconn() took {_get_elapsed:.2f}s (new/blocked connection)")
             # ── Audit attribution: bind app.actor_id / app.actor_role on every
-            # connection so SQL triggers that read current_setting('app.actor_id')
-            # capture who acted, instead of NULL.  Missing actor → NULL (seed,
-            # background jobs), which is the safe fallback.
+            # connection checkout. RESET first so a pooled connection that was
+            # previously used by another request cannot leak its actor into this
+            # one (SET is session-level and persists past transaction end).
             try:
                 from app.security.audit_context import get_actor as _get_actor
                 _aid, _arole = _get_actor()
-                if _aid is not None:
-                    with conn.cursor() as _cur:
+                with conn.cursor() as _cur:
+                    _cur.execute("RESET app.actor_id")
+                    _cur.execute("RESET app.actor_role")
+                    if _aid is not None:
                         _cur.execute("SET app.actor_id = %s", (str(_aid),))
                     if _arole:
-                        with conn.cursor() as _cur:
-                            _cur.execute("SET app.actor_role = %s", (_arole,))
+                        _cur.execute("SET app.actor_role = %s", (_arole,))
             except Exception:  # noqa: BLE001
                 # audit_context may not be importable in some contexts; actor
                 # stays NULL which is the pre-existing safe fallback.
@@ -257,7 +258,13 @@ class DatabaseManager:
         finally:
             if conn is not None:
                 try:
-                    # A dead/stale connection is discarded on its own; the rest of the pool stays usable.
+                    # RESET the actor variables before returning the connection to
+                    # the pool, so the next checkout starts from a clean session.
+                    with conn.cursor() as _cur:
+                        _cur.execute("RESET app.actor_id")
+                        _cur.execute("RESET app.actor_role")
+                    # A dead/stale connection is discarded on its own; the rest of
+                    # the pool stays usable.
                     p.putconn(conn, close=bool(broken or conn.closed))
                 except Exception:
                     log.exception("could not return a connection to the pool")

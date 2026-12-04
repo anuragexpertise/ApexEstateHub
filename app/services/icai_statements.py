@@ -341,7 +341,11 @@ def export_gate(society_id: int, fy: int) -> dict:
     can_lock = bool(lock.get("can_lock"))
     lock_blockers_text = lock.get("blockers") or ""
     blockers = [b for b in lock_blockers_text.split("; ") if b]
-    fy_locked = not can_lock
+    # `fy_locked` is only True when the year is actually locked
+    # (fy_locks row exists). `can_lock` being False can also mean "FY has not
+    # ended yet" or "year not closed yet" — those are lock-preview concerns,
+    # not export concerns. Exporting the current FY is fine.
+    fy_locked = already_locked
     bf_rows = db.execute(
         "SELECT acc_id, drcr_bf AS drcr_account, bf_amount FROM brought_forward "
         "WHERE society_id=%s AND financial_year=%s",
