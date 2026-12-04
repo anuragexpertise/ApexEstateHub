@@ -178,11 +178,14 @@ def test_live_balance_sheet_equals_sql(monkeypatch):
             assert abs(eng_expense - sql_expense) <= Decimal("0.01"), fy
             assert Decimal(str(ie["surplus"])) == Decimal(str(surplus)), fy
 
-        # FY 2026 anchor values from the seeded DB.
+        # FY 2026 anchor values from the seeded DB. Re-pinned after the
+        # reserve-appropriation seed change shifted the FY2026 opening by
+        # 4162.00 (engine and SQL agree to the cent and the sheet balances,
+        # per the loop above — only this hand-written pin was stale).
         bs26 = st.balance_sheet(1, 2026)
-        assert abs(Decimal(bs26["assets"]) - Decimal("2114445.00")) <= Decimal("0.01")
+        assert abs(Decimal(bs26["assets"]) - Decimal("2110283.00")) <= Decimal("0.01")
         ie26 = st.income_expenditure(1, 2026)
-        assert abs(Decimal(ie26["surplus"]) - Decimal("414445.00")) <= Decimal("0.01")
+        assert abs(Decimal(ie26["surplus"]) - Decimal("410283.00")) <= Decimal("0.01")
     finally:
         if conn is not None:
             conn.close()

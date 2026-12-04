@@ -129,7 +129,14 @@ def test_signing_key_fails_closed_in_production(monkeypatch):
     # a real key boots fine, and dev (no RENDER) only warns
     monkeypatch.setenv("JWT_SECRET_KEY", "x" * 48)
     importlib.reload(jwt_handler)
-    monkeypatch.delenv("RENDER")
+    # Restore a genuinely non-production environment for later tests. The
+    # app loads .env (app/config.py load_dotenv), which sets FLASK_CONFIG=
+    # production here, so clearing only RENDER is not enough — is_production()
+    # also honours DYNO/APP_ENV/FLASK_ENV/ENV/FLASK_CONFIG. Clear them all so
+    # the dev-restore reload exercises the warn-and-continue branch instead of
+    # correctly failing closed.
+    for _prod_var in ("RENDER", "DYNO", "APP_ENV", "FLASK_ENV", "ENV", "FLASK_CONFIG"):
+        monkeypatch.delenv(_prod_var, raising=False)
     monkeypatch.delenv("JWT_SECRET_KEY")
     importlib.reload(jwt_handler)          # restore the module for later tests
 
