@@ -1103,6 +1103,7 @@ def register_drilldown_callbacks(app):
                         logging.getLogger(__name__).exception(
                             "notify_concern_declined failed (concern_id=%s): %s", pk, e,  # noqa: TRY401
                         )
+                        _report_push_problem("A notification could not be sent.")
                 store["refresh"] = True
                 toast = {"_toast": {"type": "success" if ok else "error", "message": msg}}
                 content, bc, db_err = _render_current(store, auth)
@@ -1137,6 +1138,7 @@ def register_drilldown_callbacks(app):
                         logging.getLogger(__name__).exception(
                             "notify_concern_accepted failed (concern_id=%s): %s", pk, e,  # noqa: TRY401
                         )
+                        _report_push_problem("A notification could not be sent.")
                 store["refresh"] = True
                 toast = {"_toast": {"type": "success" if ok else "error", "message": msg}}
                 content, bc, db_err = _render_current(store, auth)
@@ -1174,6 +1176,7 @@ def register_drilldown_callbacks(app):
                         logging.getLogger(__name__).exception(
                             "notify_concern_declined_by_admin failed (concern_id=%s): %s", pk, e,  # noqa: TRY401
                         )
+                        _report_push_problem("A notification could not be sent.")
                 store["refresh"] = True
                 toast = {"_toast": {"type": "success" if ok else "error", "message": msg}}
                 content, bc, db_err = _render_current(store, auth)
@@ -1211,6 +1214,7 @@ def register_drilldown_callbacks(app):
                         logging.getLogger(__name__).exception(
                             "notify_concern_resolved_by_admin failed (concern_id=%s): %s", pk, e,  # noqa: TRY401
                         )
+                        _report_push_problem("A notification could not be sent.")
                 store["refresh"] = True
                 toast = {"_toast": {"type": "success" if ok else "error", "message": msg}}
                 content, bc, db_err = _render_current(store, auth)
@@ -1267,6 +1271,7 @@ def register_drilldown_callbacks(app):
                         logging.getLogger(__name__).exception(
                             "notify_concern_resolved failed (concern_id=%s): %s", pk, e,  # noqa: TRY401
                         )
+                        _report_push_problem("A notification could not be sent.")
                 store["refresh"] = True
                 toast = {"_toast": {"type": "success" if ok else "error", "message": msg}}
                 content, bc, db_err = _render_current(store, auth)
@@ -1297,6 +1302,7 @@ def register_drilldown_callbacks(app):
                         logging.getLogger(__name__).exception(
                             "notify_poll_closed failed (poll_id=%s): %s", pk, e,  # noqa: TRY401
                         )
+                        _report_push_problem("A notification could not be sent.")
                 invalidate_kpi_cache()
                 store["refresh"] = True
                 toast = {"_toast": {
@@ -1339,6 +1345,7 @@ def register_drilldown_callbacks(app):
                         logging.getLogger(__name__).exception(
                             "notify_poll_results_declared failed (poll_id=%s): %s", pk, e,  # noqa: TRY401
                         )
+                        _report_push_problem("A notification could not be sent.")
                 invalidate_kpi_cache()
                 store["refresh"] = True
                 toast = {"_toast": {
@@ -1381,6 +1388,7 @@ def register_drilldown_callbacks(app):
                         logging.getLogger(__name__).exception(
                             "notify_concern_closed failed (concern_id=%s): %s", pk, e,  # noqa: TRY401
                         )
+                        _report_push_problem("A notification could not be sent.")
                 store["refresh"] = True
                 toast = {"_toast": {"type": "success" if ok else "error", "message": msg}}
                 content, bc, db_err = _render_current(store, auth)
@@ -2431,6 +2439,9 @@ def register_drilldown_callbacks(app):
         #   [[vendor:<id>]]    vendor profile PK backing a pass (kept for completeness)
         # These are stripped from the user-facing toast text below.
         receipt_ids, expense_ids, pass_ids, ticket_ids, vendor_ids = [], [], [], [], []
+        _push_warn = bool(ok and msg and _PUSH_WARN_MARKER in msg)
+        if _push_warn:
+            msg = msg.replace(_PUSH_WARN_MARKER, "").strip()
         if ok and msg:
             def _pull(pattern, bucket):
                 found = re.findall(pattern, msg)
@@ -2520,7 +2531,7 @@ def register_drilldown_callbacks(app):
         toast_msg = msg or db_err
         toast_data = no_update
         if toast_msg:
-            toast_data = {"type": "success", "message": toast_msg}
+            toast_data = {"type": "warning" if _push_warn else "success", "message": toast_msg}
             if receipt_ids:
                 toast_data["action"] = {"kind": "view_receipts", "receipt_ids": receipt_ids}
             elif expense_ids:
@@ -4099,7 +4110,31 @@ def _build_receipt_prefill(
 # 1.  _save_entity  — complete replacement (drop this into drilldown_callbacks.py)
 # ════════════════════════════════════════════════════════════════════════════
 
+_PUSH_WARN_MARKER = "[[warn]]"
+
+
+def _report_push_problem(message):
+    """Tell the acting user a notification step failed (never raises)."""
+    try:
+        PushService.report_push_problem(message)
+    except Exception:  # noqa: BLE001, S110
+        pass
+
+
 def _save_entity(entity, card_id, data):
+    """Run the save handler and, if it saved but a notification step failed,
+    flag the success message so the post-save toast is shown as a warning
+    (e.g. "Event 'X' created ⚠️ …[[warn]]"). The marker is stripped by the
+    save callback, like the [[receipt:<id>]] markers."""
+    with PushService.collect_push_problems() as push_problems:
+        ok, msg, new_id = _save_entity_impl(entity, card_id, data)
+    if ok and push_problems:
+        details = " ".join(push_problems[:2])
+        msg = f"{msg or 'Saved.'} ⚠️ {details}{_PUSH_WARN_MARKER}"
+    return ok, msg, new_id
+
+
+def _save_entity_impl(entity, card_id, data):
     """Route to the correct save handler based on entity type."""
     sid     = data.get("society_id")
     is_edit = "edit" in card_id
@@ -4221,6 +4256,7 @@ def _notify_receipt_saved(db, sid, d, amt, particulars, use_pending):
             PushService.notify_admin_payment_recorded(sid, amt, particulars, exclude_user_id=d.get("user_id"))
     except Exception as e:  # noqa: BLE001
         print(f"⚠️  payment push notify failed: {e}")
+        _report_push_problem("A notification could not be sent.")
 
 
 def _save_receipt_v3(db, d, sid):
@@ -4649,6 +4685,7 @@ def _save_pay_dues(db, d, sid):
                 PushService.notify_payment_received(payer_user["id"], amt, d.get("particulars"))
         except Exception as e:  # noqa: BLE001
             print(f"⚠️  notify_payment_received (pay_dues) failed: {e}")
+            _report_push_problem("A notification could not be sent.")
     return ok, msg, trx_id
 
 
@@ -5686,6 +5723,7 @@ def _save_event(db, d, sid, is_edit, pk):
             PushService.notify_event_created(sid, title or "Event", d.get("open_to", "all"), d.get("event_date"))
         except Exception as e:  # noqa: BLE001
             print(f"⚠️  notify_event_created failed: {e}")
+            _report_push_problem("A notification could not be sent.")
         return True, "Event updated", pk
     if not title:
         return False, "Title is required", None
@@ -5712,6 +5750,7 @@ def _save_event(db, d, sid, is_edit, pk):
         PushService.notify_event_created(sid, title, d.get("open_to", "all"), d.get("event_date"))
     except Exception as e:  # noqa: BLE001
         print(f"⚠️  notify_event_created failed: {e}")
+        _report_push_problem("A notification could not be sent.")
     return True, f"Event '{title}' created", event_id
 
 
@@ -5863,6 +5902,7 @@ def _save_concern(db, d, sid, is_edit, pk):
             PushService.notify_concern_created(sid, d.get("apartment_id"), concern_type)
         except Exception as e:  # noqa: BLE001
             print(f"⚠️  notify_concern_created failed: {e}")
+            _report_push_problem("A notification could not be sent.")
     return True, "Concern submitted", new_id
 
 
@@ -5904,6 +5944,7 @@ def _save_channel(db, d, sid, is_edit, pk):
             PushService.notify_channel_created(sid, ch_name, ch_type, apartment_id=apartment_id)
         except Exception as e:  # noqa: BLE001
             print(f"⚠️  Channel creation push notify failed: {e}")
+            _report_push_problem("A notification could not be sent.")
         return True, "Channel created", None
     return False, msg or "Failed to create channel.", None
 

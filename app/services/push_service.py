@@ -3,6 +3,8 @@ import logging
 import os
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from dotenv import load_dotenv
 from pywebpush import WebPushException, webpush
@@ -235,7 +237,67 @@ def get_notification_targets(society_id, roles=None, exclude_user_id=None):
         return [r["id"] for r in rows]
     except Exception as e:  # noqa: BLE001
         logger.error(f"get_notification_targets error: {e}")
+        _report_problem("Could not look up who to notify.", society_id=society_id)
         return []
+
+
+# ── Problem reporting: surface push failures to the person who caused them ──
+#
+# Two delivery paths, neither needs Redis/SSE:
+#   * collect_push_problems(): a request handler that can show its own toast
+#     right away wraps its work in this; problems found on that thread are
+#     collected into a list it can display.
+#   * otherwise (background threads, unwrapped handlers) the problem is stored
+#     as a 'push_error' row in the acting user's notifications; the shell's
+#     notification poll turns it into a warning toast.
+_sync_problems: ContextVar = ContextVar("push_sync_problems", default=None)
+PUSH_PROBLEM_TYPE = "push_error"
+
+
+@contextmanager
+def collect_push_problems():
+    """Collect push problems reported on this thread while the block runs."""
+    problems = []
+    token = _sync_problems.set(problems)
+    try:
+        yield problems
+    finally:
+        _sync_problems.reset(token)
+
+
+def _current_actor_id():
+    try:
+        from app.security.audit_context import get_current_user_id
+        return get_current_user_id()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _report_problem(message, society_id=None, actor_id=None):
+    """Tell the acting user a notification step failed. Never raises."""
+    logger.error(f"push problem: {message}")
+    collector = _sync_problems.get()
+    if collector is not None:
+        if message not in collector:
+            collector.append(message)
+        return
+    uid = actor_id or _current_actor_id()
+    if not uid:
+        return  # scheduler / no signed-in actor: log only
+    try:
+        db._execute(
+            """INSERT INTO notifications (user_id, society_id, title, body, url, notification_type, read, created_at)
+               SELECT u.id, COALESCE(%s, u.society_id), %s, %s, '/dashboard/', %s, FALSE, NOW()
+               FROM users u WHERE u.id = %s""",
+            (society_id, "⚠️ Notification problem", message, PUSH_PROBLEM_TYPE, uid),
+        )
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"could not store push problem for user {uid}: {e}")
+
+
+def report_push_problem(message, society_id=None):
+    """Public hook for callers that catch a notification exception themselves."""
+    _report_problem(message, society_id=society_id)
 
 
 # ── Bulk delivery (set-based: constant number of queries regardless of N) ───
@@ -297,7 +359,7 @@ def _webpush_one(sub, payload):
         return _PushResult(sub["id"], sub["user_id"], False, None, str(e))
 
 
-def _deliver_push(user_ids, title, body, url=None, icon=None):
+def _deliver_push(user_ids, title, body, url=None, icon=None, society_id=None, actor_id=None):
     """Browser-push half of a bulk send. Returns (users_reached, users_not_reached)."""
     user_ids = list(user_ids)
     subs = db._execute(
@@ -315,6 +377,15 @@ def _deliver_push(user_ids, title, body, url=None, icon=None):
         'url': url or '/dashboard/',
     })
     results = list(_push_pool.map(lambda sub: _webpush_one(sub, payload), subs))
+
+    # 404/410 = subscription expired (purged below, routine). Anything else is a real failure.
+    failures = [r for r in results if not r.ok and r.status not in (404, 410)]
+    if failures:
+        _report_problem(
+            f"Push delivery failed on {len(failures)} of {len(results)} device(s). "
+            "In-app notifications were still saved.",
+            society_id=society_id, actor_id=actor_id,
+        )
 
     ok_ids = [r.sub_id for r in results if r.ok]
     dead_ids = [r.sub_id for r in results if not r.ok and r.status in (404, 410)]
@@ -335,6 +406,10 @@ def _deliver_push_safe(*args, **kwargs):
         return _deliver_push(*args, **kwargs)
     except Exception:  # noqa: BLE001
         logger.exception("background bulk push failed")
+        _report_problem(
+            "Push delivery failed unexpectedly. In-app notifications were still saved.",
+            society_id=kwargs.get("society_id"), actor_id=kwargs.get("actor_id"),
+        )
         return 0, 0
 
 
@@ -350,20 +425,26 @@ def send_bulk_push(user_ids, title, body, url=None, society_id=None, background=
     ids = list(dict.fromkeys(u for u in (user_ids or []) if u))
     if not ids:
         return 0, 0
+    actor_id = _current_actor_id()  # captured now: background threads have no request
 
     try:
         _create_notifications_bulk(ids, title, body, society_id=society_id, url=url)
     except Exception as e:  # noqa: BLE001
         logger.error(f"send_bulk_push: in-app insert failed for {len(ids)} users: {e}")
+        _report_problem(
+            f"In-app notifications could not be saved for {len(ids)} user(s).",
+            society_id=society_id, actor_id=actor_id,
+        )
 
     if not VAPID_PRIVATE_KEY or not VAPID_PUBLIC_KEY:
         logger.warning("Push notifications disabled: VAPID keys not configured. In-app notifications still recorded.")
         return 0, len(ids)
 
     if background:
-        _dispatch_pool.submit(_deliver_push_safe, ids, title, body, url)
+        _dispatch_pool.submit(
+            _deliver_push_safe, ids, title, body, url=url, society_id=society_id, actor_id=actor_id)
         return len(ids), 0
-    return _deliver_push_safe(ids, title, body, url)
+    return _deliver_push_safe(ids, title, body, url=url, society_id=society_id, actor_id=actor_id)
 
 
 _LINKED_ROLE = {"VND": "vendor", "SEC": "security"}

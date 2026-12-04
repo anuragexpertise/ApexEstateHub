@@ -1439,7 +1439,7 @@ def register_shell_callbacks(app):
                 {"uid": uid}, fetch_one=True
             )
             items = db._execute(
-                """SELECT id, title, body, url, created_at FROM notifications
+                """SELECT id, title, body, url, notification_type, created_at FROM notifications
                    WHERE user_id=:uid AND read=FALSE
                    ORDER BY created_at DESC LIMIT 20""",
                 {"uid": uid}, fetch_all=True
@@ -1448,6 +1448,13 @@ def register_shell_callbacks(app):
             new_store = {"unread_count": new_count, "items": items}
             old_count = (store or {}).get("unread_count", 0)
             if n_intervals and new_count > old_count and items:
+                # A failed notification send (push_service._report_problem) outranks
+                # ordinary news: show it as a warning with the actual message.
+                fresh = items[:max(new_count - old_count, 1)]
+                problem = next((i for i in fresh if i.get("notification_type") == "push_error"), None)
+                if problem:
+                    toast = {"type": "warning", "message": f"⚠️ {problem.get('body') or problem.get('title')}"}
+                    return new_store, toast
                 latest = items[0]
                 toast = {
                     "type": "info",
