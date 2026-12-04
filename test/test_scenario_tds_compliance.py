@@ -173,7 +173,7 @@ class TestTdsSummaryExport:
         })
         db.tables.setdefault("transactions", []).append({
             "id": tds_txn_id or eid * 10, "society_id": society_id, "acc_id": tds_acc,
-            "entry_side": "Dr", "amount": tds, "status": "paid",
+            "entry_side": "Cr", "amount": tds, "status": "paid",
             "trx_date": trx_date, "source_table": "expenses", "source_id": eid,
         })
         return eid

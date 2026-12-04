@@ -2018,7 +2018,7 @@ class FakeDB:
         rows = []
         tds_rows = [t for t in self.tables.get("transactions", [])
                     if t.get("society_id") == sid and t.get("acc_id") == tds_acc
-                    and t.get("entry_side") == "Dr" and t.get("source_table") == "expenses"]
+                    and t.get("entry_side") == "Cr" and t.get("source_table") == "expenses"]
         for t in tds_rows:
             trx_date = t.get("trx_date") or ""
             if not (q_start <= trx_date <= q_end):
