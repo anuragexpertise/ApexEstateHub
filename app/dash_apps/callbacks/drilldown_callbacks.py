@@ -1456,7 +1456,7 @@ def register_drilldown_callbacks(app):
                     toast = {"_toast": {"type": "error", "message": "Only society admin can verify"}}
                     return store, content, bc, {"display": "none"}, toast
                 user_id = get_current_user_id() 
-                ok, msg, expense_id = loaders.verify_payment(int(pk), confirmed_by=user_id, mode="cash")
+                ok, msg, expense_id = loaders.verify_payment(int(pk), confirmed_by=user_id, mode="cash", tds_pct=0)
                 store["refresh"] = True
                 toast = {"_toast": {"type": "success" if ok else "error", "message": msg}}
                 content, bc, db_err = _render_current(store, auth)
