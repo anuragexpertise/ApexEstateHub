@@ -232,3 +232,95 @@ def test_asset_disposal_with_tds_books_the_tds_to_the_receivable_account(cur, ct
     assert _balance_sheet_ties(cur)
     cur.execute("SELECT disposed FROM assets WHERE id=%s", (asset,))
     assert cur.fetchone()[0] is True
+
+
+# ── TDS posting direction, deposit disposal state (regressions) ───────────────────────────────────────────────
+# fn_verify_expense used to Dr the net to the expense, Dr the TDS to TDS Payable (a Cr account) and Cr the bank the
+# GROSS: the expense was understated, a liability was debited and the bank showed money it never paid. fn_save_expense
+# had the same shape and a DEFAULT 10 on p_tds_pct. fn_dispose_deposit / fn_dispose_asset tagged the TDS leg
+# mode 'journal', which broke the all-cash voucher rule for a cash disposal with TDS.
+def test_fn_save_expense_does_not_default_a_tds_rate():
+    assert re.search(r"p_tds_pct\s+NUMERIC\s+DEFAULT\s+0\b", _function_body("fn_save_expense")), \
+        "a caller that omits the rate must not silently get TDS deducted"
+
+
+def test_no_posting_function_debits_the_tds_payable_account():
+    for fn in ("fn_verify_expense", "fn_save_expense", "fn_verify_payment"):
+        body = _function_body(fn)
+        # the TDS leg is the one that uses v_tds_acc; it must be a credit
+        for m in re.finditer(r"VALUES\s*\(\s*[^;]*?'(Dr|Cr)'[^;]*?v_tds_acc", body, re.S):
+            assert m.group(1) == "Cr", f"{fn} must credit TDS Payable, not debit it"
+
+
+def _tds_payable(cur):
+    cur.execute("SELECT id FROM accounts WHERE society_id=%s AND tab_name='TDSP'", (SOC,))
+    return cur.fetchone()[0]
+
+
+@live
+def test_verify_expense_with_tds_books_gross_expense_cr_tds_payable_cr_bank_net(cur, ctx):
+    tdsp = _tds_payable(cur)
+    expense_id = _save_expense(cur, ctx, mode="bank", amount=1000, tds=10)[0]
+    cur.execute("SELECT msg FROM fn_verify_expense(%s,%s,'bank')", (expense_id, ctx["accountant"]))
+    assert not cur.fetchone()[0].startswith("Error")
+    legs = {(a, s): float(m) for a, s, m in _legs(cur, "expenses", expense_id, "2026-08-03")}
+    assert legs[(ctx["exp"], "Dr")] == 1000.0                 # the expense is the GROSS bill
+    assert legs[(tdsp, "Cr")] == 100.0                        # withheld: a liability, credited
+    assert (tdsp, "Dr") not in legs
+    assert legs[(BANK_ACC, "Cr")] == 900.0                    # only the net leaves the bank
+    cur.execute("SELECT journal_id FROM transactions WHERE source_table='expenses' AND source_id=%s LIMIT 1", (expense_id,))
+    assert _journal_balanced(cur, cur.fetchone()[0])
+    cur.execute("SET CONSTRAINTS ALL IMMEDIATE")              # run the deferred double-entry trigger now
+    assert _balance_sheet_ties(cur)
+
+
+@live
+def test_verify_cash_expense_with_tds_moves_only_the_net_in_cash(cur, ctx):
+    tdsp = _tds_payable(cur)
+    expense_id = _save_expense(cur, ctx, mode="cash", amount=1000, tds=10)[0]
+    cur.execute("SELECT msg FROM fn_verify_expense(%s,%s,'cash')", (expense_id, ctx["accountant"]))
+    assert not cur.fetchone()[0].startswith("Error")
+    legs = {(a, s): float(m) for a, s, m in _legs(cur, "expenses", expense_id, "2026-08-03")}
+    assert legs == {(ctx["exp"], "Dr"): 1000.0, (tdsp, "Cr"): 100.0}     # no Cash-in-Hand leg by design
+    cur.execute("SET CONSTRAINTS ALL IMMEDIATE")                         # an all-cash voucher: Dr 1000 - Cr 100 = 900 out
+
+
+@live
+def test_verify_expense_refuses_when_tds_is_set_but_no_tds_payable_account(cur, ctx):
+    expense_id = _save_expense(cur, ctx, mode="bank", amount=1000, tds=10)[0]
+    cur.execute("UPDATE accounts SET tab_name='TDSP_OFF', name='TDS (moved)' WHERE society_id=%s AND tab_name='TDSP'", (SOC,))
+    cur.execute("SELECT msg FROM fn_verify_expense(%s,%s,'bank')", (expense_id, ctx["accountant"]))
+    msg = cur.fetchone()[0]
+    assert msg.startswith("Error") and "TDS Payable" in msg
+    cur.execute("SELECT status FROM expenses WHERE id=%s", (expense_id,))
+    assert cur.fetchone()[0] == "pending"                                # nothing posted, nothing silently skipped
+    assert _legs(cur, "expenses", expense_id, "2026-08-03") == []
+
+
+@live
+def test_deposit_disposal_marks_the_deposit_and_cannot_be_repeated(cur, ctx):
+    dep = _held_deposit(cur)
+    cur.execute("SELECT * FROM fn_dispose_deposit(%s,160000,'bank',%s,date '2026-09-28','Once',%s,0)",
+                (dep, ctx["admin"], BANK_ACC))
+    receipt_id = cur.fetchone()[0]
+    cur.execute("SELECT disposed, sale_date, sale_value, disposed_by FROM deposits WHERE id=%s", (dep,))
+    disposed, sale_date, sale_value, disposed_by = cur.fetchone()
+    assert disposed is True and str(sale_date) == "2026-09-28" and float(sale_value) == 160000.0
+    assert disposed_by == ctx["admin"]
+    cur.execute("SELECT status, amount FROM receipts WHERE id=%s", (receipt_id,))
+    assert cur.fetchone() == ("confirmed", 160000)
+    cur.execute("SAVEPOINT again")
+    with pytest.raises(psycopg2.Error, match="already disposed"):
+        cur.execute("SELECT * FROM fn_dispose_deposit(%s,160000,'bank',%s,date '2026-09-29','Twice',%s,0)",
+                    (dep, ctx["admin"], BANK_ACC))
+    cur.execute("ROLLBACK TO SAVEPOINT again")
+
+
+@live
+def test_cash_disposals_with_tds_stay_an_all_cash_voucher(cur, ctx):
+    dep = _held_deposit(cur)
+    cur.execute("SELECT * FROM fn_dispose_deposit(%s,160000,'cash',%s,date '2026-09-28','Cash maturity',%s,700)",
+                (dep, ctx["admin"], BANK_ACC))
+    cur.execute("SELECT * FROM fn_dispose_asset((SELECT id FROM assets WHERE society_id=%s AND NOT disposed ORDER BY id LIMIT 1),"
+                "9000,'cash',%s,date '2026-09-28','Cash sale',%s,100)", (SOC, ctx["admin"], BANK_ACC))
+    cur.execute("SET CONSTRAINTS ALL IMMEDIATE")              # used to raise "journal ... is out of balance: Dr 100, Cr 1000"

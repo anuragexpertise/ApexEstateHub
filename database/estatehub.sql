@@ -886,7 +886,10 @@ BEGIN
         ) VALUES (
             v_deposit.society_id, 'Dr', p_sale_date, v_tds_rec_acc, p_deposit_id, 'deposits',
             'TDS Deducted on Deposit Sale/Maturity - ' || v_deposit.deposit_name,
-            p_tds_amount, 'journal', 'paid', p_created_by, NOW(), 'deposits', p_deposit_id, v_journal_id
+            -- Carry the voucher's own mode, not 'journal': an all-cash voucher has no Cash-in-Hand leg and is only
+            -- accepted by trg_transactions_balance when EVERY leg is mode 'cash'. A 'journal' leg made a cash
+            -- disposal with TDS fail at commit ("journal is out of balance: Dr 100, Cr 1000").
+            p_tds_amount, p_mode, 'paid', p_created_by, NOW(), 'deposits', p_deposit_id, v_journal_id
         );
     END IF;
 
@@ -5872,57 +5875,58 @@ BEGIN
     v_bank_acc := fn_resolve_bank_leg(v_rec.society_id, v_mode);
     v_journal_id := NEXTVAL('seq_transaction_number');
 
-    -- TDS: deduct at source on vendor payments. Dr net expense to the
-    -- expense account, Dr TDS to TDS Payable, Cr bank the FULL gross
-    -- amount either way (mirrors fn_verify_payment / fn_save_expense).
+    -- TDS: deducted at source on the vendor payment. The expense is the GROSS bill, the vendor is paid the NET,
+    -- and the deduction is a liability to the Income Tax Department (TDS Payable, a Cr account):
+    --     Dr expense account   gross
+    --         Cr cash / bank          net   (gross - TDS)
+    --         Cr TDS Payable          TDS
+    -- (This used to Dr the net to the expense and Dr the TDS to TDS Payable and Cr the bank the gross: it
+    -- understated the expense, debited a liability account and showed the bank paying money it never paid.)
     IF COALESCE(v_rec.tds_pct, 0) > 0 THEN
         v_tds_acc := fn_resolve_tds_account(v_rec.society_id);
-    END IF;
-
-    IF v_tds_acc IS NOT NULL THEN
+        IF v_tds_acc IS NULL THEN
+            expense_id := p_expense_id; receipt_number := v_rec.receipt_number;
+            msg := 'Error: TDS ' || v_rec.tds_pct::TEXT || '% is set on this expense but the society has no TDS Payable account (tab_name TDSP)';
+            RETURN NEXT; RETURN;
+        END IF;
         v_tds_amt := ROUND(v_rec.amount * v_rec.tds_pct / 100.0, 2);
-        v_net_amt := v_rec.amount - v_tds_amt;
+    END IF;
+    v_net_amt := v_rec.amount - v_tds_amt;
 
+    -- Dr: the expense, at the gross amount
+    INSERT INTO transactions(
+        society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
+        amount, mode, status, created_by, created_at, source_table, source_id, journal_id
+    ) VALUES (
+        v_rec.society_id, 'Dr', v_rec.expense_date, v_rec.acc_id, v_rec.entity_id, v_rec.role,
+        v_rec.particulars,
+        v_rec.amount, v_mode, 'paid',
+        p_confirmed_by, NOW(), 'expenses', v_rec.id, v_journal_id
+    ) RETURNING id INTO v_trx_id;
+
+    -- Cr: TDS Payable. Same mode as the voucher so an all-cash voucher stays all-cash (its cash movement is
+    -- then Dr gross - Cr TDS = the net actually paid).
+    IF v_tds_amt > 0 THEN
         INSERT INTO transactions(
             society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
             amount, mode, status, created_by, created_at, source_table, source_id, journal_id
         ) VALUES (
-            v_rec.society_id, 'Dr', v_rec.expense_date, v_rec.acc_id, v_rec.entity_id, v_rec.role,
-            v_rec.particulars,
-            v_net_amt, v_mode, 'paid',
-            p_confirmed_by, NOW(), 'expenses', v_rec.id, v_journal_id
-        ) RETURNING id INTO v_trx_id;
-
-        INSERT INTO transactions(
-            society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
-            amount, mode, status, created_by, created_at, source_table, source_id, journal_id
-        ) VALUES (
-            v_rec.society_id, 'Dr', v_rec.expense_date, v_tds_acc, v_rec.entity_id, v_rec.role,
+            v_rec.society_id, 'Cr', v_rec.expense_date, v_tds_acc, v_rec.entity_id, v_rec.role,
             'TDS on ' || v_rec.particulars,
             v_tds_amt, v_mode, 'paid',
             p_confirmed_by, NOW(), 'expenses', v_rec.id, v_journal_id
         );
-    ELSE
-        INSERT INTO transactions(
-            society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
-            amount, mode, status, created_by, created_at, source_table, source_id, journal_id
-        ) VALUES (
-            v_rec.society_id, 'Dr', v_rec.expense_date, v_rec.acc_id, v_rec.entity_id, v_rec.role,
-            v_rec.particulars,
-            v_rec.amount, v_mode, 'paid',
-            p_confirmed_by, NOW(), 'expenses', v_rec.id, v_journal_id
-        ) RETURNING id INTO v_trx_id;
     END IF;
 
-    -- Cr: cash / bank paired side (full gross amount either way)
-    IF v_bank_acc IS NOT NULL THEN
+    -- Cr: cash / bank paired side — the NET amount actually paid out
+    IF v_bank_acc IS NOT NULL AND v_net_amt > 0 THEN
         INSERT INTO transactions(
             society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
             amount, mode, status, created_by, created_at, source_table, source_id, journal_id
         ) VALUES (
             v_rec.society_id, 'Cr', v_rec.expense_date, v_bank_acc, v_rec.entity_id, v_rec.role,
             'Cash paid - ' || v_rec.particulars,
-            v_rec.amount, v_mode, 'paid',
+            v_net_amt, v_mode, 'paid',
             p_confirmed_by, NOW(), 'expenses', v_rec.id, v_journal_id
         );
     END IF;
@@ -7037,47 +7041,40 @@ BEGIN
 
     IF v_tds_acc IS NOT NULL THEN
         v_tds_amt := ROUND(v_pay.amount * p_tds_pct / 100.0, 2);
-        v_net_amt := v_pay.amount - v_tds_amt;
+    END IF;
+    v_net_amt := v_pay.amount - v_tds_amt;
 
-        -- Dr: net expense amount, to the payable's own expense account
+    -- Dr: the payment at the GROSS amount, to the payable's own expense account
+    INSERT INTO transactions(
+        society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
+        amount, mode, status, created_by, created_at, source_table, source_id, journal_id
+    ) VALUES (
+        v_pay.society_id, 'Dr', CURRENT_DATE, v_pay.acc_id, v_pay.entity_id, v_pay.role,
+        v_pay.description,
+        v_pay.amount, p_mode, 'paid', p_confirmed_by, NOW(), 'payables', v_pay.id, v_journal_id
+    ) RETURNING id INTO v_trx_id;
+
+    -- Cr: TDS Payable (a liability: it was withheld, not paid out). Same mode as the voucher.
+    IF v_tds_amt > 0 THEN
         INSERT INTO transactions(
             society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
             amount, mode, status, created_by, created_at, source_table, source_id, journal_id
         ) VALUES (
-            v_pay.society_id, 'Dr', CURRENT_DATE, v_pay.acc_id, v_pay.entity_id, v_pay.role,
-            v_pay.description,
-            v_net_amt, p_mode, 'paid', p_confirmed_by, NOW(), 'payables', v_pay.id, v_journal_id
-        ) RETURNING id INTO v_trx_id;
-
-        -- Dr: TDS amount, to the TDS account
-        INSERT INTO transactions(
-            society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
-            amount, mode, status, created_by, created_at, source_table, source_id, journal_id
-        ) VALUES (
-            v_pay.society_id, 'Dr', CURRENT_DATE, v_tds_acc, v_pay.entity_id, v_pay.role,
+            v_pay.society_id, 'Cr', CURRENT_DATE, v_tds_acc, v_pay.entity_id, v_pay.role,
             'TDS on ' || v_pay.description,
             v_tds_amt, p_mode, 'paid', p_confirmed_by, NOW(), 'payables', v_pay.id, v_journal_id
         );
-    ELSE
-        INSERT INTO transactions(
-            society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
-            amount, mode, status, created_by, created_at, source_table, source_id, journal_id
-        ) VALUES (
-            v_pay.society_id, 'Dr', CURRENT_DATE, v_pay.acc_id, v_pay.entity_id, v_pay.role,
-            v_pay.description,
-            v_pay.amount, p_mode, 'paid', p_confirmed_by, NOW(), 'payables', v_pay.id, v_journal_id
-        ) RETURNING id INTO v_trx_id;
     END IF;
 
-    -- Cr: cash/bank, full gross amount either way
-    IF v_bank_acc IS NOT NULL THEN
+    -- Cr: cash/bank, the NET amount actually paid
+    IF v_bank_acc IS NOT NULL AND v_net_amt > 0 THEN
         INSERT INTO transactions(
             society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
             amount, mode, status, created_by, created_at, source_table, source_id, journal_id
         ) VALUES (
             v_pay.society_id, 'Cr', CURRENT_DATE, v_bank_acc, v_pay.entity_id, v_pay.role,
             'Cash paid - ' || v_pay.description,
-            v_pay.amount, p_mode, 'paid', p_confirmed_by, NOW(), 'payables', v_pay.id, v_journal_id
+            v_net_amt, p_mode, 'paid', p_confirmed_by, NOW(), 'payables', v_pay.id, v_journal_id
         );
     END IF;
 
@@ -7730,7 +7727,8 @@ BEGIN
         ) VALUES (
             v_asset.society_id, 'Dr', p_sale_date, v_tds_rec_acc, p_asset_id, 'assets',
             'TDS Deducted on Asset Sale - ' || v_asset.asset_name,
-            p_tds_amount, 'journal', 'paid', p_created_by, NOW(), 'assets', p_asset_id, v_journal_id
+            -- Voucher's own mode (see fn_dispose_deposit): a 'journal' leg stops an all-cash voucher being all-cash.
+            p_tds_amount, p_mode, 'paid', p_created_by, NOW(), 'assets', p_asset_id, v_journal_id
         );
     END IF;
 
@@ -8134,50 +8132,42 @@ BEGIN
             END IF;
         END IF;
  
+        -- Same posting as fn_verify_expense: Dr expense GROSS; Cr TDS Payable the TDS; Cr cash/bank the NET.
         IF v_tds_acc IS NOT NULL THEN
             v_tds_amt := ROUND(p_amount * p_tds_pct / 100.0, 2);
-            v_net_amt := p_amount - v_tds_amt;
- 
-            -- Leg 1a: net expense amount, Dr, to the chosen expense account
+        END IF;
+        v_net_amt := p_amount - v_tds_amt;
+
+        -- Leg 1: the expense, Dr, at the gross amount, to the chosen expense account
+        INSERT INTO transactions(
+            society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
+            amount, mode, status, created_by, created_at, source_table, source_id, journal_id
+        ) VALUES (
+            p_society_id, 'Dr', p_expense_date, p_acc_id, p_entity_id, p_role, p_particulars,
+            p_amount, p_mode, 'paid', p_created_by, NOW(), 'expenses', v_expense_id, v_journal_id
+        ) RETURNING id INTO v_trx_id;
+
+        -- Leg 2: TDS, Cr, to TDS Payable (a liability). Same mode as the voucher so an all-cash voucher stays all-cash.
+        IF v_tds_amt > 0 THEN
             INSERT INTO transactions(
                 society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
                 amount, mode, status, created_by, created_at, source_table, source_id, journal_id
             ) VALUES (
-                p_society_id, 'Dr', p_expense_date, p_acc_id, p_entity_id, p_role, p_particulars,
-                v_net_amt, p_mode, 'paid', p_created_by, NOW(), 'expenses', v_expense_id, v_journal_id
-            ) RETURNING id INTO v_trx_id;
- 
-            -- Leg 1b: TDS amount, Dr, to the TDS account
-            INSERT INTO transactions(
-                society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
-                amount, mode, status, created_by, created_at, source_table, source_id, journal_id
-            ) VALUES (
-                p_society_id, 'Dr', p_expense_date, v_tds_acc, p_entity_id, p_role,
+                p_society_id, 'Cr', p_expense_date, v_tds_acc, p_entity_id, p_role,
                 'TDS on ' || p_particulars,
                 v_tds_amt, p_mode, 'paid', p_created_by, NOW(), 'expenses', v_expense_id, v_journal_id
             );
-        ELSE
-            -- No TDS configured/requested — original single Dr leg, full amount.
-            INSERT INTO transactions(
-                society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
-                amount, mode, status, created_by, created_at, source_table, source_id, journal_id
-            ) VALUES (
-                p_society_id, 'Dr', p_expense_date, p_acc_id, p_entity_id, p_role, p_particulars,
-                p_amount, p_mode, 'paid', p_created_by, NOW(), 'expenses', v_expense_id, v_journal_id
-            ) RETURNING id INTO v_trx_id;
         END IF;
- 
-        -- Leg 2: cash/bank, Cr, always the FULL gross amount — matches
-        -- the confirmed example (Cr ICICI 1000 whether or not TDS splits
-        -- the Dr side into 900+100).
-        IF v_bank_acc IS NOT NULL THEN
+
+        -- Leg 3: cash/bank, Cr, the NET amount actually paid out
+        IF v_bank_acc IS NOT NULL AND v_net_amt > 0 THEN
             INSERT INTO transactions(
                 society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
                 amount, mode, status, created_by, created_at, source_table, source_id, journal_id
             ) VALUES (
                 p_society_id, 'Cr', p_expense_date, v_bank_acc, p_entity_id, p_role,
                 'Cash paid - ' || p_particulars,
-                p_amount, p_mode, 'paid', p_created_by, NOW(), 'expenses', v_expense_id, v_journal_id
+                v_net_amt, p_mode, 'paid', p_created_by, NOW(), 'expenses', v_expense_id, v_journal_id
             );
         END IF;
 
@@ -8200,7 +8190,7 @@ BEGIN
         v_journal_id := NULL;
     END IF;
  
-status := v_status;
+    status := v_status;
     expense_id := v_expense_id;
     transaction_id := v_trx_id;
     journal_id := v_journal_id;
@@ -14942,7 +14932,7 @@ $$;
 -- ════════════════════════════════════════════════════════════════
 -- One row per TDS-deducted payment (per-transaction, NOT vendor-
 -- aggregated — 26Q wants individual deduction records with dates).
--- Source: Dr legs on the TDS-payable account (fn_resolve_tds_account),
+-- Source: Cr legs on the TDS-payable account (fn_resolve_tds_account),
 -- tagged source_table='expenses'/source_id, joined through expenses →
 -- vendors. Straddles the FY boundary exactly like fn_fy_closing_report
 -- (Q1 Apr-Jun ... Q4 Jan-Mar), so quarter p_quarter is 1..4 within FY
@@ -15005,7 +14995,7 @@ BEGIN
         ON v.id = e.entity_id
      WHERE tdr.society_id = p_society_id
        AND tdr.acc_id = v_tds_acc
-       AND tdr.entry_side = 'Dr'
+       AND tdr.entry_side = 'Cr'      -- TDS withheld is a liability: a credit to TDS Payable
        AND tdr.source_table = 'expenses'
        AND tdr.trx_date BETWEEN v_q_start AND v_q_end
      ORDER BY tdr.trx_date, e.id;

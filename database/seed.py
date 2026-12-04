@@ -98,7 +98,6 @@ import sys
 import logging
 import random
 import string
-import datetime
 import argparse
 from datetime import date, timedelta
 
@@ -2352,8 +2351,6 @@ def seed_deposits(cur, conn, society_id: int, admin_uid: int):
             continue
 
         mode = dep.get("mode", DEPOSIT_MODE)
-        particulars = dep.get("particulars", f"Deposit purchase - {dep['deposit_name']}")
-        sale_acc_id = dep.get("sale_acc_id")
 
         # Build fn_buy_deposit call
         result = _one(
@@ -2366,14 +2363,9 @@ def seed_deposits(cur, conn, society_id: int, admin_uid: int):
              f"Deposit purchase - {dep['deposit_name']}"),
         )
 
-        # If disposed, also call fn_dispose_deposit
+        # If disposed, also call fn_dispose_deposit (it sets disposed / sale_date / sale_value / disposed_by itself)
         if dep.get("disposed"):
-            sale_date = dep.get("sale_date")
-            sale_value = dep.get("sale_value")
-            tds_amount = dep.get("tds_amount", 0.00)
-            sale_acc_id = dep.get("sale_acc_id")
-
-            dispose_result = _one(
+            _one(
                 cur,
                 """SELECT * FROM fn_dispose_deposit(
                     %s, %s, %s, %s, %s, %s, %s, %s
@@ -2417,7 +2409,7 @@ def seed_asset_disposals(cur, conn, society_id: int, admin_uid: int):
             print(f"  · Asset '{disp['asset_name']}' disposal already seeded — skipped.")
             continue
 
-        result = _one(
+        _one(
             cur,
             """SELECT * FROM fn_dispose_asset(
                 %s, %s, %s, %s, %s, %s, %s, %s
@@ -2427,7 +2419,6 @@ def seed_asset_disposals(cur, conn, society_id: int, admin_uid: int):
              disp.get("sale_acc_id"), disp.get("tds_amount", 0.00)),
         )
         conn.commit()
-        gain_loss = "gain" if disp["sale_value"] > 0 else "loss"
         print(f"  ✓ Asset    '{disp['asset_name']}' disposed {disp['sale_date']} (sale ₹{disp['sale_value']:g}, ref: {disp['reference']})")
 
     conn.commit()
