@@ -411,8 +411,10 @@ def register_onboarding_wizard_callbacks(app):
         sid, uid, role = s
         amounts = {}
         # ctx.inputs_list[0] is a list of {"id": {...}, "property": "value", "value": ...} dicts, one per
-        # pattern-matched input (not (id, value) pairs).
-        for item in (ctx.inputs_list[0] or []):
+        # pattern-matched input (not (id, value) pairs). Guard against an empty list (defensive;
+        # Dash normally populates it when the callback fires).
+        inputs0 = ctx.inputs_list[0] if ctx.inputs_list else []
+        for item in (inputs0 or []):
             iid, val = item.get("id"), item.get("value")
             if iid is None or val in (None, ""):
                 continue
@@ -436,7 +438,7 @@ def register_onboarding_wizard_callbacks(app):
         for totals, side_nodes_list in ((cr, cr_nodes), (dr, dr_nodes)):
             for node in _group_nodes(side_nodes_list):
                 by_key[node["key"]] = totals.get(node["key"], Decimal(0))
-        outputs = ctx.outputs_list[0] or []
+        outputs = ctx.outputs_list[0] if ctx.outputs_list else []
         node_totals = [f"₹{by_key.get((o.get('id') or {}).get('node'), Decimal(0)):,.2f}" for o in outputs]
 
         # Same function used at first render, so the initial panel and every later update agree.
