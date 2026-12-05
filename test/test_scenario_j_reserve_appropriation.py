@@ -42,6 +42,16 @@ from app.dash_apps.drilldown.renderers import (
 # Needs a real PostgreSQL (SQL functions the fake cannot run); CI runs it in the postgres job.
 pytestmark = [pytest.mark.skipif(not live_db_enabled(), reason=LIVE_DB_REASON), pytest.mark.postgres_integration]
 
+_CLEANUP: list = []
+
+
+@pytest.fixture(autouse=True)
+def _undo_gate_db_patch():
+    yield
+    while _CLEANUP:
+        _CLEANUP.pop().undo()
+
+
 def _seed_surplus_world(patched_db, income=100000.0, expense=40000.0):
     """A society with a full year's books: net surplus = income - expense."""
     patched_db.tables.setdefault("societies", []).append({
@@ -100,6 +110,18 @@ def _seed_surplus_world(patched_db, income=100000.0, expense=40000.0):
          "trx_date": "2025-07-01", "acc_particulars": "Cash paid out",
          "created_by": 1},
     ])
+    # A closeable year has declared opening balances that balance (the export/close gate's `balanced` control
+    # refuses a year with none) and, with no debtors declared, an arrears figure that ties to zero.
+    patched_db.tables.setdefault("brought_forward", []).extend([
+        {"society_id": 1, "financial_year": 2025, "acc_id": 633, "drcr_bf": "Dr", "bf_amount": 50000.0},
+        {"society_id": 1, "financial_year": 2025, "acc_id": 2, "drcr_bf": "Cr", "bf_amount": 50000.0},
+    ])
+    # The gate reads through icai_statements.db; without this it would silently query the real database.
+    import app.services.icai_statements as _st
+    import pytest as _pytest
+    _mp = _pytest.MonkeyPatch()
+    _mp.setattr(_st, "db", patched_db)
+    _CLEANUP.append(_mp)
 
 
 def _seed_deficit_world(patched_db):

@@ -23,7 +23,7 @@ Alpha; no backward compatibility; edit `database/estatehub.sql` and
 
 ## Open / blocked (not finished → todo)
 
-- B1: `app.actor_id`/`app.actor_role` are read by audit triggers but never set by `app/` (DEPLOY.md §5 gap); audit rows record NULL. Needs a live DB to verify attribution.
+- B1: **resolved** — `app/__init__.py` binds the Flask-Login actor per request and `db_manager` sets/RESETs `app.actor_id`/`app.actor_role` on every pooled-connection checkout; verified live (`test_nemotron_review_fixes_live.py`: an audit row carries 7/admin when bound and NULL/NULL when not). **Still open:** background scheduler threads and seed/migration scripts run with no actor (NULL by design) — see `test/test_actor_context_gaps.py`.
 - C1 data correction: **resolved** — live check (society 1) shows 0 depreciation-on-fund rows and 0 transactions on 3280; no reversal migration is needed (none exists).
 - D1: vendor MSME create/edit/profile UI.
 - D2: notes pages + real Dash tile + recording-fake-app callback test.
@@ -41,7 +41,7 @@ guarding `payables`/`receivables`, 26AS reconciliation, independent assurance.
 - `fn_balance_sheet_fy(1,2026)` account_code=1190 → Assets \| 1190 \| -1650.00 (seed baseline; unverified here, no DB).
 - `fn_trial_balance_check(1,2026)` → balanced = t (also FY 2025) (seed baseline; unverified here).
 - `contra_acc_id` from `fn_fy_close_preview(1,2026)` → 3300 (seed baseline; unverified here).
-- BS: Assets = Liabilities + Equity = 1,391,175.00; IE surplus = 470,700.00 (seed baseline; unverified here).
+- BS: Assets = Liabilities + Equity = 2,114,445.00; IE surplus = 414,445.00 (fresh seed, FY 2026; verified live on PostgreSQL 16 by `test_live_balance_sheet_equals_sql`).
 - `ESTATEHUB_LIVE_TESTS=1 pytest test/test_icai_live.py` → pass (live verification required; pgserver not running in this env).
 - Ruff F/E9 clean on all changed files; unit suite: 0 new failures vs baseline (ICAI hermetic tests: 36 passed, 4 skipped needing Postgres).
 

@@ -501,7 +501,8 @@ DECLARE
     v_actor_role TEXT;
 BEGIN
     v_actor_id := COALESCE(NULLIF(current_setting('app.actor_id', TRUE), '')::INT, NULL);
-    v_actor_role := current_setting('app.actor_role', TRUE);
+    -- A RESET custom setting reads back as '' (not NULL): normalise so unattributed rows are NULL, not ''.
+    v_actor_role := NULLIF(current_setting('app.actor_role', TRUE), '');
 
     INSERT INTO audit_events (
         society_id, actor_id, actor_role, action, resource_type, resource_id,
@@ -11422,7 +11423,9 @@ RETURNS TABLE (transaction_id INT, trx_date DATE, acc_id INT, account_name TEXT,
 LANGUAGE plpgsql STABLE AS $$
 BEGIN
     RETURN QUERY
-    SELECT t.id, t.trx_date, t.acc_id, a.name, a.tab_name, t.amount, t.entry_side, t.acc_particulars
+    -- Explicit ::TEXT casts: accounts.name / tab_name are VARCHAR, and RETURN QUERY demands the declared TEXT
+    -- (without them this function raised "structure of query does not match function result type" on every call).
+    SELECT t.id, t.trx_date, t.acc_id, a.name::TEXT, a.tab_name::TEXT, t.amount, t.entry_side::TEXT, t.acc_particulars::TEXT
     FROM transactions t
     JOIN accounts a ON a.id = t.acc_id AND a.society_id = t.society_id
     WHERE t.society_id = p_society_id

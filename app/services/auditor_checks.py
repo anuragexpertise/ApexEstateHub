@@ -217,7 +217,10 @@ def msme_creditors(sid=None):
     Returns rows: vendor, msme_registered, outstanding, current, 46-90d, 90+d,
     past_45d flag.
     """
-    split_row = _q("SELECT * FROM fn_creditors_split(%s, EXTRACT(YEAR FROM CURRENT_DATE)::INT)", (sid,))
+    # fn_creditors_split takes the FY START year (as-at 31 March of the next year); Jan-Mar still belongs to the
+    # FY that began the previous April, so the calendar year alone would point at a future FY for a quarter.
+    split_row = _q("SELECT * FROM fn_creditors_split(%s, (EXTRACT(YEAR FROM CURRENT_DATE)::INT "
+                   "- CASE WHEN EXTRACT(MONTH FROM CURRENT_DATE) < 4 THEN 1 ELSE 0 END))", (sid,))
     split = split_row[0] if split_row else {"mse_dues": 0, "other_dues": 0, "total_dues": 0}
 
     vendors = _q("""
@@ -239,8 +242,10 @@ def msme_creditors(sid=None):
             continue
         aging = vendor_aging(sid, int(v["id"]))
         bucket_46_90 = D(aging.get("bucket_46_90") or 0)
-        bucket_90p = D(aging.get("bucket_90_plus") or 0)
-        past_45 = bucket_46_90 + bucket_90p
+        bucket_90p = D(aging.get("bucket_90plus") or 0)   # fn_vendor_aging's column is bucket_90plus
+        # The ageing buckets are gross payables; `outstanding` is net of confirmed payments, so never report
+        # more overdue than is actually owed.
+        past_45 = min(bucket_46_90 + bucket_90p, outstanding)
         if v.get("msme_registered"):
             mse_past_45 += past_45
         else:
@@ -264,24 +269,31 @@ def msme_creditors(sid=None):
 
 
 def tds_completeness(sid=None):
-    """TDS completeness: vendor payments that should have TDS deducted but
-    may not have. Flags vendor expense legs with a TDS section but no
-    corresponding TDS deduction."""
+    """TDS completeness: confirmed vendor payments carrying a TDS section and a TDS rate for which no TDS was actually
+    withheld. A deduction is a Cr leg on the society's TDS-payable account tagged source_table='expenses' (the same
+    source fn_tds_summary_fy reads), so a payment without such a leg was paid gross."""
     rows = _q("""
-        SELECT e.id, e.trx_date, v.name AS vendor, e.amount, e.tds_section,
-               COALESCE(e.tds_amount, 0) AS tds_deducted
+        SELECT e.id, e.expense_date AS trx_date, COALESCE(v.business_name, v.name) AS vendor, e.amount,
+               e.tds_section,
+               COALESCE((SELECT SUM(t.amount) FROM transactions t
+                          WHERE t.society_id = e.society_id AND t.source_table = 'expenses' AND t.source_id = e.id
+                            AND t.entry_side = 'Cr' AND t.acc_id = fn_resolve_tds_account(e.society_id)), 0) AS tds_deducted
         FROM expenses e
         JOIN vendors v ON v.id = e.entity_id AND v.society_id = e.society_id
         WHERE e.society_id = %s
           AND e.role = 'vendor'
           AND e.status = 'confirmed'
           AND e.tds_section IS NOT NULL
-          AND COALESCE(e.tds_amount, 0) <= 0
-        ORDER BY e.trx_date DESC
+          AND COALESCE(e.tds_pct, 0) > 0
+          AND NOT EXISTS (SELECT 1 FROM transactions t
+                           WHERE t.society_id = e.society_id AND t.source_table = 'expenses' AND t.source_id = e.id
+                             AND t.entry_side = 'Cr' AND t.acc_id = fn_resolve_tds_account(e.society_id))
+        ORDER BY e.expense_date DESC
         LIMIT 50
     """, (sid,))
     status = "finding" if rows else "pass"
-    note = f"{len(rows)} confirmed vendor payment(s) with a TDS section but no TDS deducted." if rows else "All TDS-applicable vendor payments have TDS deducted."
+    note = (f"{len(rows)} confirmed vendor payment(s) with a TDS section and rate but no TDS withheld."
+            if rows else "All TDS-applicable vendor payments have TDS withheld.")
     return _result(status, rows, note,
                    ["id", "trx_date", "vendor", "amount", "tds_section", "tds_deducted"])
 

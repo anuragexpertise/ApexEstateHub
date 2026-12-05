@@ -1,10 +1,7 @@
-"""ICAI5 A3: fn_fy_close_reserve_appropriation enforces its own close controls
-(books balanced, reserve/contra accounts resolvable, idempotency via
-fy_closures). The Python loader calls the SQL function directly — no additional
-Python-level gate — so the SQL function is the single close-control entry point.
+"""ICAI5 A3: the shared export gate guards the FY close service path.
 
-Tests exercise the loader against a stubbed db._execute that mimics the SQL
-function's return shape.
+close_fy_with_reserve_appropriation runs export_gate first and refuses a
+blocked close with the list of failed controls, posting nothing.
 """
 
 from datetime import date
@@ -21,9 +18,11 @@ def _bank_tab(name, drcr, aid):
 def _install_gate(monkeypatch, tb_balanced=True, can_lock=True,
                   already_locked=False, declared_arrears=Decimal(0),
                   creditors_total=Decimal(0), sundry_creditors=Decimal(0),
-                  calc_start=None):
-    """Make export_gate return the given state via st.db (kept for the
-    standalone export-gate tests; close no longer calls it)."""
+                  calc_start=date(2026, 4, 1), live_arrears=Decimal(0)):
+    """Make export_gate return the given state via st.db.
+
+    calc_start fixes the society's onboarding FY (2026 by default): that year's declared arrears come from the sealed
+    Annex C (`declared_arrears`, None = no sealed annex); every later FY ties to `live_arrears` from receivables (Q1)."""
     sql_state = {
         "tb_balanced": tb_balanced,
         "can_lock": can_lock,
@@ -36,8 +35,9 @@ def _install_gate(monkeypatch, tb_balanced=True, can_lock=True,
     def fake(sql, params=None, fetch_one=False, fetch_all=False):
         s = (sql or "").upper()
         if "CALC_START_DATE" in s:
-            d = calc_start or date(2026, 4, 1)
-            return {"calc_start_date": d} if fetch_one else None
+            return {"calc_start_date": calc_start} if fetch_one else None
+        if "FROM RECEIVABLES" in s:
+            return {"total": live_arrears} if fetch_one else [{"total": live_arrears}]
         if "FN_TRIAL_BALANCE_CHECK" in s:
             return {"balanced": sql_state["tb_balanced"]} if fetch_one else None
         if "FN_FY_LOCK_PREVIEW" in s:
@@ -60,15 +60,29 @@ def _install_gate(monkeypatch, tb_balanced=True, can_lock=True,
             ] if fetch_all else []
         if "FROM ACCOUNTS" in s:
             return [_bank_tab("BkAc", "Dr", 1), _bank_tab("SinkFund", "Cr", 2)] if fetch_all else []
-        if "FROM RECEIVABLES" in s:
-            amt = declared_arrears if declared_arrears is not None else Decimal(0)
-            return {"total": amt} if fetch_one else [{"total": amt}]
         return None
 
     monkeypatch.setattr(st.db, "execute", fake)
 
 
-def test_close_calls_sql_function(monkeypatch):
+def test_close_refused_when_gate_refuses(monkeypatch):
+    called = []
+
+    def fake_sql(sql, params=None, fetch_one=False, fetch_all=False):
+        called.append(sql)
+        return {"status": "closed"} if fetch_one else None
+
+    monkeypatch.setattr(loaders.db, "_execute", fake_sql)
+    _install_gate(monkeypatch, tb_balanced=False)
+
+    result, err = loaders.close_fy_with_reserve_appropriation(1, 2026)
+    assert result is None
+    assert err is not None and "unbalanced" in err.lower()
+    assert "trial balance" in err.lower() or "unbalanced" in err.lower()
+    assert called == []   # nothing posted
+
+
+def test_close_allowed_when_gate_passes(monkeypatch):
     called = []
 
     def fake_sql(sql, params=None, fetch_one=False, fetch_all=False):
@@ -76,47 +90,81 @@ def test_close_calls_sql_function(monkeypatch):
         return {"status": "closed", "journal_id": 7} if fetch_one else None
 
     monkeypatch.setattr(loaders.db, "_execute", fake_sql)
+    _install_gate(monkeypatch, tb_balanced=True, can_lock=True,
+                  declared_arrears=Decimal(0), creditors_total=Decimal(0),
+                  sundry_creditors=Decimal(0))
 
-    result, err = loaders.close_fy_with_reserve_appropriation(1, 2026, created_by=1)
+    result, err = loaders.close_fy_with_reserve_appropriation(1, 2026)
     assert err is None
     assert result is not None and result.get("status") == "closed"
     assert called
-    assert "fn_fy_close_reserve_appropriation" in called[0]
 
 
-def test_close_passes_created_by(monkeypatch):
-    captured = {}
+def test_close_refused_when_creditors_tie_fails(monkeypatch):
+    called = []
 
     def fake_sql(sql, params=None, fetch_one=False, fetch_all=False):
-        captured["params"] = params
+        called.append(sql)
+        return {"status": "closed"} if fetch_one else None
+
+    monkeypatch.setattr(loaders.db, "_execute", fake_sql)
+    _install_gate(monkeypatch, tb_balanced=True, can_lock=True,
+                  declared_arrears=Decimal(0), creditors_total=Decimal(15000),
+                  sundry_creditors=Decimal(14000))
+
+    result, err = loaders.close_fy_with_reserve_appropriation(1, 2026)
+    assert result is None
+    assert err is not None and "creditors" in err.lower()
+    assert called == []
+
+
+def test_close_cannot_verify_when_arrears_unreadable(monkeypatch):
+    called = []
+
+    def fake_sql(sql, params=None, fetch_one=False, fetch_all=False):
+        called.append(sql)
+        return {"status": "closed"} if fetch_one else None
+
+    monkeypatch.setattr(loaders.db, "_execute", fake_sql)
+    _install_gate(monkeypatch, tb_balanced=True, can_lock=True,
+                  declared_arrears=None)
+
+    result, err = loaders.close_fy_with_reserve_appropriation(1, 2026)
+    assert result is None
+    assert err is not None and "cannot be read" in err.lower()
+    assert called == []
+
+
+def test_close_later_fy_is_not_refused_for_a_missing_annex_c(monkeypatch):
+    """Q1: Annex C is the opening position of the onboarding year only. A later FY has no sealed annex of its
+    own and must tie to live arrears instead of being refused as cannot_verify."""
+    called = []
+
+    def fake_sql(sql, params=None, fetch_one=False, fetch_all=False):
+        called.append(sql)
         return {"status": "closed", "journal_id": 7} if fetch_one else None
 
     monkeypatch.setattr(loaders.db, "_execute", fake_sql)
+    _install_gate(monkeypatch, declared_arrears=None, live_arrears=Decimal(0))
 
-    loaders.close_fy_with_reserve_appropriation(1, 2026, created_by=42)
-    assert captured["params"] == (1, 2026, None, 42)
-
-
-def test_close_propagates_sql_error(monkeypatch):
-    class _SQLError(Exception):
-        pass
-
-    def fake_sql(sql, params=None, fetch_one=False, fetch_all=False):
-        raise _SQLError("books do not balance")
-
-    monkeypatch.setattr(loaders.db, "_execute", fake_sql)
-
-    result, err = loaders.close_fy_with_reserve_appropriation(1, 2026, created_by=1)
-    assert result is None
-    assert err == "books do not balance"
-
-
-def test_close_returns_none_when_sql_returns_none(monkeypatch):
-    def fake_sql(sql, params=None, fetch_one=False, fetch_all=False):
-        return None
-
-    monkeypatch.setattr(loaders.db, "_execute", fake_sql)
-
-    result, err = loaders.close_fy_with_reserve_appropriation(1, 2026, created_by=1)
-    assert result is None
+    result, err = loaders.close_fy_with_reserve_appropriation(1, 2027)
     assert err is None
+    assert result is not None and called
+
+
+def test_close_later_fy_arrears_tie_uses_live_receivables(monkeypatch):
+    """The later-FY figure really is the live receivables: arrears of 5,000 against no declared debtors fail
+    the arrears_tie control, so nothing is posted."""
+    called = []
+
+    def fake_sql(sql, params=None, fetch_one=False, fetch_all=False):
+        called.append(sql)
+        return {"status": "closed"} if fetch_one else None
+
+    monkeypatch.setattr(loaders.db, "_execute", fake_sql)
+    _install_gate(monkeypatch, declared_arrears=None, live_arrears=Decimal(5000))
+
+    result, err = loaders.close_fy_with_reserve_appropriation(1, 2027)
+    assert result is None
+    assert err is not None and "arrears_tie" in err
+    assert called == []

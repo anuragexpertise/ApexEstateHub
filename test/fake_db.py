@@ -992,6 +992,24 @@ class FakeDB:
                 cr_total += amt
         return surplus, abs(dr_total - cr_total) <= 0.01
 
+    def _fn_trial_balance_check(self, p, fetch_one, fetch_all):
+        """fn_trial_balance_check(society, fy): the same Dr = Cr test the close preview uses, so the export/close
+        gate (icai_statements.export_gate) can run against the fake instead of reading 'unbalanced' from None."""
+        sid = p.get("p0") or p.get("society_id")
+        fy = p.get("p1") or p.get("fy")
+        _, balanced = self._fy_close_figures(sid, int(fy))
+        row = {"total_dr": 0.0, "total_cr": 0.0, "diff": 0.0 if balanced else 1.0, "balanced": bool(balanced)}
+        return [row] if fetch_all else row
+
+    def _fn_fy_lock_preview(self, p, fetch_one, fetch_all):
+        """fn_fy_lock_preview(society, fy): already_locked mirrors a fy_locks row; nothing blocks a lock here."""
+        sid = p.get("p0") or p.get("society_id")
+        fy = p.get("p1") or p.get("fy")
+        locked = any(r.get("society_id") == sid and r.get("financial_year") == int(fy)
+                     for r in self.tables.get("fy_locks", []))
+        row = {"already_locked": locked, "can_lock": not locked, "blockers": ""}
+        return [row] if fetch_all else row
+
     def _fn_fy_close_preview(self, p, fetch_one, fetch_all):
         sid = p.get("p0") or p.get("society_id")
         fy = p.get("p1") or p.get("fy")

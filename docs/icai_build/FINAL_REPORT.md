@@ -49,7 +49,7 @@ Generated from the ICAI3 corrective plan.
 | G8 resolver rename | fixed | `80d89ca` (H3) | `fn_resolve_surplus_appropriation_account`; grep old name empty |
 | G9 render.yaml for Aiven + Render | fixed | `6dfa747` (H6) | no `databases:`/`fromDatabase`; `SECRET_VAULT_KEY` added |
 | G10 MSME in the application | fixed | `58170d9` (H7) | `app/services/msme_service.py`; `/api/msme/compliance`; 3 tests pass |
-| G11 ICAI statements engine | fixed | `0987415` (H8) | `chart_mapping.py`, `icai_statements.py`, export routes; BS balanced, surplus 410,025 |
+| G11 ICAI statements engine | fixed | `0987415` (H8) | `chart_mapping.py`, `icai_statements.py`, export routes; BS balanced, surplus 414,445 |
 | G12 final report / honest status | in progress | `docs/icai_build/FINAL_REPORT.md`, `PROGRESS.md` | this report + PROGRESS.md rewrite |
 
 ## Open (todo / blocked)

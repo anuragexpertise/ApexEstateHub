@@ -5,22 +5,20 @@
 point here.
 
 Based on: review of commit `4287db3` (22 Nov 2026), plan `ICAI5_PLAN.md`.
-Stack: Python, Dash, Flask, psycopg2. **No live PostgreSQL scratch instance was
-available in this environment**, so every claim below marked "hermetic" was
-verified with the in-memory fake DB (default pytest suite); anything marked
-"live verification required" could not be executed here and is listed as
-unverified, not as done.
+Stack: Python, Dash, Flask, psycopg2. Claims marked "hermetic" were verified with the in-memory
+fake DB. The follow-up review (Dec 2026) re-checked items 13, 14 and the export/close gate against a fresh PostgreSQL 16
+install seeded with `reset_database.py --after seed`; those rows are marked "verified live" below.
 
 ## Exit criteria status (ICAI5_PLAN.md §Exit criteria)
 
 | Criterion | Status | Evidence |
 |-----------|--------|----------|
 | Hermetic suite passes; new tests included | done | `test/test_export_gate.py`, `test/test_fy_close_gate.py`, `test/test_bf_controls.py`, `test/test_icai_engine.py`, `test/test_icai_statements.py`, `test/test_icai_notes.py`, `test/test_icai_fail_loudly.py` pass (default suite, no DB). |
-| `check_callback_guards.py`, `inventory_endpoints.py --check`, `build_scheme_sql.py --check` exit 0; new endpoints in `docs/authz_manifest.json` | unverified | Not re-run in this environment; no new endpoints were added in ICAI5 so `docs/authz_manifest.json` needs no change. |
+| `check_callback_guards.py`, `inventory_endpoints.py --check`, `build_scheme_sql.py --check` exit 0; new endpoints in `docs/authz_manifest.json` | done (verified Dec 2026) | All three scripts exit 0 on the reviewed tree. |
 | Export works for a society with opening debtors; refused when arrears or creditors tie genuinely fails | done (hermetic) | `test_export_refuses_when_arrears_tie_fails`, `test_export_refuses_when_creditors_tie_fails`, `test_export_allows_when_arrears_tie`, `test_export_allows_zero_opening_debtors`, `test_export_passes_when_all_clear`. |
 | `fy_locked` agrees with `fy_locks` in a live check | live verification required | A2 reports `locked` (row exists in `fy_locks`) / `can_lock` / `blockers` independently; live check against a Treasurer-locked year not executed here. |
-| Audit rows carry actor id and role in a live check | not done (B1) | `app.actor_id`/`app.actor_role` still unset by `app/` (DEPLOY.md §5 gap); live DB required. |
-| No depreciation posting sits on a fund account | done (fix applied; live check required) | C1: `fn_resolve_depreciation_account()` now resolves by `tab_name='Dep' ORDER BY id LIMIT 1` (never matches 3280 DepFund); `fn_check_depreciation_on_fund_accounts()` check query added; reversal migration `database/migrations/012_fix_depreciation_on_fund_account.sql` added. Not executed against a DB here. |
+| Audit rows carry actor id and role in a live check | done (verified live) | `app/__init__.py` binds the actor per request; `db_manager` sets/RESETs it on checkout; `test_nemotron_review_fixes_live.py` reads an `audit_events` row back (7/admin bound, NULL/NULL unbound). Scheduler threads have no actor by design. |
+| No depreciation posting sits on a fund account | done (verified live) | C1: `fn_resolve_depreciation_account()` resolves by `tab_name='Dep' ORDER BY id LIMIT 1` (never 3280 DepFund). `fn_check_depreciation_on_fund_accounts()` returns 0 rows and `transactions` has 0 rows on acc_id 3280 on a fresh seed, so **no reversal migration exists or is needed** (there is no `database/migrations/` directory). The check function itself raised a VARCHAR/TEXT type error on every call until the Dec 2026 review added `::TEXT` casts. |
 | `PROGRESS.md` and the single final report agree with each other and the evidence | done | `PROGRESS.md` rewritten (F1); this report is the single FINAL_REPORT (F2). |
 
 ## Phase A — correctness bugs in the export gate (done, hermetic)
@@ -87,24 +85,16 @@ unverified, not as done.
 - Fix (in `database/estatehub.sql`): resolve by `tab_name = 'Dep'` with
   `ORDER BY id LIMIT 1`, so depreciation always debits 5110 and never 3280.
 - Added `fn_check_depreciation_on_fund_accounts(p_society_id)`: lists any
-  depreciation posting on a fund account; empty once the fix and reversal are
-  applied.
-- Added reversal-based, append-only migration
-  `database/migrations/012_fix_depreciation_on_fund_account.sql`: for each
-  unreversed depreciation debit on a fund account, posts a Cr leg on the fund
-  and a Dr leg on the Depreciation expense account, both keyed by `reverses_id`.
-  Idempotent; no row is updated or deleted. **Must be verified on a scratch DB
-  before running on a live society.**
-- Not live-verified here (no scratch PostgreSQL). The ₹79,525 debit on 3280 and
-  the seed correction remain to be confirmed against the live seed.
+  depreciation posting on a fund account; empty once the fix is applied.
+- No reversal migration is needed: a fresh seed has no depreciation posting on any fund account (see the exit-criteria row
+  above). An earlier draft of this report described `database/migrations/012_fix_depreciation_on_fund_account.sql`; that
+  file does not exist and the claim was withdrawn.
 
 ## Not done in ICAI5 (carried open, stated plainly)
 
 Per `ICAI5_PLAN.md` §Not in scope and the done/partial re-grade in `PROGRESS.md`:
 
-- **B1** actor settings (`app.actor_id`/`app.actor_role` per request): not built;
-  `app/` still never sets them, so audit rows record NULL (DEPLOY.md §5 gap).
-  Requires a live DB to verify attribution.
+- **B1** actor settings: built and verified live (see exit criteria). Not covered: scheduler threads, seed and migration scripts (NULL actor by design).
 - **D1** I3 vendor MSME create/edit/profile UI: not built.
 - **D2** I7 notes pages, Dash tile, recording-fake-app callback test: not built;
   the pre-existing "6 Statements" tile exists and does not count.
@@ -131,8 +121,8 @@ Run against a scratch PostgreSQL 16 (pgserver, never Aiven/Render):
 2. `psql -f test/live_icai_checks.sql` → exit 0.
 3. Live checks: export on a society with opening debtors; refusal when arrears
    or creditors tie fails; `fy_locked` agrees with a Treasurer-locked year;
-   audit rows carry actor id and role (needs B1); `fn_check_depreciation_on_fund_accounts()`
-   returns empty after the C1 reversal migration.
+   audit rows carry actor id and role; `fn_check_depreciation_on_fund_accounts()`
+   returns empty (no reversal migration is needed; see C1).
 4. `scripts/check_callback_guards.py`, `scripts/inventory_endpoints.py --check`,
    `scripts/build_scheme_sql.py --check` exit 0.
 5. `PROGRESS.md` and this report agree (done for the work above; update as the
