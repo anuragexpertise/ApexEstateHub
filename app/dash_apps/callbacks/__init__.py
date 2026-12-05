@@ -38,7 +38,6 @@ def register_callbacks(app):
         "list_inspector_callbacks",   # 8b. List Inspector
         "form_inspector_callbacks",   
         # "setup_wizard_callbacks",     # 9. Setup Wizard — merged into Onboarding Hub (onboarding_service.submit_setup_draft / onboarding_callbacks)
-        # Debug / SQL-inspector callbacks removed before deploy — not shipped to production.
         "document_actions_callbacks", # 10a. Print / Save as PDF / Email for every printable document (+ shared e-mail dialog)
         "onboarding_callbacks",       # 10b2. Onboarding Hub (plan v5): seat committee, annexes, sign
         "adviser_portal_callbacks",   # 10b4. adviser portal: masked, logged ledger export
@@ -75,6 +74,7 @@ def register_callbacks(app):
         "qty_stepper_callbacks",      # 19. Quantity stepper
         "qr_reissue_callbacks",       # 21. Re-issue QR
         "op_progress_callbacks",      # 22. Celebration modal + progress bar for database-intensive operations
+        "debug_callbacks",            # 23. KPI audit report (Customize > KPI Inspector); platform operators only (Cap.PLATFORM_SQL_INSPECT)
     ]
 
     for mod_name in CALLBACK_MODULES:

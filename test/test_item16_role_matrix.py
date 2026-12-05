@@ -43,11 +43,31 @@ def test_api_msme_and_export_deny_non_financial_roles(role):
         assert status == 403, f"{role} must be denied {view.__name__}"
 
 
-def test_api_statements_allows_accountant():
-    # accountant IS a financial role; the view proceeds past the role gate
-    # (it may 404/500 on the empty test DB, but never 403).
+def test_api_statements_allows_accountant(monkeypatch):
+    """An accountant IS a financial role: the view must get past the role gate and call the statements engine.
+    The engine is stubbed, so this needs no database and proves the gate (not the DB) decides the outcome."""
+    calls = []
+
+    def fake_statements(society_id, fy):
+        calls.append((society_id, fy))
+        return {"stub": True}
+
+    monkeypatch.setattr(api_mod, "statements", fake_statements)
+    result = _call_view(api_mod.get_icai_statements, _User("accountant"))
+    status = result[1] if isinstance(result, tuple) else result.status_code  # success is a bare Response
+    assert status == 200
+    assert calls, "the accountant never reached the statements engine"
+    assert calls[0][0] == 1  # the user's own society
+
+
+def test_api_statements_unavailable_is_404_not_403(monkeypatch):
+    """A financial role whose society has no statements gets 404 from the engine's StatementUnavailable, not a gate 403."""
+    def boom(society_id, fy):
+        raise api_mod.StatementUnavailable(society_id, fy)
+
+    monkeypatch.setattr(api_mod, "statements", boom)
     _body, status = _call_view(api_mod.get_icai_statements, _User("accountant"))
-    assert status != 403
+    assert status == 404
 
 
 # ── Adviser ledger export callback: advocate is refused before any query ─────

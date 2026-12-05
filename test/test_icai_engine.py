@@ -178,9 +178,9 @@ def test_live_balance_sheet_equals_sql(monkeypatch):
             assert abs(eng_expense - sql_expense) <= Decimal("0.01"), fy
             assert Decimal(str(ie["surplus"])) == Decimal(str(surplus)), fy
 
-        # FY 2026 anchor values from a FRESH seed (reset_database.py --after seed). These must be read from a clean
-        # database: other live tests post transactions and shift the figures, which is how a wrong "re-pin"
-        # (2110283 / 410283) once got recorded. Engine and SQL agree to the cent and the sheet balances.
+        # FY 2026 anchor values are DEMO values produced by database/seed.py. They are not business figures:
+        # when the seed changes, regenerate them (reseed, read engine output) and edit these two numbers.
+        # The loop above is the real check (engine == SQL, sheet balances); this only catches unintended seed drift.
         bs26 = st.balance_sheet(1, 2026)
         assert abs(Decimal(bs26["assets"]) - Decimal("2114445.00")) <= Decimal("0.01")
         ie26 = st.income_expenditure(1, 2026)

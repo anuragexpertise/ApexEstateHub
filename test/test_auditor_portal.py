@@ -239,7 +239,7 @@ def test_tds_completeness_pass(tds_rec):
 def test_tds_completeness_finding(tds_rec):
     tds_rec({
         "expenses_vendors": [
-            {"id": 1, "trx_date": "2026-05-01", "vendor": "Vendor X", "amount": 10000,
+            {"id": 1, "expense_date": "2026-05-01", "vendor": "Vendor X", "amount": 10000,
              "tds_section": "194C", "tds_deducted": 0},
         ],
     })
@@ -248,3 +248,15 @@ def test_tds_completeness_finding(tds_rec):
     assert len(res["rows"]) == 1
     assert res["columns"][4] == "tds_section"
     assert res["rows"][0][4] == "194C"
+    assert res["columns"][1] == "expense_date"
+
+
+def test_tds_completeness_sql_uses_real_expense_columns_and_tds_pct_rule(tds_rec):
+    """Guards the two column names that once broke the check on a real schema (trx_date, tds_amount):
+    expenses has expense_date and tds_pct, and "deducted" means tds_pct > 0."""
+    r = tds_rec({"expenses_vendors": []})
+    ac.run("tds_completeness", 1)
+    sql = r.calls[0][0]
+    assert "trx_date" not in sql and "tds_amount" not in sql
+    assert "e.expense_date" in sql
+    assert "COALESCE(e.tds_pct, 0) <= 0" in sql
