@@ -4672,6 +4672,8 @@ def _save_pay_dues(db, d, sid):
         return False, "No authenticated user — log in again.", None
 
     mode = d.get("mode", "cash")
+    if mode not in ("cash", "cheque", "upi", "card", "bank", "crypto", "neft", "rtgs", "imp"):
+        return False, f"Invalid payment mode '{mode}'.", None
     particulars = d.get("particulars") or ""
     if mode != "cash":
         ref_bits = []

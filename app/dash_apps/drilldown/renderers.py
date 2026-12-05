@@ -6793,7 +6793,6 @@ def render_pay_dues_card(
                         {"label": "Bank Transfer", "value": "bank"},
                         {"label": "UPI",           "value": "upi"},
                         {"label": "Cheque",        "value": "cheque"},
-                        {"label": "Other",         "value": "other"},
                     ],
                     value=prefill_mode, clearable=False, style={"fontSize": "13px"},
                 ), width=8),
