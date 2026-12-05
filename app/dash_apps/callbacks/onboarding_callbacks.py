@@ -98,6 +98,7 @@ def register_onboarding_callbacks(app):
         from app.services import onboarding_jobs as jobs
         # Use the freshly-uploaded workbook, falling back to rows already imported via
         # "Fill forms from Election Results.xlsx" (saved server-side in the draft, never in session).
+        raw = b""   # only a freshly uploaded workbook has bytes; the saved-rows path below must not leave this unbound
         if xlsx_contents:
             raw = _decode(xlsx_contents)
             if not raw:
