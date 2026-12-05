@@ -3244,6 +3244,9 @@ def pay_apartment_dues_fifo(
             msg += f"; Rs.{unalloc:,.2f} credited as advance"
         return True, msg, result
     except Exception as e:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).exception(
+            "fn_pay_apartment_dues_fifo failed (apartment_id=%s, mode=%s)", apartment_id, mode)
         return False, str(e), {}
 
 # ════════════════════════════════════════════════════════════════════════════
