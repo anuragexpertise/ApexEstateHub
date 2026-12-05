@@ -137,3 +137,17 @@ def test_bulk_enrollment_never_creates_a_flat(made):
     declared = db._execute("SELECT apartment_size, owner_name FROM apartments WHERE society_id=%s AND flat_number='B-1'",
                            (sid,), fetch_one=True)
     assert declared["apartment_size"] == 900 and declared["owner_name"] == "Declared"
+
+
+def test_failed_admin_insert_leaves_no_society_row(made, monkeypatch):
+    """One transaction: if the admin insert blows up after the society insert, the society row must not survive."""
+    from app.services import society_service as ss
+    from database.db_manager import db
+    tag = uuid.uuid4().hex[:8]
+
+    def boom(*a, **k):
+        raise RuntimeError("simulated failure between the two inserts")
+    monkeypatch.setattr(ss, "_insert_admin", boom)
+    with pytest.raises(RuntimeError):
+        ss.create_society_checked(_data(tag))
+    assert db._execute("SELECT 1 AS x FROM societies WHERE name = %s", (f"Soc {tag}",), fetch_one=True) is None

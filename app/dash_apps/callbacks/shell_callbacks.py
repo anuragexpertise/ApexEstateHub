@@ -494,15 +494,13 @@ def _enrollment_lock_content():
 def _setup_pending_content(role):
     """
     Rendered by route_page in place of the real dashboard whenever the
-    society hasn't finished the Setup Wizard yet (societies.
-    stepup_password_hash IS NULL) — see app/security/setup_guard.py.
+    society is not active (societies.onboarding_state <> 'active') — see
+    app/security/setup_guard.py. That includes 'suspended'.
 
-    Admin also gets the interactive wizard modal on top of this (see
-    trigger_setup_wizard in setup_wizard_callbacks.py); this page is what
-    they'd see underneath it, or if the modal fails to render for any
-    reason — it is not itself a way to complete setup. Non-admin roles
-    (apartment/vendor/security) have no wizard to complete, so this is the
-    only thing they see for their society until an admin finishes setup.
+    The Onboarding Hub (onboarding_page.render_pending) is the real content:
+    the admin completes stages 1-4 there; other roles see a status line. The
+    plain "Setup Not Complete" page below is only the fallback if the Hub
+    itself fails to render.
     """
     try:                                                  # plan v5: the Onboarding Hub replaces the dead end
         from app.dash_apps.pages.onboarding_page import render_pending

@@ -26,7 +26,9 @@ from __future__ import annotations
 def society_setup_incomplete(society_id) -> bool:
     """
     True if `society_id` is set and that society isn't activated yet
-    (societies.onboarding_state <> 'active'). False for a falsy society_id
+    (societies.onboarding_state <> 'active'). This is deliberately true for 'suspended' too, and for any state this
+    code does not recognise: the guard fails closed, so the Hub (not the dashboard) is shown and posting stays
+    blocked. onboarding_page.hub_body tells the person which of those it is. False for a falsy society_id
     (e.g. master admin, who isn't scoped to one society) so callers don't
     need to special-case that themselves.
     """

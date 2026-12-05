@@ -736,7 +736,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/card_catalogue_callbacks.py",
     "function": "handle_kpi_side_effects",
-    "line": 764,
+    "line": 783,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -756,7 +756,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/card_catalogue_callbacks.py",
     "function": "refresh_kpi_values",
-    "line": 309,
+    "line": 324,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1476,7 +1476,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "close_fy_with_reserve",
-    "line": 6792,
+    "line": 6882,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1497,7 +1497,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "download_fy_export",
-    "line": 2730,
+    "line": 2745,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1514,7 +1514,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "download_xls",
-    "line": 2889,
+    "line": 2904,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1531,7 +1531,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "download_xlsx",
-    "line": 2545,
+    "line": 2560,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1548,7 +1548,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "expense_tds_autofill",
-    "line": 2601,
+    "line": 2616,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1565,7 +1565,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "expense_tds_pan_banner",
-    "line": 2675,
+    "line": 2690,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1599,7 +1599,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "handle_form_submit",
-    "line": 2024,
+    "line": 2032,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1640,7 +1640,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "handle_poll_vote",
-    "line": 3010,
+    "line": 3025,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1680,7 +1680,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "lock_financial_year",
-    "line": 6905,
+    "line": 6995,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1704,7 +1704,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "mark_rcm_gstr_filed",
-    "line": 2940,
+    "line": 2955,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1721,7 +1721,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "open_receipts_from_toast",
-    "line": 1964,
+    "line": 1972,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1765,7 +1765,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "select_pass_type",
-    "line": 2968,
+    "line": 2983,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1782,7 +1782,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "update_finrec_diff",
-    "line": 6986,
+    "line": 7076,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1799,7 +1799,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "update_finrec_total",
-    "line": 7005,
+    "line": 7095,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1816,7 +1816,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "update_member_ledger_state",
-    "line": 6747,
+    "line": 6837,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1954,7 +1954,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drillin_callbacks.py",
     "function": "populate_pay_dues_bill_list",
-    "line": 632,
+    "line": 626,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1975,7 +1975,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drillin_callbacks.py",
     "function": "select_pay_dues_bill",
-    "line": 701,
+    "line": 695,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1996,7 +1996,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drillin_callbacks.py",
     "function": "validate_pay_dues_bill_group",
-    "line": 609,
+    "line": 608,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -2844,7 +2844,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/login_callbacks.py",
     "function": "close_forgot_modal",
-    "line": 342,
+    "line": 350,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -2861,7 +2861,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/login_callbacks.py",
     "function": "close_reset_modal",
-    "line": 353,
+    "line": 361,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -2878,7 +2878,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/login_callbacks.py",
     "function": "handle_master_login",
-    "line": 259,
+    "line": 263,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -2897,7 +2897,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/login_callbacks.py",
     "function": "handle_password_login",
-    "line": 143,
+    "line": 147,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -2916,7 +2916,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/login_callbacks.py",
     "function": "handle_pattern_login",
-    "line": 230,
+    "line": 234,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -2935,7 +2935,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/login_callbacks.py",
     "function": "handle_pin_login",
-    "line": 187,
+    "line": 191,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -2954,7 +2954,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/login_callbacks.py",
     "function": "handle_reset_flow",
-    "line": 303,
+    "line": 307,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -2973,7 +2973,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/login_callbacks.py",
     "function": "toggle_forgot_modal",
-    "line": 284,
+    "line": 288,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4192,7 +4192,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "bf_attach_upload",
-    "line": 1151,
+    "line": 1192,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4209,7 +4209,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "bf_ledger_download",
-    "line": 1129,
+    "line": 1170,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4226,7 +4226,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "bf_ledger_grid",
-    "line": 1029,
+    "line": 1070,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4243,7 +4243,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "bf_ledger_tieout",
-    "line": 1106,
+    "line": 1147,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4260,7 +4260,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "bf_ledger_toggle",
-    "line": 1009,
+    "line": 1050,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4277,7 +4277,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "clear_admin_passwords",
-    "line": 613,
+    "line": 643,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4297,7 +4297,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "legal_regime_refresh",
-    "line": 701,
+    "line": 731,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4314,11 +4314,30 @@
     "public": false
   },
   {
+    "id": "callback:onboarding_wizard_callbacks.py::reset_constitution_confirm",
+    "kind": "dash-callback",
+    "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
+    "function": "reset_constitution_confirm",
+    "line": 752,
+    "route": "/dashboard/_dash-update-component",
+    "methods": [
+      "POST"
+    ],
+    "outputs": [
+      "sw-society-constitution-confirm"
+    ],
+    "guards": [
+      "require_session"
+    ],
+    "actions": [],
+    "public": false
+  },
+  {
     "id": "callback:onboarding_wizard_callbacks.py::sw_bf_arrears_add",
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "sw_bf_arrears_add",
-    "line": 435,
+    "line": 464,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4337,7 +4356,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "sw_bf_arrears_total",
-    "line": 449,
+    "line": 478,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4356,7 +4375,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "sw_bf_file",
-    "line": 360,
+    "line": 387,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4376,7 +4395,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "sw_bf_pr_file",
-    "line": 485,
+    "line": 514,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4396,7 +4415,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "sw_bf_pr_tpl",
-    "line": 460,
+    "line": 489,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4415,7 +4434,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "sw_bf_rollup",
-    "line": 388,
+    "line": 415,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4436,7 +4455,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "sw_bf_template",
-    "line": 332,
+    "line": 359,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4455,7 +4474,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "tds_apply",
-    "line": 982,
+    "line": 1023,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4476,7 +4495,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "tds_template",
-    "line": 881,
+    "line": 922,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4495,7 +4514,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "tds_upload",
-    "line": 910,
+    "line": 951,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4516,7 +4535,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "wizard_finalize",
-    "line": 655,
+    "line": 685,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4537,7 +4556,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "wizard_finalize_toggle",
-    "line": 635,
+    "line": 665,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4557,7 +4576,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "wizard_nav",
-    "line": 548,
+    "line": 578,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4578,7 +4597,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "wizard_render_review",
-    "line": 795,
+    "line": 836,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4598,7 +4617,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "wizard_rules_panel",
-    "line": 822,
+    "line": 863,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4619,7 +4638,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "wizard_save_bye_law",
-    "line": 724,
+    "line": 765,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -4636,7 +4655,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/onboarding_wizard_callbacks.py",
     "function": "wizard_save_policy",
-    "line": 760,
+    "line": 801,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5438,7 +5457,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "_drill_back",
-    "line": 1618,
+    "line": 1623,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5459,7 +5478,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "_forward_profile_toast",
-    "line": 1413,
+    "line": 1411,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5478,7 +5497,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "_load_notifications",
-    "line": 1426,
+    "line": 1424,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5496,7 +5515,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "_mark_all_read",
-    "line": 1579,
+    "line": 1584,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5515,7 +5534,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "_mark_notification_read",
-    "line": 1517,
+    "line": 1522,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5532,11 +5551,30 @@
     "public": false
   },
   {
+    "id": "callback:shell_callbacks.py::_reset_drill_on_navigation",
+    "kind": "dash-callback",
+    "file": "app/dash_apps/callbacks/shell_callbacks.py",
+    "function": "_reset_drill_on_navigation",
+    "line": 1655,
+    "route": "/dashboard/_dash-update-component",
+    "methods": [
+      "POST"
+    ],
+    "outputs": [
+      "drilldown-store"
+    ],
+    "guards": [
+      "require_session"
+    ],
+    "actions": [],
+    "public": false
+  },
+  {
     "id": "callback:shell_callbacks.py::_toggle_drill_back",
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "_toggle_drill_back",
-    "line": 1602,
+    "line": 1607,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5555,7 +5593,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "_toggle_notifications_dropdown",
-    "line": 1471,
+    "line": 1476,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5575,7 +5613,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "_update_badge",
-    "line": 1560,
+    "line": 1565,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5595,7 +5633,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "back_to_stage1",
-    "line": 827,
+    "line": 825,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5614,7 +5652,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "guard_modal",
-    "line": 788,
+    "line": 786,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5631,7 +5669,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "inject_stage2",
-    "line": 869,
+    "line": 867,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5650,7 +5688,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "load_societies",
-    "line": 693,
+    "line": 691,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5669,7 +5707,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "logout",
-    "line": 937,
+    "line": 935,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5688,7 +5726,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "navigate_global_card_search",
-    "line": 760,
+    "line": 758,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5708,7 +5746,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "open_global_card_search",
-    "line": 738,
+    "line": 736,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5728,7 +5766,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "restore_from_cookie",
-    "line": 845,
+    "line": 843,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5747,7 +5785,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "route_page",
-    "line": 976,
+    "line": 974,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5766,7 +5804,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "show_toast",
-    "line": 1245,
+    "line": 1243,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5783,7 +5821,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "toggle_master",
-    "line": 922,
+    "line": 920,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5800,7 +5838,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "toggle_sidebar",
-    "line": 1218,
+    "line": 1216,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5821,7 +5859,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "transition_to_stage2",
-    "line": 806,
+    "line": 804,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -5840,7 +5878,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/shell_callbacks.py",
     "function": "update_global_card_search",
-    "line": 749,
+    "line": 747,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -6415,7 +6453,7 @@
     "kind": "flask-route",
     "file": "app/routes/auth.py",
     "function": "check_auth",
-    "line": 161,
+    "line": 188,
     "route": "/auth/check-auth",
     "methods": [
       "GET"
@@ -6431,7 +6469,7 @@
     "kind": "flask-route",
     "file": "app/routes/auth.py",
     "function": "get_societies_list",
-    "line": 170,
+    "line": 197,
     "route": "/auth/societies",
     "methods": [
       "GET"
@@ -6445,7 +6483,7 @@
     "kind": "flask-route",
     "file": "app/routes/auth.py",
     "function": "login",
-    "line": 28,
+    "line": 33,
     "route": "/auth/login",
     "methods": [
       "POST"
@@ -6459,7 +6497,7 @@
     "kind": "flask-route",
     "file": "app/routes/auth.py",
     "function": "logout",
-    "line": 150,
+    "line": 160,
     "route": "/auth/logout",
     "methods": [
       "POST"
@@ -6475,7 +6513,7 @@
     "kind": "flask-route",
     "file": "app/routes/auth.py",
     "function": "refresh_token",
-    "line": 110,
+    "line": 120,
     "route": "/auth/refresh",
     "methods": [
       "POST"
@@ -6489,7 +6527,7 @@
     "kind": "flask-route",
     "file": "app/routes/auth.py",
     "function": "subscribe_push",
-    "line": 187,
+    "line": 214,
     "route": "/auth/subscribe-push",
     "methods": [
       "POST"
@@ -6505,7 +6543,7 @@
     "kind": "flask-route",
     "file": "app/routes/auth.py",
     "function": "unsubscribe_push",
-    "line": 201,
+    "line": 229,
     "route": "/auth/unsubscribe-push",
     "methods": [
       "POST"
@@ -6615,7 +6653,7 @@
     "kind": "flask-route",
     "file": "app/routes/push_routes.py",
     "function": "delete_fcm_token",
-    "line": 148,
+    "line": 113,
     "route": "/api/push/fcm-token",
     "methods": [
       "DELETE"
@@ -6631,7 +6669,7 @@
     "kind": "flask-route",
     "file": "app/routes/push_routes.py",
     "function": "delete_subscription",
-    "line": 98,
+    "line": 63,
     "route": "/api/push/subscription",
     "methods": [
       "DELETE"
@@ -6643,42 +6681,12 @@
     "public": false
   },
   {
-    "id": "route:push_routes.py::push_test_page",
-    "kind": "flask-route",
-    "file": "app/routes/push_routes.py",
-    "function": "push_test_page",
-    "line": 39,
-    "route": "/push/test",
-    "methods": [
-      "GET"
-    ],
-    "guards": [],
-    "actions": [],
-    "public": false
-  },
-  {
     "id": "route:push_routes.py::save_fcm_token",
     "kind": "flask-route",
     "file": "app/routes/push_routes.py",
     "function": "save_fcm_token",
-    "line": 124,
+    "line": 89,
     "route": "/api/push/fcm-token",
-    "methods": [
-      "POST"
-    ],
-    "guards": [
-      "inline-auth"
-    ],
-    "actions": [],
-    "public": false
-  },
-  {
-    "id": "route:push_routes.py::send_test",
-    "kind": "flask-route",
-    "file": "app/routes/push_routes.py",
-    "function": "send_test",
-    "line": 69,
-    "route": "/api/push/send-test",
     "methods": [
       "POST"
     ],
@@ -6693,7 +6701,7 @@
     "kind": "flask-route",
     "file": "app/routes/push_routes.py",
     "function": "subscribe",
-    "line": 44,
+    "line": 38,
     "route": "/api/push/subscribe",
     "methods": [
       "POST"
@@ -6709,7 +6717,7 @@
     "kind": "flask-route",
     "file": "app/routes/push_routes.py",
     "function": "vapid_public_key",
-    "line": 33,
+    "line": 32,
     "route": "/api/push/vapid-public-key",
     "methods": [
       "GET"

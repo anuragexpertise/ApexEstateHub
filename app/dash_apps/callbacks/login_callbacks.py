@@ -116,6 +116,8 @@ def _redirect(role: str, society_id) -> str:
     # app/security/setup_guard.py for the one shared "is setup done?" check.
     if role == "admin":
         from app.security.setup_guard import society_setup_incomplete
+        # "Incomplete" means onboarding_state is anything but 'active' - including 'suspended'. The pathname is only
+        # a landing spot: route_page renders the Onboarding Hub (stages 1-4, or the suspended notice) for it.
         if society_setup_incomplete(society_id):
             return "/setup-wizard"
 

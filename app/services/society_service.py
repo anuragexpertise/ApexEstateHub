@@ -92,6 +92,10 @@ def create_society_checked(data: dict) -> int:
     reg_cert_hash = (data.get("reg_cert_hash") or "").strip()
     reg_cert_file = (data.get("reg_cert_file") or "").strip()
     state = (data.get("state") or "").strip() or None
+    # NOTE: when the caller gives no constitution this falls back to "AOA". The master form does not ask for one, so
+    # the Setup Wizard shows "AOA" pre-filled. That is only a starting value: the Society Details step will not save
+    # until the admin ticks "I confirm this is our society's constitution" (onboarding_service.validate_step), and the
+    # confirmed choice is written to societies when the draft is submitted (_submit_from_draft).
     constitution = (data.get("constitution") or "AOA").strip().upper() or "AOA"
 
     if not reg_num:
@@ -104,62 +108,76 @@ def create_society_checked(data: dict) -> int:
         raise SocietyCreateError("Constitution must be one of: AOA, REG_SOCIETY, COOP, GENERIC.")
 
     today = today_ist().isoformat()
+    soc_params = {
+        "name":     data["name"],
+        "email":    data.get("email"),
+        "phone":    data.get("phone"),
+        "address":  data.get("address"),
+        "sec_name": data.get("sec_name"),
+        "sec_phone": data.get("sec_phone"),
+        "plan":     data.get("plan", "Free"),
+        "validity": data.get("validity") or today,
+        "Calc":     data.get("Calc") or today,
+        "pan":      pan or None,
+        "reg_num":  reg_num or None,
+        "reg_cert_hash": reg_cert_hash or None,
+        "reg_cert_file": reg_cert_file or None,
+        "state":    state,
+        "constitution": constitution,
+    }
+    # ONE transaction for the society and its first admin: either both rows commit or neither does. _conn() commits
+    # on a clean exit and rolls back on any exception, including the SocietyCreateError raised below. (The earlier
+    # insert-then-compensating-DELETE could leave an admin-less society behind: users do not cascade from societies
+    # and many other tables RESTRICT, so the DELETE was not guaranteed to succeed.)
     try:
-        result = db._execute(
-            """INSERT INTO societies
-               (name,email,phone,address,secretary_name,secretary_phone,
-                plan,plan_validity,calc_start_date, PAN_number, registration_number,
-                registration_certificate_hash, registration_certificate_file,
-                state, constitution)
-               VALUES (:name,:email,:phone,:address,:sec_name,:sec_phone,
-                       :plan,:validity,:Calc, :pan, :reg_num,
-                       :reg_cert_hash, :reg_cert_file,
-                       :state, :constitution)
-               RETURNING id""",
-            {
-                "name":     data["name"],
-                "email":    data.get("email"),
-                "phone":    data.get("phone"),
-                "address":  data.get("address"),
-                "sec_name": data.get("sec_name"),
-                "sec_phone":data.get("sec_phone"),
-                "plan":     data.get("plan", "Free"),
-                "validity": data.get("validity") or today,
-                "Calc":     data.get("Calc") or today,
-                "pan":      pan or None,
-                "reg_num":  reg_num or None,
-                "reg_cert_hash": reg_cert_hash or None,
-                "reg_cert_file": reg_cert_file or None,
-                "state":    state,
-                "constitution": constitution,
-            },
-            fetch_one=True,
-        )
+        with db._conn() as conn:
+            cur = conn.cursor()
+            cur.execute(_SOCIETY_INSERT_SQL, soc_params)
+            row = cur.fetchone()
+            if not row:
+                raise SocietyCreateError("Failed to create society.")
+            sid = row["id"]
+            if want_admin:
+                admin_id = _insert_admin(cur, sid, admin_email, admin_password, creator_id)
+                if not admin_id:
+                    raise SocietyCreateError(
+                        f"The admin email '{admin_email}' is already registered to another user. "
+                        "No society was created.")
+    except SocietyCreateError:
+        raise
     except Exception as e:
         msg = _unique_violation_message(e, data)
         if msg:
             raise SocietyCreateError(msg) from e
         raise
-    if not result:
-        raise SocietyCreateError("Failed to create society.")
-    sid = result["id"]
-
-    if want_admin:
-        try:
-            admin_id = create_society_admin(sid, admin_email, admin_password, created_by=creator_id,
-                                            raise_errors=True)
-        except Exception as e:
-            db._execute("DELETE FROM societies WHERE id = :sid", {"sid": sid})
-            msg = _unique_violation_message(e, data)
-            if msg:
-                raise SocietyCreateError(msg) from e
-            raise
-        if not admin_id:
-            db._execute("DELETE FROM societies WHERE id = :sid", {"sid": sid})
-            raise SocietyCreateError(
-                f"The admin email '{admin_email}' is already registered to another user. "
-                "No society was created.")
     return sid
+
+
+_SOCIETY_INSERT_SQL = """INSERT INTO societies
+       (name,email,phone,address,secretary_name,secretary_phone,
+        plan,plan_validity,calc_start_date, PAN_number, registration_number,
+        registration_certificate_hash, registration_certificate_file,
+        state, constitution)
+       VALUES (%(name)s,%(email)s,%(phone)s,%(address)s,%(sec_name)s,%(sec_phone)s,
+               %(plan)s,%(validity)s,%(Calc)s, %(pan)s, %(reg_num)s,
+               %(reg_cert_hash)s, %(reg_cert_file)s,
+               %(state)s, %(constitution)s)
+       RETURNING id"""
+
+_ADMIN_INSERT_SQL = """INSERT INTO users
+       (society_id,email,password_hash,role,login_method,created_by)
+       VALUES (%(sid)s,%(email)s,%(ph)s,'admin','password',%(created_by)s)
+       ON CONFLICT (email) DO NOTHING
+       RETURNING id"""
+
+
+def _insert_admin(cur, society_id: int, email: str, password: str, created_by) -> int | None:
+    """Insert the society's first admin on the CALLER'S cursor, so it joins the caller's transaction.
+    Returns the new user id, or None when the email is already taken (ON CONFLICT DO NOTHING)."""
+    cur.execute(_ADMIN_INSERT_SQL, {"sid": society_id, "email": email,
+                                    "ph": generate_password_hash(password), "created_by": created_by})
+    row = cur.fetchone()
+    return row["id"] if row else None
 
 
 CONSTITUTION_LABELS = {

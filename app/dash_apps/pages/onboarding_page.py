@@ -967,8 +967,14 @@ def hub_body(role: str, society_id: int, user_id: int | None, view: str | None =
             out.append(html.Div("You sign here once the annexes are sealed. Until the Agreement is sealed the society cannot bill, receive or post.", style=_MUTED))
     elif st == "active":
         out += _stage_active(society_id, role, user_id)
-    else:
+    elif st == "suspended":
+        # A suspended society is "not active", so setup_guard treats it as setup-incomplete and routes everyone here.
+        # That is deliberate (posting stays blocked); this message is what tells them why.
         out.append(dbc.Alert("This society is suspended. Contact the platform operator.", color="warning"))
+    else:
+        # Fail closed on a state this code does not know. Do not call it 'suspended' - that would be a wrong diagnosis.
+        out.append(dbc.Alert("This society is in an unrecognised onboarding state. Nothing can be posted until the "
+                             "platform operator checks it.", color="warning"))
     if is_admin:
         out.append(evidence_register(society_id))
     return out

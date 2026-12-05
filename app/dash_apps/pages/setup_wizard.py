@@ -1572,13 +1572,25 @@ def render_category_content(category, society_id=None, state=None, constitution=
                 s_duty_hrs = row.get("duty_hrs", "8") or "8"
                 s_state = row.get("state", "") or DEFAULT_STATE
                 s_constitution = row.get("constitution", "AOA") or "AOA"
+        # What the admin already chose in this wizard lives in the DRAFT, not on the societies row (the row is only
+        # updated when the draft is submitted). Show the draft's choice, otherwise Back/Next would show the stale row.
+        s_confirmed = False
+        if is_current and society_id:
+            try:
+                from app.services import onboarding_service as _ob
+                _sd = (_ob.load_draft(society_id) or {}).get("society_details") or {}
+                s_state = _sd.get("state") or s_state
+                s_constitution = _sd.get("constitution") or s_constitution
+                s_confirmed = _ob.constitution_is_confirmed(_sd)
+            except Exception:                                      # noqa: BLE001  (a draft read must never break the step)
+                _log.exception("could not read the society-details draft for society %s", society_id)
         from app.services.kpi_rule_links_service import get_states
         # Jurisdiction-aware statutory rules (fn_balance_sheet_fy statutory
         # head mapping, state_compliance_thresholds sinking/repair-fund
         # rates) are fully seeded for UP only today; other states show
         # generic/Union-law figures until their own regime is seeded — see
         # legal_regime_profiles.status ('active' vs 'draft'). This dropdown
-        # is also the society's ONLY write path for `societies.state`,
+        # is also the society's ONLY write path for `societies.state` (applied when the draft is submitted, _submit_from_draft),
         # which GST RCM interstate/intrastate determination
         # (fn_compute_rcm / vendor.state comparison) depends on entirely —
         # previously state had no UI at all and every RCM check silently
@@ -1606,7 +1618,11 @@ def render_category_content(category, society_id=None, state=None, constitution=
             _label("State", html_for="sw-society-state"),
             dbc.Select(id="sw-society-state", options=state_options, value=s_state, className="mb-1"),
             _label("Constitution", html_for="sw-society-constitution"),
-            dbc.Select(id="sw-society-constitution", options=constitution_options, value=s_constitution, className="mb-3"),
+            dbc.Select(id="sw-society-constitution", options=constitution_options, value=s_constitution, className="mb-1"),
+            # Registration does not ask for a constitution, so the value above may be a pre-filled AOA. It drives the legal
+            # regime, the fund rules and TDS/GST treatment, so the admin must confirm it; the step will not save without it.
+            dbc.Checkbox(id="sw-society-constitution-confirm", value=s_confirmed, className="mb-3",
+                         label="I confirm this is our society's constitution (it selects the legal regime, fund rules and tax treatment)."),
             html.Div(id="sw-regime-badge", children=regime_badge(s_state, s_constitution) if is_current else html.Div(), className="mb-2"),
             html.P(
                 "State + Constitution together select the legal regime (Central Acts → State Act → Rules → Model Bye-laws → "

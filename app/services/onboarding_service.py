@@ -176,10 +176,29 @@ def annex_status(society_id: int) -> dict:
     return out
 
 
+# Mirrors the CHECK constraint on societies.onboarding_state (database/estatehub.sql). Value = how many of the
+# seven stages are finished in that state. A state not listed here is treated as UNKNOWN, never guessed at.
+STATE_RANK = {"registered": 1, "committee seated": 2, "setup draft": 3, "active": 4, "suspended": 4}
+
+
+def is_known_state(st: str | None) -> bool:
+    """True for a state this code understands. None counts as 'registered' (a society row always has one)."""
+    return st is None or st in STATE_RANK
+
+
 def stage_report(society_id: int) -> list[dict]:
-    """The seven stages with a status each: done | current | todo."""
+    """The seven stages with a status each: done | current | todo.
+
+    Safeguard: if the society is in a state this code does not know (a new state added to the database before the
+    code, or a bad row), every stage is reported 'todo' and nothing is marked 'current'. We log it and never raise
+    and never guess a stage, so the Hub cannot show a wrong 'you are here' marker.
+    """
     st = state_of(society_id) or "registered"
-    rank = {"registered": 1, "committee seated": 2, "setup draft": 3, "active": 4, "suspended": 4}[st]
+    rank = STATE_RANK.get(st)
+    if rank is None:
+        log.error("society %s has unknown onboarding_state %r; stage tracker shows no progress", society_id, st)
+        return [{"n": i, "code": code, "label": label, "text": text, "status": "todo"}
+                for i, (code, label, text) in enumerate(STAGES, start=1)]
     out = []
     for i, (code, label, text) in enumerate(STAGES, start=1):
         if i <= rank:
@@ -765,9 +784,7 @@ def charge_errors(draft: dict, society_id: int) -> list[str]:
     from app.dash_apps.pages.setup_wizard import funds_error as _funds_error
 
     funds = (draft or {}).get("funds") or {}
-    soc = _row("SELECT state, constitution FROM societies WHERE id=%s", (society_id,)) or {}
-    s_state = soc.get("state") or "UP"
-    s_constitution = soc.get("constitution") or "AOA"
+    s_state, s_constitution = draft_state_constitution(society_id, draft)
     try:
         flags = _fund_flags_fn(society_id, s_state, constitution=s_constitution)
         sinking = (funds.get("apt_sinking") or 0) if flags["sinking"] else 0
@@ -779,6 +796,27 @@ def charge_errors(draft: dict, society_id: int) -> list[str]:
     except Exception as exc:  # noqa: BLE001
         return [f"Charges could not be checked: {exc}"]
     return [err] if err else []
+
+
+CONSTITUTION_CODES = ("AOA", "REG_SOCIETY", "COOP", "GENERIC")
+
+
+def draft_state_constitution(society_id: int, draft: dict | None) -> tuple[str, str]:
+    """(state, constitution) the society is actually choosing: the Society Details step of the draft first, then what is
+    on the societies row, then UP / AOA. The wizard only keeps its State and Constitution choice in the draft; the row
+    is updated when the draft is submitted (_submit_from_draft). Reading the row alone ignored the admin's choice."""
+    sd = (draft or {}).get("society_details") or {}
+    soc = _row("SELECT state, constitution FROM societies WHERE id=%s", (society_id,)) or {}
+    state = str(sd.get("state") or soc.get("state") or "UP").strip()
+    const = str(sd.get("constitution") or soc.get("constitution") or "AOA").strip().upper()
+    return state, const
+
+
+def constitution_is_confirmed(step: dict | None) -> bool:
+    """True once the admin has confirmed THE constitution that is currently selected. The confirmation stores the value
+    that was confirmed, so changing the dropdown afterwards makes it stale and it must be confirmed again."""
+    step = step or {}
+    return bool(step.get("constitution")) and step.get("constitution_confirmed") == step.get("constitution")
 
 
 def validate_step(step_key: str, draft: dict, society_id: int) -> list[str]:
@@ -803,6 +841,12 @@ def validate_step(step_key: str, draft: dict, society_id: int) -> list[str]:
             errors.append("State is required.")
         if not step.get("constitution"):
             errors.append("Constitution is required.")
+        elif step.get("constitution") not in CONSTITUTION_CODES:
+            errors.append("Choose one of the listed constitutions.")
+        elif not constitution_is_confirmed(step):
+            # Master registration does not ask for a constitution and the wizard pre-fills AOA. The constitution drives
+            # the legal regime, fund rules and TDS/GST treatment, so a pre-filled value must be confirmed explicitly.
+            errors.append("Confirm the constitution: tick the box under Constitution to say it is correct for this society.")
 
     elif step_key == "administrator":
         if not step.get("stepup_hash"):
@@ -1014,9 +1058,7 @@ def _submit_from_draft(society_id: int, actor_id: int, draft: dict) -> None:
     def _num_or_none(v):
         return None if v in (None, "") else float(v)
 
-    soc = _row("SELECT state, constitution FROM societies WHERE id=%s", (society_id,)) or {}
-    s_state = soc.get("state") or "UP"
-    s_constitution = soc.get("constitution") or "AOA"
+    s_state, s_constitution = draft_state_constitution(society_id, draft)
 
     sd = draft.get("society_details") or {}
     admin = draft.get("administrator") or {}
@@ -1146,6 +1188,11 @@ def _submit_from_draft(society_id: int, actor_id: int, draft: dict) -> None:
     _sql, _prm = _to_pyformat(_setup_sql, _setup_params)
     with db._conn() as conn:
         cur = conn.cursor()
+        # Persist the admin's State and Constitution choice FIRST, in this same transaction. fn_complete_society_setup
+        # writes state (COALESCE(p_state, state)) but never writes constitution (its p_constitution is unused), and this
+        # module used to pass the values it had just read back from the row, so the wizard choice never reached
+        # societies. Doing it before seed_accounts lets the regime trigger and the chart seeding see the right values.
+        cur.execute("UPDATE societies SET state=%s, constitution=%s WHERE id=%s", (s_state, s_constitution, society_id))
         from database.seed import seed_accounts as _seed_accounts
         _seed_accounts(cur, conn, society_id, commit=False)
         cur.execute(_sql, _prm)

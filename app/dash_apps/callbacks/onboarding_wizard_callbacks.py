@@ -241,6 +241,7 @@ def _uploaded(form, field):
 # a value of None can only mean the admin cleared the box, so it must clear the saved value instead of being
 # ignored. Fields that render empty (value=None) are deliberately not listed: for them None is ambiguous.
 _CLEARABLE = {
+    "society_details": ("constitution_confirmed",),     # unticking the box must remove the saved confirmation
     "apartment": ("apt_cost", "apt_budget", "apt_rate", "apt_amt", "apt_due_day"),
     "vendor": ("vendor_1day", "vendor_7day", "vendor_1mth"),
     "brought_forward": ("fy",),
@@ -259,12 +260,19 @@ def _to_step_values(step_key, form):
 
 
 def _raw_step_values(step_key, form):
-    """Like _to_step_values but keeping None, so a cleared field can be told apart from a missing step."""
+    """Like _to_step_values but keeping None, so a cleared field can be told apart from a missing step.
+
+    This is the ONE mapping from wizard input ids (sw-...) to draft fields. Add a new wizard input here and
+    nowhere else (wizard_registry no longer keeps a copy)."""
     v = {}
     if step_key == "society_details":
         v = {"address": form.get("sw-society-address"), "email": form.get("sw-society-email"),
              "phone": form.get("sw-society-phone"), "state": form.get("sw-society-state"),
              "constitution": form.get("sw-society-constitution"),
+             # The checkbox stores WHICH constitution was confirmed (None when unticked), so a later change of the
+             # dropdown leaves a stale confirmation that validate_step rejects.
+             "constitution_confirmed": (form.get("sw-society-constitution")
+                                        if form.get("sw-society-constitution-confirm") else None),
              "gate_logic": form.get("sw-gate-logic"), "duty_hrs": form.get("sw-duty-hrs"),
              "logo": _uploaded(form, "logo"), "bg": _uploaded(form, "bg")}
     elif step_key == "administrator":
@@ -541,6 +549,7 @@ def register_onboarding_wizard_callbacks(app):
         # every wizard field, so the step being left can be saved (fixes F2 data-key mismatch)
         State("sw-society-address", "value"), State("sw-society-email", "value"), State("sw-society-phone", "value"),
         State("sw-society-state", "value"), State("sw-society-constitution", "value"),
+        State("sw-society-constitution-confirm", "value"),
         State("sw-gate-logic", "value"), State("sw-duty-hrs", "value"),
         State("sw-qr-secret", "value"),
         State("sw-central-it-tan", "value"), State("sw-central-tds", "value"),
@@ -731,6 +740,17 @@ def register_onboarding_wizard_callbacks(app):
         # Catalogue missing: the table body already shows the error; also raise a toast (there is no default list).
         toast = {"type": "error", "message": info["error"]} if info.get("error") else no_update
         return legal_regime_live(sid, state, constitution), rows, toast
+
+    # Changing the Constitution dropdown drops the tick: the admin must confirm the NEW value, never one they only
+    # ticked for the previous value.
+    @app.callback(
+        Output("sw-society-constitution-confirm", "value"),
+        Input("sw-society-constitution", "value"),
+        prevent_initial_call=True,
+    )
+    @require_session
+    def reset_constitution_confirm(_constitution):
+        return False
 
     # ── bye-law choice live-save (item 8) ──────────────────────────────────────
     @app.callback(

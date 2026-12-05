@@ -253,6 +253,39 @@ class FakeDB:
     def _execute(self, sql, params=None, fetch_one=False, fetch_all=False):
         return self.execute(sql, params, fetch_one=fetch_one, fetch_all=fetch_all)
 
+    def _conn(self):
+        """Stand-in for DatabaseManager._conn(): a transaction whose cursor runs statements through execute().
+        Commits on a clean exit; on any exception every table is restored to its state at entry, like a rollback."""
+        import contextlib
+        import copy
+
+        fake = self
+
+        class _Cursor:
+            def __init__(self):
+                self._last = None
+
+            def execute(self, sql, params=None):
+                self._last = fake.execute(sql, params, fetch_one=True)
+
+            def fetchone(self):
+                return self._last
+
+        class _Conn:
+            def cursor(self):
+                return _Cursor()
+
+        @contextlib.contextmanager
+        def _tx():
+            snapshot = copy.deepcopy(fake.tables)
+            try:
+                yield _Conn()
+            except BaseException:
+                fake.tables = snapshot
+                raise
+
+        return _tx()
+
     # ------------------------------------------------------------------
     # SQL handlers
     # ------------------------------------------------------------------

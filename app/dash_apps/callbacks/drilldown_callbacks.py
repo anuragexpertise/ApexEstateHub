@@ -2275,8 +2275,25 @@ def register_drilldown_callbacks(app):
             )
             _trk = op_progress.begin(op_token, "society_register", "Registering the society", steps_total=4, society_id=None)
             try:
+                # The registration certificate is REQUIRED at creation. Annex E blocks sealing the Agreement without it and
+                # the admin has no screen to upload it later, so a society created without one would be stuck for good.
+                # File it first (content-addressed, no database needed) and write its hash onto the society row in the
+                # same INSERT: from then on the Annex E control is satisfied even if the evidence row below fails.
+                from app.services.paper_evidence import decode_upload
+                from app.services.society_service import store_registration_certificate
+                cert = next((d for d in (_rcs or []) if isinstance(d, dict) and d.get("contents")), None)
+                if not cert:
+                    raise SocietyCreateError("Upload the registration certificate before creating the society.")
+                cert_raw = decode_upload(cert["contents"])
+                if not cert_raw:
+                    raise SocietyCreateError("The registration certificate could not be read. Please upload it again.")
+                cert_name = cert.get("filename") or "registration_certificate.pdf"
+                _stored_cert, cert_sha = store_registration_certificate(cert_name, cert_raw)  # validates type/size/magic
                 _trk.step(1, "Creating the society, its chart of accounts and defaults")
-                nsid = create_society_checked(payload_from_master_form(merged, get_current_user_id()))
+                _payload = payload_from_master_form(merged, get_current_user_id())
+                _payload["reg_cert_hash"] = cert_sha
+                _payload["reg_cert_file"] = cert_name
+                nsid = create_society_checked(_payload)
                 if not nsid:
                     _trk.fail("Failed")
                     return (store, no_update, no_update, 
@@ -2284,35 +2301,21 @@ def register_drilldown_callbacks(app):
                             no_update)
                 _trk.step(2, "Society created. Filing the registration certificate")
 
-                # Store the registration certificate as evidence for Annex E (registration_certificate purpose).
-                # The master uploads it at registration; it is later read by the onboarding hub's Annex E control.
+                # The certificate's hash and file name are already on the society row (see above), which is what Annex E
+                # needs. This adds the onboarding_evidence row so the certificate also shows in the evidence register and
+                # paired intake. If that row cannot be written the society is still sound, but the master must be told:
+                # it used to be logged and then reported as a plain success.
+                _cert_warning = None
                 try:
-                    rcs = _rcs or []
-                    cert = None
-                    for d in rcs:
-                        if isinstance(d, dict) and d.get("contents"):
-                            cert = d
-                            break
-                    if cert:
-                        from app.services import onboarding_service as obsvc
-                        from app.services.paper_evidence import decode_upload
-                        raw = decode_upload(cert["contents"])
-                        if raw:
-                            ev = obsvc.store_evidence_file(
-                                nsid, "registration_certificate", None,
-                                cert.get("filename") or "registration_certificate.pdf",
-                                raw, get_current_user_id(),
-                                {"kind": "registration_certificate", "source": "master_registration"},
-                            )
-                            # Stamp the society row so Annex B can display certificate info.
-                            db._execute(
-                                """UPDATE societies SET registration_certificate_file=%s, registration_certificate_hash=%s
-                                   WHERE id=%s""",
-                                (cert.get("filename") or "registration_certificate.pdf", ev["sha256"], nsid),
-                            )
-                except Exception as _ev_exc:
+                    from app.services import onboarding_service as obsvc
+                    obsvc.store_evidence_file(
+                        nsid, "registration_certificate", None, cert_name, cert_raw, get_current_user_id(),
+                        {"kind": "registration_certificate", "source": "master_registration"},
+                    )
+                except Exception:  # noqa: BLE001
                     log.exception("could not store registration certificate evidence for society %s", nsid)
-                    # Non-fatal: society is created; the certificate can still be uploaded in the onboarding hub.
+                    _cert_warning = ("The certificate is recorded on the society, but it could not be added to the "
+                                     "evidence register. Tell the platform operator.")
 
                 # Success: redirect to the master societies list ("total societies")
                 _trk.step(3, "Opening the societies list")
@@ -2326,7 +2329,8 @@ def register_drilldown_callbacks(app):
                     store,
                     content,
                     bc,
-                    {"type": "success", "message": f"Society '{name}' created successfully!",
+                    {"type": "warning" if _cert_warning else "success",
+                     "message": f"Society '{name}' created successfully!" + (f" {_cert_warning}" if _cert_warning else ""),
                      "celebrate": celebration(
                          "registered", f"{name} is registered",
                          "The society is on the platform. The administrator can now sign in and begin onboarding.",
