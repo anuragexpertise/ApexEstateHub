@@ -21,6 +21,7 @@ Design notes
     otherwise a labelled placeholder box is drawn.
   * All other brochure text lives in this file and is edited by hand.
 """
+import datetime
 import os
 import re
 import sys
@@ -882,6 +883,72 @@ class QRBox(Flowable):
         c.drawCentredString(s / 2, 3.6 * mm, "set ESTATEHUB_DEMO_URL")
 
 
+COVER_IMAGE = ROOT / "estate_management.jpg"
+VERSION = "1.0"
+YEAR = datetime.date.today().year
+
+
+def _spaced(c, x, y, text, font, size, spacing, align="center"):
+    """Draw letter-spaced text (centred on x by default)."""
+    w = stringWidth(text, font, size) + spacing * (len(text) - 1)
+    c.setFont(font, size)
+    t = c.beginText(x - w / 2 if align == "center" else x, y)
+    t.setFont(font, size)
+    t.setCharSpace(spacing)
+    t.textOut(text)
+    c.drawText(t)
+
+
+def cover_page(c, doc):
+    """Full-bleed photographic cover page (page 1)."""
+    c.saveState()
+    if COVER_IMAGE.is_file():
+        from reportlab.lib.utils import ImageReader
+        img = ImageReader(str(COVER_IMAGE))
+        iw, ih = img.getSize()
+        scale = max(W / iw, H / ih)            # cover-fit: fill the page, crop the overflow
+        dw, dh = iw * scale, ih * scale
+        c.drawImage(img, (W - dw) / 2, 0, width=dw, height=dh, mask="auto")  # bottom-anchored
+    else:
+        c.setFillColor(NAVY)
+        c.rect(0, 0, W, H, fill=1, stroke=0)
+        print(f"WARNING: {COVER_IMAGE.name} not found; cover drawn without photo.", file=sys.stderr)
+
+    # smooth navy gradient from the top (one alpha PNG, so no banding seams)
+    from PIL import Image
+    from reportlab.lib.utils import ImageReader as _IR
+    gh = 600
+    ov = Image.new("RGBA", (4, gh))
+    for y in range(gh):
+        t = y / (gh - 1)                      # 0 = page top, 1 = bottom of overlay
+        alpha = int(255 * 0.90 * max(0.0, 1 - t) ** 1.3)
+        for x in range(4):
+            ov.putpixel((x, y), (15, 43, 70, alpha))
+    c.drawImage(_IR(ov), 0, H * 0.34, width=W, height=H * 0.66, mask="auto")
+
+    cx = W / 2
+    c.setFillColor(WHITE)
+    c.setFont("Helvetica-Bold", 52)
+    c.drawCentredString(cx, H - 48 * mm, "Estate Hub")
+
+    c.setFillColor(HexColor("#CFE0FF"))
+    c.setFont("Helvetica", 13)
+    c.drawCentredString(cx, H - 59 * mm, f"Version {VERSION}  .  {YEAR}")
+
+    c.setStrokeColor(BLUE)
+    c.setLineWidth(1.6)
+    c.line(cx - 14 * mm, H - 67 * mm, cx + 14 * mm, H - 67 * mm)
+
+    c.setFillColor(WHITE)
+    c.setFont("Helvetica", 17)
+    c.drawCentredString(cx, H - 79 * mm, "The Modern Solution for Estate Management")
+
+    c.setFillColor(HexColor("#E4ECFA"))
+    _spaced(c, cx, H - 89 * mm, "WISDOM  .  IMPLEMENTED  .  CONSISTENTLY",
+            "Helvetica-Bold", 8.5, 2.4)
+    c.restoreState()
+
+
 def footer(c, doc):
     c.saveState()
     c.setFillColor(BLUE)
@@ -889,7 +956,7 @@ def footer(c, doc):
     c.setFillColor(MUTED)
     c.setFont("Helvetica", 6.4)
     c.drawString(16 * mm, 7.5 * mm,
-                 "EstateHub  •  The Complete Society Management Platform  •  Marketing Brochure v1.0")
+                 f"EstateHub  •  The Complete Society Management Platform  •  Marketing Brochure v{VERSION}")
     c.setFillColor(NAVY)
     c.setFont("Helvetica-Bold", 6.6)
     c.drawRightString(W - 16 * mm, 7.5 * mm, str(doc.page))
@@ -911,7 +978,7 @@ doc = SimpleDocTemplate(str(out), pagesize=A4,
                         leftMargin=16 * mm, rightMargin=16 * mm,
                         topMargin=14 * mm, bottomMargin=16 * mm,
                         title="EstateHub — Marketing Brochure", author="EstateHub")
-S = []
+S = [Spacer(1, 1), PageBreak()]   # page 1 is drawn by cover_page()
 
 # ============================ COVER ============================
 S += [Spacer(1, 4 * mm),
@@ -1221,7 +1288,7 @@ S += [Spacer(1, 1 * mm),
       P("Marketing claims, pricing, metrics and testimonials marked as placeholders should be verified before "
         "commercial publication.", "S")]
 
-doc.build(S, onFirstPage=footer, onLaterPages=footer)
+doc.build(S, onFirstPage=cover_page, onLaterPages=footer)
 print(f"Counts used (from {README.name}): {STATS['tables']} tables, "
       f"{STATS['functions']} functions, {STATS['triggers']} triggers")
 print(f"Icons: {'Font Awesome ' + FA_VERSION if HAVE_FA else 'OFF (font not available)'}"
