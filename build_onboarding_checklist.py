@@ -11,7 +11,11 @@ section headers, table style) by executing the top part of build_brochure.py, so
 visually identical. Nothing is built or written by that step except the helper definitions.
 All checklist text lives in this file and is edited by hand.
 """
+from datetime import date
 from pathlib import Path
+
+VERSION = "1.0"          # bump when the checklist content changes
+YEAR = date.today().year
 
 _SRC = (Path(__file__).resolve().parent / "build_brochure.py").read_text(encoding="utf-8")
 _HELPERS = _SRC.split("doc = SimpleDocTemplate(")[0]          # everything before the brochure's own story
@@ -141,7 +145,7 @@ def footer(c, doc):  # noqa: F811 - replaces the brochure footer
     c.rect(0, H - 2.6 * mm, W, 2.6 * mm, fill=1, stroke=0)
     c.setFillColor(MUTED)
     c.setFont("Helvetica", 6.4)
-    c.drawString(16 * mm, 7.5 * mm, "EstateHub  •  The Complete Society Management Platform  •  Society Onboarding Checklist")
+    c.drawString(16 * mm, 7.5 * mm, f"EstateHub  •  The Complete Society Management Platform  •  Society Onboarding Checklist v{VERSION}")
     c.setFillColor(NAVY)
     c.setFont("Helvetica-Bold", 6.6)
     c.drawRightString(W - 16 * mm, 7.5 * mm, str(doc.page))
@@ -161,16 +165,19 @@ def doc_table(rows, accent, widths=(52, 58, 68)):
 
 doc = SimpleDocTemplate(str(out), pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm,
                         topMargin=14 * mm, bottomMargin=16 * mm,
-                        title="EstateHub — Society Onboarding Checklist", author="EstateHub")
+                        title=f"Estate Hub — Society Onboarding Checklist v{VERSION} ({YEAR})", author="EstateHub")
 S = []
 
 # ============================ COVER ============================
 S += [Spacer(1, 4 * mm),
-      P("Society Onboarding Checklist", "CoverT"),
-      P("Every document you need to bring a new society onto EstateHub", "CoverSub"),
+      P("Estate Hub", "CoverT"),
+      P("Society Onboarding Checklist", "CoverSub"),
+      P(f"VERSION {VERSION}   •   {YEAR}", "H2x"),
       Spacer(1, 1 * mm),
       Journey(),
-      Spacer(1, 5 * mm)]
+      Spacer(1, 2 * mm),
+      P("Every document you need to bring a new society onto EstateHub, stage by stage.", "S"),
+      Spacer(1, 4 * mm)]
 S += grid([("7", "Onboarding stages", BLUE, "layer-group"),
            ("20", "Checklist items", GREEN, "list-check"),
            ("A – H", "Sealed annexes", GOLD, "stamp"),
