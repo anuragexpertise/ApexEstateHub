@@ -14,14 +14,14 @@ All checklist text lives in this file and is edited by hand.
 from datetime import date
 from pathlib import Path
 
-VERSION = "1.0"          # bump when the checklist content changes
-YEAR = date.today().year
-
 _SRC = (Path(__file__).resolve().parent / "build_brochure.py").read_text(encoding="utf-8")
 _HELPERS = _SRC.split("doc = SimpleDocTemplate(")[0]          # everything before the brochure's own story
 exec(compile(_HELPERS, "build_brochure.py (helpers)", "exec"))  # noqa: S102 - our own sibling file
 
 out = ROOT / "EstateHub_Onboarding_Checklist.pdf"
+VERSION = "1.0"          # bump when the checklist content changes
+YEAR = date.today().year
+COVER_IMAGE = ROOT / "estate_management.jpg"   # same photo as the brochure cover
 
 # A few extra icons (codepoints from Font Awesome Free 6.5.2).
 ICONS.update({"folder-tree": 0xf802, "square-check": 0xf14a, "hourglass-half": 0xf252,
@@ -135,6 +135,58 @@ class CheckRow(Box):
         c.drawCentredString(cx0 + cw / 2, cy - 2.2, f"STAGE {self.stage}")
 
 
+def _spaced(c, x, y, text, font, size, spacing):
+    """Draw letter-spaced text centred on x."""
+    w = stringWidth(text, font, size) + spacing * (len(text) - 1)
+    t = c.beginText(x - w / 2, y)
+    t.setFont(font, size)
+    t.setCharSpace(spacing)
+    t.textOut(text)
+    c.drawText(t)
+
+
+def cover_page(c, doc):
+    """Full-bleed photographic cover (page 1), identical in layout to the brochure cover."""
+    from PIL import Image
+    from reportlab.lib.utils import ImageReader
+    c.saveState()
+    if COVER_IMAGE.is_file():
+        img = ImageReader(str(COVER_IMAGE))
+        iw, ih = img.getSize()
+        scale = max(W / iw, H / ih)                      # cover-fit: fill the page, crop the overflow
+        dw, dh = iw * scale, ih * scale
+        c.drawImage(img, (W - dw) / 2, 0, width=dw, height=dh, mask="auto")   # bottom-anchored
+    else:
+        c.setFillColor(NAVY)
+        c.rect(0, 0, W, H, fill=1, stroke=0)
+        print(f"WARNING: {COVER_IMAGE.name} not found; cover drawn without photo.", file=sys.stderr)
+    # smooth navy gradient from the top (one alpha PNG, so no banding seams)
+    gh = 600
+    ov = Image.new("RGBA", (4, gh))
+    for y in range(gh):
+        alpha = int(255 * 0.90 * max(0.0, 1 - y / (gh - 1)) ** 1.3)
+        for x in range(4):
+            ov.putpixel((x, y), (15, 43, 70, alpha))
+    c.drawImage(ImageReader(ov), 0, H * 0.34, width=W, height=H * 0.66, mask="auto")
+
+    cx = W / 2
+    c.setFillColor(WHITE)
+    c.setFont("Helvetica-Bold", 52)
+    c.drawCentredString(cx, H - 48 * mm, "Estate Hub")
+    c.setFillColor(HexColor("#CFE0FF"))
+    c.setFont("Helvetica", 13)
+    c.drawCentredString(cx, H - 59 * mm, f"Version {VERSION}  .  {YEAR}")
+    c.setStrokeColor(BLUE)
+    c.setLineWidth(1.6)
+    c.line(cx - 14 * mm, H - 67 * mm, cx + 14 * mm, H - 67 * mm)
+    c.setFillColor(WHITE)
+    c.setFont("Helvetica", 17)
+    c.drawCentredString(cx, H - 79 * mm, "Society Onboarding Checklist")
+    c.setFillColor(HexColor("#E4ECFA"))
+    _spaced(c, cx, H - 89 * mm, "WISDOM  .  IMPLEMENTED  .  CONSISTENTLY", "Helvetica-Bold", 8.5, 2.4)
+    c.restoreState()
+
+
 def stage_header(n, sub):
     return sect(f"Stage {n}", STAGE_NAME[n], sub, STAGE_ICON[n], STAGE[n])
 
@@ -166,18 +218,15 @@ def doc_table(rows, accent, widths=(52, 58, 68)):
 doc = SimpleDocTemplate(str(out), pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm,
                         topMargin=14 * mm, bottomMargin=16 * mm,
                         title=f"Estate Hub — Society Onboarding Checklist v{VERSION} ({YEAR})", author="EstateHub")
-S = []
+S = [Spacer(1, 1), PageBreak()]   # page 1 is drawn by cover_page()
 
-# ============================ COVER ============================
+# ============================ AT A GLANCE (page 2) ============================
 S += [Spacer(1, 4 * mm),
-      P("Estate Hub", "CoverT"),
-      P("Society Onboarding Checklist", "CoverSub"),
-      P(f"VERSION {VERSION}   •   {YEAR}", "H2x"),
+      P("Onboarding at a Glance", "CoverT"),
+      P("Every document you need to bring a new society onto EstateHub", "CoverSub"),
       Spacer(1, 1 * mm),
       Journey(),
-      Spacer(1, 2 * mm),
-      P("Every document you need to bring a new society onto EstateHub, stage by stage.", "S"),
-      Spacer(1, 4 * mm)]
+      Spacer(1, 5 * mm)]
 S += grid([("7", "Onboarding stages", BLUE, "layer-group"),
            ("20", "Checklist items", GREEN, "list-check"),
            ("A – H", "Sealed annexes", GOLD, "stamp"),
@@ -361,7 +410,7 @@ S += [CheckRow(i, t, st) for i, (st, t) in enumerate(items, start=1)]
 S += [Spacer(1, 5 * mm),
       quote("The system enforces sequential gating: you cannot proceed to stage n+1 until stage n is complete.", accent=GOLD)]
 
-doc.build(S, onFirstPage=footer, onLaterPages=footer)
+doc.build(S, onFirstPage=cover_page, onLaterPages=footer)
 print(f"Icons: {'Font Awesome ' + FA_VERSION if HAVE_FA else 'OFF (font not available)'}")
 print(f"Created: {out}")
 print(f"File size: {out.stat().st_size/1024:.1f} KB")
