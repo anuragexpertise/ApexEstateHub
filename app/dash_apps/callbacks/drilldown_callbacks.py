@@ -4190,6 +4190,10 @@ def _save_entity_impl(entity, card_id, data):
         # ────────────────────────────────────────────────────────────────
         return False, f"No save handler for '{entity}'", None
     except Exception as e:  # noqa: BLE001
+        # normalize_toast() turns any "... does not exist" / "... violates ..."
+        # message into a generic "Something went wrong", so without this line a
+        # broken query (e.g. a renamed column) is invisible to the operator.
+        log.exception("save handler failed: entity=%s card_id=%s", entity, card_id)
         return False, _clean_pg_error(e), None
 
 def _save_patrol_location(db, data, sid, is_edit, pk):
@@ -4625,6 +4629,25 @@ def _save_pay_dues(db, d, sid):
     if not sid:
         return False, "No society session — log in again.", None
 
+    # ── WHO IS PAYING — from the server session, never the form ──────────────
+    # form_pay_dues_new is reachable by an 'apartment' login (the owner's
+    # "Pay Now" button) as well as by admin, and fn_pay_apartment_dues_fifo has
+    # no role check of its own: it settles the dues and posts a CONFIRMED
+    # receipt for whatever apartment it is handed. So:
+    #   * an apartment login is pinned to its OWN flat (entity_id from the
+    #     form is ignored) and only ever *reports* a payment, which an admin
+    #     then confirms — same contract as the Bill Group / Selective tabs;
+    #   * only admin may post the payment directly;
+    #   * everyone else (master has no society, vendor, security, ...) is refused.
+    actor_role = get_current_user_role()
+    if actor_role == "apartment":
+        own_apt = get_current_linked_id()
+        if not own_apt:
+            return False, "Your login is not linked to an apartment.", None
+        apt_id = int(own_apt)
+    elif actor_role != "admin":
+        return False, "You don't have permission to record a payment.", None
+
     # ── SERVER-SIDE AMOUNT AUTHORITY ─────────────────────────────────────────
     # Recalculate total pending dues from receivables. The client-supplied
     # amount is only accepted if it does not exceed pending dues plus an
@@ -4639,11 +4662,23 @@ def _save_pay_dues(db, d, sid):
     ) or {}
     total_pending = D(pending_rows.get("total_pending") or 0)
 
-    # Monthly maintenance charge for this apartment (per-apartment override,
-    # NULL-safe default 0). Used only for the 12-month advance allowance.
+    # Monthly charge for this apartment, used only for the 12-month advance
+    # allowance. apartments has no maintenance column (the amount/rate/basis
+    # live in apt_charges_fines_basis and the billing engine picks one of four
+    # formulas), so take what billing actually produced for the flat in its most
+    # recent billing month instead of re-deriving it here and drifting.
+    # Advance-credit ('credit'), cancelled and rejected rows are not bills.
     apt_row = db._execute(
-        "SELECT COALESCE(apt_maintenance_amount, 0)::NUMERIC(15,2) AS monthly_maint "
-        "FROM apartments WHERE id = %s AND society_id = %s",
+        "WITH m AS ( "
+        "  SELECT COALESCE(period_month, DATE_TRUNC('month', due_date)::DATE) AS pm, "
+        "         base_amount "
+        "    FROM receivables "
+        "   WHERE entity_id = %s AND role = 'apartment' AND society_id = %s "
+        "     AND charge_kind = 'common_expense' "
+        "     AND status IN ('pending','partial','unverified','paid') "
+        ") "
+        "SELECT COALESCE(SUM(base_amount), 0)::NUMERIC(15,2) AS monthly_maint "
+        "  FROM m WHERE pm = (SELECT MAX(pm) FROM m)",
         (apt_id, sid), fetch_one=True,
     ) or {}
     monthly_maint = D(apt_row.get("monthly_maint") or 0)
@@ -4685,6 +4720,27 @@ def _save_pay_dues(db, d, sid):
         if d.get("transaction_id"): ref_bits.append(f"Txn {d['transaction_id']}")
         if ref_bits:
             particulars = (particulars + " — " if particulars else "") + " / ".join(ref_bits)
+
+    # Owner: record a PENDING receipt only (no allocation, no ledger posting).
+    # fn_report_apartment_payment_fifo re-checks in SQL that this user is the
+    # apartment login linked to apt_id; an admin confirms it later through
+    # fn_confirm_apartment_self_payment.
+    if actor_role == "apartment":
+        try:
+            rep = db._execute(
+                "SELECT * FROM fn_report_apartment_payment_fifo(%s,%s,%s,%s,%s,%s)",
+                (apt_id, amt, mode, confirmed_by, particulars,
+                 d.get("transaction_id") or None),
+                fetch_one=True,
+            ) or {}
+        except Exception as e:  # noqa: BLE001
+            log.exception("pay_dues self-report failed (apartment_id=%s)", apt_id)
+            return False, error_toast(e, "Unable to record this payment. Please try again.")["message"], None
+        status_txt = str(rep.get("status") or "")
+        if not status_txt.startswith("Success"):
+            return False, (status_txt.replace("Error: ", "", 1)
+                           or "Unable to record this payment. Please try again."), None
+        return True, f"Success: Payment reported (pending confirmation) [[receipt:{rep.get('receipt_id')}]]", None
 
     ok, msg, result = loaders.pay_apartment_dues_fifo(
         apartment_id=apt_id, amount=amt, mode=mode,
