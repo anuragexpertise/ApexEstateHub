@@ -4336,7 +4336,7 @@ def _save_receipt_v3(db, d, sid):
 
     # ── R3: Server-validate mode against allowlist ─────────────────────────
     client_mode = d.get("mode", "cash")
-    _VALID_MODES = ("cash", "cheque", "upi", "card", "bank", "crypto")
+    _VALID_MODES = ("cash", "cheque", "upi", "card", "bank", "crypto", "other")
     if client_mode not in _VALID_MODES:
         return False, f"Invalid payment mode '{client_mode}'", None
 
@@ -4672,7 +4672,7 @@ def _save_pay_dues(db, d, sid):
         return False, "No authenticated user — log in again.", None
 
     mode = d.get("mode", "cash")
-    if mode not in ("cash", "cheque", "upi", "card", "bank", "crypto", "neft", "rtgs", "imp"):
+    if mode not in ("cash", "cheque", "upi", "card", "bank", "crypto", "neft", "rtgs", "imp", "other"):
         return False, f"Invalid payment mode '{mode}'.", None
     particulars = d.get("particulars") or ""
     if mode != "cash":

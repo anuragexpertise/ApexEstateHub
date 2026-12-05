@@ -1455,7 +1455,8 @@ CREATE TABLE receipts (
             'crypto',
             'neft',
             'rtgs',
-            'imp'
+            'imp',
+            'other'
         )
     ),
     cheque_no VARCHAR(50),
@@ -2021,7 +2022,8 @@ CREATE TABLE transactions (
             'journal',
             'neft',
             'rtgs',
-            'imp'
+            'imp',
+            'other'
         )
     ),
     payment_gateway_id VARCHAR(50),
