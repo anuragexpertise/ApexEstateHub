@@ -64,10 +64,20 @@ class User(UserMixin):
             if result and result.get("active") is False:
                 return None          # disabled login: an open session ends on its next request
             if result:
+                role = _resolve_role(result['role'], result.get('society_id'), result.get('is_master_admin'))
+                # If user has an active committee office, grant admin portal access
+                if result.get('society_id') and role not in ('master', 'admin'):
+                    office = db._execute(
+                        "SELECT 1 FROM committee_offices WHERE society_id = %s AND user_id = %s AND status = 'active' "
+                        "AND term_start <= (NOW() AT TIME ZONE 'Asia/Kolkata')::date "
+                        "AND (term_end IS NULL OR term_end >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date)",
+                        (result['society_id'], result['id']), fetch_one=True)
+                    if office:
+                        role = 'admin'
                 return User(
                     user_id=result['id'],
                     email=result['email'],
-                    role=_resolve_role(result['role'], result.get('society_id'), result.get('is_master_admin')),
+                    role=role,
                     society_id=result.get('society_id'),
                     linked_id=result.get('linked_id'),
                 )
@@ -85,10 +95,19 @@ class User(UserMixin):
                 params.append(society_id)
             result = db._execute(query, tuple(params), fetch_one=True)
             if result:
+                role = _resolve_role(result['role'], result.get('society_id'), result.get('is_master_admin'))
+                if result.get('society_id') and role not in ('master', 'admin'):
+                    office = db._execute(
+                        "SELECT 1 FROM committee_offices WHERE society_id = %s AND user_id = %s AND status = 'active' "
+                        "AND term_start <= (NOW() AT TIME ZONE 'Asia/Kolkata')::date "
+                        "AND (term_end IS NULL OR term_end >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date)",
+                        (result['society_id'], result['id']), fetch_one=True)
+                    if office:
+                        role = 'admin'
                 return User(
                     user_id=result['id'],
                     email=result['email'],
-                    role=_resolve_role(result['role'], result.get('society_id'), result.get('is_master_admin')),
+                    role=role,
                     society_id=result.get('society_id'),
                     linked_id=result.get('linked_id'),
                 )
