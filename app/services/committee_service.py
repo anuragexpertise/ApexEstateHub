@@ -268,6 +268,7 @@ def appoint(actor_id, actor_role, society_id, apartment_id, office_code, holder_
                         (email, phone, sig, ev_file, ev_hash, office_id, sid))
             if uid is not None:
                 _grant(cur, uid, role_code, sid, actor_id)
+                cur.execute("UPDATE users SET role = 'admin' WHERE id = %s AND society_id = %s AND role != 'admin'", (uid, sid))
             _audit(cur, "committee.appoint", office_id,
                    {"office": office_code, "apartment_id": aid, "user_id": uid, "term_start": str(start),
                     "term_end": str(end) if end else None, "resolution_ref": ref,
@@ -320,6 +321,10 @@ def end_office(actor_id, actor_role, society_id, office_id, reason, actor_societ
                               AND ura.user_id = %s AND ura.society_id = %s AND ura.source = %s
                               AND ura.status = 'active'""",
                         (role_code, uid, sid, SOURCE))
+                    # No more active offices? Revert portal role to apartment
+                    cur.execute("SELECT 1 FROM committee_offices WHERE society_id = %s AND user_id = %s AND status = 'active'", (sid, uid))
+                    if not cur.fetchone():
+                        cur.execute("UPDATE users SET role = 'apartment' WHERE id = %s AND society_id = %s AND role = 'admin'", (uid, sid))
             _audit(cur, "committee.end", oid, {"office": office["office_code"], "user_id": uid, "reason": why})
     except Exception as exc:  # noqa: BLE001
         return False, _db_message(exc)

@@ -29,7 +29,7 @@ LINKABLE = ("noc", "agreement", "minutes", "expense", "fund_withdrawal")   # rec
 
 # Defaults (the plan's "planned signers"); a society overrides them in signer_policy.
 DEFAULT_POLICY = {
-    "noc":             {"eligible": ["secretary"], "required": ["secretary"], "min": 1},
+    "noc":             {"eligible": ["secretary", "joint_secretary"], "required": ["secretary"], "min": 1},
     "agreement":       {"eligible": ["president", "secretary", "treasurer", "platform"], "required": ["president", "secretary", "treasurer", "platform"], "min": 4},
     "stepup_change":   {"eligible": ["president", "secretary", "treasurer"], "required": ["president", "secretary", "treasurer"], "min": 3},
     "adviser_appointment": {"eligible": ["president", "secretary", "treasurer"], "required": ["president", "secretary", "treasurer"], "min": 3},
