@@ -333,7 +333,7 @@ KPI_CARDS = {
         "query": """
             SELECT COUNT(DISTINCT user_id) AS v
             FROM vendor_passes
-            WHERE society_id=%s AND status='active' AND valid_until>=CURRENT_DATE
+            WHERE society_id=%s AND status='confirmed' AND valid_until>=CURRENT_DATE
         """,
         "params": 1, "format": "number",
         "icon": "fa-id-card", "color": "#b98a07",
