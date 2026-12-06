@@ -338,7 +338,10 @@ def _handle_list_confirm(entity, pk, sid, store, auth):
         # Flask-Login session, falling back to auth-store only if no server
         # session exists yet (see app/security/audit_context.py).
         user_id = get_current_user_id()
-        ok, msg = loaders.verify_receipt(int(pk), confirmed_by=user_id)
+        _receipt_post_gate(int(pk))
+        ok, msg = loaders.verify_receipt(int(pk), confirmed_by=user_id, society_id=get_current_society_id())
+        if ok:
+            _notify_receipt_verified(int(pk))
     except Exception as e:  # noqa: BLE001
         ok, msg = False, error_toast(e, "Unable to confirm this record.")["message"]
     if ok:
@@ -1438,7 +1441,10 @@ def register_drilldown_callbacks(app):
                     toast = {"_toast": {"type": "error", "message": "Only society admin can confirm"}}
                     return store, content, bc, {"display": "none"}, toast
                 user_id = get_current_user_id()
-                ok, msg = loaders.verify_receipt(int(pk), confirmed_by=user_id)
+                _receipt_post_gate(int(pk))
+                ok, msg = loaders.verify_receipt(int(pk), confirmed_by=user_id, society_id=get_current_society_id())
+                if ok:
+                    _notify_receipt_verified(int(pk))
                 # BUGFIX: loaders.verify_receipt embeds a [[receipt:<id>]]
                 # marker in msg (used below to navigate), but it was never
                 # stripped before going into the toast — the success toast
@@ -4151,7 +4157,10 @@ def _save_entity_impl(entity, card_id, data):
         if entity == "event":           return _save_event(db, data, sid, is_edit, pk)
         if entity == "concern":         return _save_concern(db, data, sid, is_edit, pk)
         if entity == "channel":         return _save_channel(db, data, sid, is_edit, pk)
-        if entity == "receipt":         return _save_receipt_v3(db, data, sid)
+        if entity == "receipt":
+            if is_edit:
+                return False, "A receipt cannot be edited. Cancel it and record a corrected receipt.", None
+            return _save_receipt_v3(db, data, sid)
         if entity == "expense":         return _save_expense_v3(db, data, sid)
         if entity == "asset":           return _save_asset(db, data, sid, is_edit, pk)
         if entity == "gate_log":        return _save_gate_log(db, data, sid)
@@ -4230,6 +4239,47 @@ def _save_patrol_location(db, data, sid, is_edit, pk):
 # 2.  NEW: Receipt save using fn_save_receipt
 # ════════════════════════════════════════════════════════════════════════════
 
+def _receipt_post_gate(receipt_id):
+    """Policy check for posting a receipt (finance.post, maker/checker aware).
+
+    Runs in shadow mode today (see SHADOW_BY_DEFAULT): a denial is audited but does not block, so
+    the staging replay can show who the capability policy would stop. The binding maker/checker and
+    tenant rules are enforced in the database by fn_verify_receipt. Never raises."""
+    try:
+        from app.security.authorization import Cap as _Cap
+        from app.security.service_guard import check as _check
+        row = db._execute(
+            "SELECT created_by FROM receipts WHERE id = %s AND society_id = %s",
+            (receipt_id, get_current_society_id()), fetch_one=True,
+        ) or {}
+        _check(_Cap.FINANCE_POST, "receipt", receipt_id, target_society_id=get_current_society_id(),
+               attributes={"maker_user_id": row.get("created_by")})
+    except Exception:  # noqa: BLE001
+        log.exception("receipt post policy check failed for %s", receipt_id)
+
+
+def _notify_receipt_verified(receipt_id):
+    """Tell the payer their payment has now been received, once the receipt is verified."""
+    try:
+        r = db._execute(
+            "SELECT society_id, entity_id, role, amount, particulars, status FROM receipts "
+            "WHERE id = %s AND society_id = %s",
+            (receipt_id, get_current_society_id()), fetch_one=True,
+        )
+        if not r or r.get("status") != "confirmed" or not r.get("entity_id"):
+            return
+        if r.get("role") not in ("apartment", "vendor"):
+            return
+        u = db._execute(
+            "SELECT id FROM users WHERE linked_id = %s AND society_id = %s AND role = %s",
+            (r["entity_id"], r["society_id"], r["role"]), fetch_one=True,
+        )
+        if u and u.get("id"):
+            PushService.notify_payment_received(u["id"], r["amount"], r["particulars"])
+    except Exception as e:  # noqa: BLE001
+        log.warning("payment-received notification failed for receipt %s: %s", receipt_id, e)
+
+
 def _notify_receipt_saved(db, sid, d, amt, particulars, use_pending):
     """
     Shared post-save notification for both fn_save_receipt and
@@ -4258,7 +4308,9 @@ def _notify_receipt_saved(db, sid, d, amt, particulars, use_pending):
                 (entity_id, sid), fetch_one=True,
             )
             payer_user_id = (payer_user or {}).get("user_id")
-        if payer_user_id:
+        # A pending receipt is not yet a received payment: the payer is notified when it is
+        # verified (_notify_receipt_verified), never at creation.
+        if payer_user_id and not use_pending:
             PushService.notify_payment_received(payer_user_id, amt, particulars)
         if use_pending:
             PushService.notify_admin_payment_recorded(sid, amt, particulars, exclude_user_id=d.get("user_id"))
@@ -4267,7 +4319,35 @@ def _notify_receipt_saved(db, sid, d, amt, particulars, use_pending):
         _report_push_problem("A notification could not be sent.")
 
 
+_RECEIPT_MODES = ("cash", "cheque", "upi", "card", "bank", "crypto", "neft", "rtgs", "imp", "other")
+# Same list as receipts_mode_check in the database (neft/rtgs/imp were missing here, so a bank transfer
+# could not be recorded at all).
+_RECEIPT_REFERENCE_FOR_MODE = {
+    "cheque": ("cheque_no", "Cheque number"),
+    "upi": ("transaction_id", "UPI transaction / UTR reference"),
+    "card": ("transaction_id", "Card transaction reference"),
+    "bank": ("transaction_id", "Bank transaction reference"),
+    "neft": ("transaction_id", "NEFT UTR reference"),
+    "rtgs": ("transaction_id", "RTGS UTR reference"),
+    "imp": ("transaction_id", "IMPS reference"),
+}
+_RECEIPT_MAX_LEN = {"particulars": 500, "cheque_no": 50, "transaction_id": 255, "source_reference": 255}
+_RECEIPT_DEFAULT_CEILING = Decimal("1000000")
+_RECEIPT_CASH_PAYER_THRESHOLD = Decimal("10000")
+
+
+def _as_date(v):
+    """date / datetime / ISO string -> date. Raises ValueError for anything else."""
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, dt_date):
+        return v
+    return dt_date.fromisoformat(str(v).strip()[:10])
+
+
 def _save_receipt_v3(db, d, sid):
+    # Every check below fails CLOSED: if a rule cannot be evaluated the receipt is refused, it is not
+    # silently let through (these used to sit inside bare `except: pass`).
     amt = d.get("amount")
     if not amt:
         return False, "Amount is required", None
@@ -4275,7 +4355,9 @@ def _save_receipt_v3(db, d, sid):
         amt = D(amt)
         if amt <= 0:
             return False, "Amount must be > 0", None
-    except (ValueError, TypeError):
+        if amt != amt.quantize(Decimal("0.01")):
+            return False, "Amount can have at most 2 decimal places", None
+    except (ValueError, TypeError, ArithmeticError):
         return False, "Invalid amount", None
 
     # ── R1: Server-set created_by; reject client-supplied user_id ──────────
@@ -4285,6 +4367,21 @@ def _save_receipt_v3(db, d, sid):
     client_user_id = d.get("user_id")
     if client_user_id is not None and str(client_user_id) != str(server_user_id):
         return False, "user_id does not match authenticated user", None
+    if sid is None:
+        return False, "No society in the current session", None
+
+    server_role = get_current_user_role()
+
+    # Capability check for the admin slice (shadow mode: audited, not blocking - see SHADOW_BY_DEFAULT).
+    if server_role == "admin":
+        try:
+            from app.security.authorization import Cap as _Cap
+            from app.security.service_guard import blocks as _blocks
+            from app.security.service_guard import check as _check
+            if _blocks(_check(_Cap.FINANCE_RECEIPT_PREPARE, "receipt", target_society_id=sid)):
+                return False, "You don't have permission to do that.", None
+        except Exception:  # noqa: BLE001
+            log.exception("receipt prepare policy check failed")
 
     acc_id = d.get("acc_id")
     if not acc_id:
@@ -4297,128 +4394,159 @@ def _save_receipt_v3(db, d, sid):
     particulars = (d.get("particulars") or d.get("acc_particulars") or "").strip()
     if not particulars:
         return False, "Particulars are required", None
-        
+
+    # ── L4: free-text length caps (match the column sizes) ─────────────────
+    cheque_no = (d.get("cheque_no") or "").strip() or None
+    transaction_id = (d.get("transaction_id") or "").strip() or None
+    source_reference = (d.get("source_reference") or "").strip() or None
+    for _field, _val in (("particulars", particulars), ("cheque_no", cheque_no),
+                         ("transaction_id", transaction_id), ("source_reference", source_reference)):
+        if _val is not None and len(_val) > _RECEIPT_MAX_LEN[_field]:
+            return False, f"{_field.replace('_', ' ').capitalize()} is too long (max {_RECEIPT_MAX_LEN[_field]} characters)", None
+
     raw_entity = d.get("entity_id")
     try:
         entity_id = int(raw_entity) if raw_entity not in (None, "") else None
     except (ValueError, TypeError):
         return False, "Invalid entity ID", None
 
-    receipt_date = d.get("receipt_date") or dt_date.today().isoformat()  # noqa: DTZ011
+    # ── Dates are parsed, not compared as strings ──────────────────────────
     try:
-        soc_info = db._execute("SELECT calc_start_date, max_receipt_amount FROM societies WHERE id = %s", (sid,), fetch_one=True)
-        if soc_info and soc_info.get("calc_start_date"):  # noqa: SIM102
-            if receipt_date < str(soc_info["calc_start_date"]):
-                return False, f"Receipt date cannot be earlier than {soc_info['calc_start_date']}", None
-    except Exception:  # noqa: BLE001, S110
-        pass
-
-    # ── R5: Date upper bound — no future dates ─────────────────────────────
-    today_iso = dt_date.today().isoformat()  # noqa: DTZ011
-    if receipt_date > today_iso:
+        receipt_date_obj = _as_date(d.get("receipt_date") or dt_date.today())  # noqa: DTZ011
+    except (ValueError, TypeError):
+        return False, "Invalid receipt date", None
+    receipt_date = receipt_date_obj.isoformat()
+    if receipt_date_obj > dt_date.today():  # noqa: DTZ011
         return False, "Receipt date cannot be in the future", None
 
-    # ── R6: Society-configurable amount ceiling ────────────────────────────
-    max_amt = 1000000
     try:
-        if soc_info and soc_info.get("max_receipt_amount") is not None:
-            max_amt = D(soc_info["max_receipt_amount"])
-    except Exception:  # noqa: BLE001, S110
-        pass
-    if amt > max_amt:
-        return False, f"Amount exceeds maximum limit (₹{max_amt:,.2f})", None
+        soc_info = db._execute(
+            "SELECT calc_start_date, max_receipt_amount FROM societies WHERE id = %s", (sid,), fetch_one=True)
+    except Exception:  # noqa: BLE001
+        log.exception("receipt: could not read society settings (society %s)", sid)
+        return False, "Could not check the society's receipt settings. Please try again.", None
+    if not soc_info:
+        return False, "Society not found", None
+    try:
+        if soc_info.get("calc_start_date") and receipt_date_obj < _as_date(soc_info["calc_start_date"]):
+            return False, f"Receipt date cannot be earlier than {soc_info['calc_start_date']}", None
+        # ── R6: Society-configurable amount ceiling ────────────────────────
+        ceiling = _RECEIPT_DEFAULT_CEILING
+        if soc_info.get("max_receipt_amount") is not None:
+            ceiling = D(soc_info["max_receipt_amount"])
+    except (ValueError, TypeError, ArithmeticError):
+        log.exception("receipt: society settings unreadable (society %s)", sid)
+        return False, "The society's receipt settings are invalid. Contact support.", None
+    if amt > ceiling:
+        return False, f"Amount exceeds maximum limit (₹{ceiling:,.2f})", None
+
+    # ── L1: closed / locked accounting period, caught here and not at verification ──
+    try:
+        lock = db._execute("SELECT fn_check_fy_lock(%s, %s) AS m", (sid, receipt_date), fetch_one=True)
+    except Exception:  # noqa: BLE001
+        log.exception("receipt: FY lock check failed (society %s)", sid)
+        return False, "Could not check the accounting period lock. Please try again.", None
+    if lock and lock.get("m"):
+        return False, lock["m"], None
 
     # ── R2: Server-validate role against actor's server-resolved role ──────
-    server_role = get_current_user_role()
     client_role = d.get("role", "other")
     _ROLE_MAP = {
         "apartment": ("apartment",),
         "vendor": ("vendor",),
         "security": ("security",),
-        "admin": ("apartment", "vendor", "security", "assets", "other"),
-        "master": ("apartment", "vendor", "security", "assets", "other"),
+        "admin": ("apartment", "vendor", "security", "assets", "deposits", "other"),
+        "master": ("apartment", "vendor", "security", "assets", "deposits", "other"),
     }
     allowed_roles = _ROLE_MAP.get(server_role or "other", ("other",))
     if client_role not in allowed_roles:
         return False, f"Role '{client_role}' not permitted for this user", None
 
-    # ── R3: Server-validate mode against allowlist ─────────────────────────
+    # ── R3: Server-validate mode against the same allowlist as the database ─
     client_mode = d.get("mode", "cash")
-    _VALID_MODES = ("cash", "cheque", "upi", "card", "bank", "crypto", "other")
-    if client_mode not in _VALID_MODES:
+    if client_mode not in _RECEIPT_MODES:
         return False, f"Invalid payment mode '{client_mode}'", None
 
-    # ── R7: Duplicate receipt detection within 24 hours ────────────────────
-    if entity_id is not None:
-        try:
-            dup = db._execute(
-                """SELECT COUNT(*) AS n FROM receipts
-                   WHERE society_id = %s AND entity_id = %s AND role = %s
-                     AND receipt_date = %s AND amount = %s AND particulars = %s
-                     AND status <> 'cancelled'
-                     AND created_at >= NOW() - INTERVAL '24 hours'""",
-                (sid, entity_id, client_role, receipt_date, amt, particulars), fetch_one=True,
-            )
-            if dup and dup.get("n", 0) > 0:
-                return False, "Duplicate receipt detected: same entity, amount, date, and particulars within 24 hours", None
-        except Exception:  # noqa: BLE001, S110
-            pass
+    # ── M4: non-cash receipts must carry their payment reference ───────────
+    needs = _RECEIPT_REFERENCE_FOR_MODE.get(client_mode)
+    if needs and not {"cheque_no": cheque_no, "transaction_id": transaction_id}[needs[0]]:
+        return False, f"{needs[1]} is required for {client_mode.upper()} payments", None
 
+    # ── L2: a sizeable cash receipt must say who paid (the s.186 daily cash total is per payer) ──
+    if client_mode == "cash" and amt >= _RECEIPT_CASH_PAYER_THRESHOLD and entity_id is None and not source_reference:
+        return False, ("Cash receipts of ₹10,000 or more need a payer: pick the apartment, vendor or "
+                       "staff member, or enter the payer's name in Source reference."), None
+
+    # ── M1: server-side account rules (income / fund account, not bank, not inactive) ──
+    ok_acc, why_acc = _validate_transaction_account(db, acc_id, sid, "receipt", role=client_role)
+    if not ok_acc:
+        return False, why_acc, None
+
+    # Duplicate detection (same payer/amount/date/particulars in 24h, same bank reference) and the
+    # concurrency lock that makes it reliable now live in fn_save_receipt, in one place.
     try:
         r = db._execute(
             "SELECT * FROM fn_save_receipt(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
             (
-                sid,            # p_society_id
-                acc_id,         # p_acc_id
-                particulars,    # p_particulars
-                amt,            # p_amount
-                entity_id,      # p_entity_id
-                client_role,    # p_role (server-validated)
-                client_mode,    # p_mode (server-validated)
+                sid,               # p_society_id
+                acc_id,            # p_acc_id
+                particulars,       # p_particulars
+                amt,               # p_amount
+                entity_id,         # p_entity_id
+                client_role,       # p_role (server-validated)
+                client_mode,       # p_mode (server-validated)
                 receipt_date,
-                server_user_id, # p_created_by (server-set)
-                d.get("cheque_no"),
-                d.get("transaction_id"),
-                d.get("source_reference"),
+                server_user_id,    # p_created_by (server-set)
+                cheque_no,
+                transaction_id,
+                source_reference,
             ),
             fetch_one=True,
         )
-        receipt_id = (r or {}).get("receipt_id")
-        receipt_status = (r or {}).get("status", "unknown")
-        cash_warning = (r or {}).get("cash_warning")
-        _notify_receipt_saved(db, sid, d, amt, particulars, use_pending=(receipt_status == 'pending'))
-
-        # ── R8: Audit events write ─────────────────────────────────────────
-        try:
-            from app.security.service_guard import audit_event as _audit_event
-            _audit_event(
-                db, sid, server_user_id, server_role or "unknown",
-                action="receipt_create",
-                resource_type="receipts",
-                resource_id=str(receipt_id) if receipt_id else None,
-                after_value={
-                    "amount": str(amt),
-                    "particulars": particulars,
-                    "entity_id": entity_id,
-                    "role": client_role,
-                    "mode": client_mode,
-                    "receipt_date": receipt_date,
-                    "status": receipt_status,
-                },
-                source="app",
-            )
-        except Exception:  # noqa: BLE001, S110
-            pass
-
-        if receipt_status == 'confirmed':
-            msg = f"Receipt of ₹{amt:,.2f} saved and confirmed [[receipt:{receipt_id}]]"
-        else:
-            msg = f"Receipt of ₹{amt:,.2f} saved — pending admin verification [[receipt:{receipt_id}]]"
-        if cash_warning:
-            msg += f" ⚠️ {cash_warning}"
-        return True, msg, receipt_id
     except Exception as e:  # noqa: BLE001
         return False, _clean_pg_error(e), None
+
+    receipt_id = (r or {}).get("receipt_id")
+    receipt_status = (r or {}).get("status", "unknown")
+    cash_warning = (r or {}).get("cash_warning")
+    _notify_receipt_saved(db, sid, d, amt, particulars, use_pending=(receipt_status == 'pending'))
+
+    # ── R8: Audit event. The call used the wrong signature before (positional db/sid/user, an
+    # `after_value=` keyword), raised TypeError into a bare `except: pass`, and so no receipt
+    # creation was ever audited. A failed audit write is now logged and shown to the user. ──
+    audit_failed = False
+    try:
+        from app.security.authorization import Cap as _Cap
+        from app.security.service_guard import audit_event as _audit_event
+        audit_failed = not _audit_event(
+            "receipt.create", "receipt", receipt_id,
+            after={
+                "amount": str(amt),
+                "particulars": particulars,
+                "entity_id": entity_id,
+                "role": client_role,
+                "mode": client_mode,
+                "receipt_date": receipt_date,
+                "status": receipt_status,
+            },
+            permission_used=_Cap.FINANCE_RECEIPT_PREPARE,
+            actor_role=server_role or "unknown",
+            society_id=sid,
+            source="app",
+        )
+    except Exception:  # noqa: BLE001
+        log.exception("audit write failed for receipt.create %s", receipt_id)
+        audit_failed = True
+
+    if receipt_status == 'confirmed':
+        msg = f"Receipt of ₹{amt:,.2f} saved and confirmed [[receipt:{receipt_id}]]"
+    else:
+        msg = f"Receipt of ₹{amt:,.2f} saved — pending admin verification [[receipt:{receipt_id}]]"
+    if cash_warning:
+        msg += f" ⚠️ {cash_warning}"
+    if audit_failed:
+        msg += " ⚠️ The audit trail entry could not be written. Please tell your platform operator."
+    return True, msg, receipt_id
 
 # ════════════════════════════════════════════════════════════════════════════
 # 3.  NEW: Expense save using fn_save_expense
@@ -6793,26 +6921,38 @@ def _get_account_by_name(society_id, account_name):
 #     Handles drcr_account = '' (empty string) identically to NULL.
 # ════════════════════════════════════════════════════════════════════════════
 
-def _validate_transaction_account(db, acc_id, society_id, transaction_type):
+def _validate_transaction_account(db, acc_id, society_id, transaction_type, role=None):
     """
-    Validate account for receipt/expense.
-    drcr_account = 'Cr'   → income  → allowed for receipts, blocked for expenses
-    drcr_account = 'Dr'   → expense → allowed for expenses, blocked for receipts
-    drcr_account = NULL or '' → balance-sheet / asset → allowed for BOTH
+    Validate account for receipt/expense (called from _save_receipt_v3; the same rules are
+    enforced again inside fn_save_receipt, so a crafted request cannot skip them).
+    drcr_account = 'Cr'   → income / fund  → allowed for receipts, blocked for expenses
+    drcr_account = 'Dr'   → expense        → allowed for expenses, blocked for receipts
+    drcr_account = NULL or '' → balance-sheet account → for a RECEIPT only with role 'deposits' or
+                                'assets'; never the society's own bank account; inactive refused.
     """
     try:
         acc = db._execute(
-            "SELECT id, name, drcr_account FROM accounts WHERE id=%s AND society_id=%s",
+            "SELECT a.id, a.name, a.drcr_account, a.is_active, s.primary_bank_account_id "
+            "FROM accounts a JOIN societies s ON s.id = a.society_id "
+            "WHERE a.id=%s AND a.society_id=%s",
             (acc_id, society_id), fetch_one=True,
         )
         if not acc:
             return False, "Invalid account for this society"
 
-        drcr = acc.get("drcr_account") or ""   # '' and None both mean "both sides ok"
+        drcr = acc.get("drcr_account") or ""
         name = acc.get("name")
+        if acc.get("is_active") is False:
+            return False, f"Account '{name}' is inactive."
 
-        if transaction_type == "receipt" and drcr == "Dr":
-            return False, f"Cannot use Expense account '{name}' for receipts."
+        if transaction_type == "receipt":
+            if drcr == "Dr":
+                return False, f"Cannot use Expense account '{name}' for receipts."
+            if acc.get("primary_bank_account_id") == acc.get("id"):
+                return False, f"'{name}' is the society's bank account. Choose the income or fund account the money belongs to."
+            if drcr == "" and (role or "other") not in ("deposits", "assets"):
+                return False, (f"'{name}' is a balance-sheet account. Choose an income or fund account "
+                               "(balance-sheet accounts are for deposit and asset receipts only).")
         if transaction_type == "expense" and drcr == "Cr":
             return False, f"Cannot use Income account '{name}' for expenses."
         return True, ""

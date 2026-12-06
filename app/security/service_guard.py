@@ -71,6 +71,12 @@ SHADOW_BY_DEFAULT: frozenset[str] = frozenset({
     # opened to them in 2026-08. Shadow first, enforce after a staging replay.
     # Tenant isolation does NOT depend on these: it is enforced regardless of mode.
     Cap.FINANCE_SELF_VIEW, Cap.CONCERN_CREATE, Cap.EVENT_TICKET_PURCHASE,
+    # Admin receipt slice. DEFAULT_CAPABILITIES gives the finance capabilities to the accountant,
+    # not to society_admin, but the admin portal still creates and verifies receipts today. Shadow
+    # records who the policy would deny; switch to enforce (ESTATEHUB_AUTHZ_MODE_FINANCE=enforce)
+    # once the admin/accountant split is decided. Tenant isolation and the maker/checker rule are
+    # enforced in the database (fn_verify_receipt) regardless of this mode.
+    Cap.FINANCE_RECEIPT_PREPARE, Cap.FINANCE_POST,
 })
 
 

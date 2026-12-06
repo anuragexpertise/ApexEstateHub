@@ -4190,6 +4190,17 @@ BEGIN
                 v_entity_name := COALESCE(NEW.entity_id::TEXT, '');
             END IF;
 
+            -- RCP-L3: serialise issuance per (society, account) chain and keep confirmed_at strictly
+            -- increasing inside it, so two simultaneous verifications cannot share one predecessor.
+            PERFORM pg_advisory_xact_lock(hashtext('receipt_chain'),
+                                          hashtext(NEW.society_id::TEXT || ':' || COALESCE(NEW.acc_id::TEXT, '0')));
+            NEW.confirmed_at := GREATEST(
+                COALESCE(NEW.confirmed_at, clock_timestamp()::TIMESTAMP),
+                COALESCE((SELECT MAX(r.confirmed_at) FROM receipts r
+                           WHERE r.society_id = NEW.society_id AND r.acc_id = NEW.acc_id
+                             AND r.status = 'confirmed' AND r.receipt_number IS NOT NULL
+                             AND r.id <> NEW.id), '-infinity'::TIMESTAMP) + INTERVAL '1 microsecond');
+
             v_chain_seed := ENCODE(DIGEST(
                 NEW.society_id::TEXT || '|' || COALESCE(NEW.acc_id::TEXT,'0') || '|' || 'APEX_RECEIPT_V1',
                 'sha256'), 'hex');
@@ -4255,6 +4266,17 @@ BEGIN
             ELSE
                 v_entity_name := COALESCE(NEW.entity_id::TEXT, '');
             END IF;
+
+            -- RCP-L3: serialise issuance per (society, account) chain and keep confirmed_at strictly
+            -- increasing inside it, so two simultaneous verifications cannot share one predecessor.
+            PERFORM pg_advisory_xact_lock(hashtext('receipt_chain'),
+                                          hashtext(NEW.society_id::TEXT || ':' || COALESCE(NEW.acc_id::TEXT, '0')));
+            NEW.confirmed_at := GREATEST(
+                COALESCE(NEW.confirmed_at, clock_timestamp()::TIMESTAMP),
+                COALESCE((SELECT MAX(r.confirmed_at) FROM receipts r
+                           WHERE r.society_id = NEW.society_id AND r.acc_id = NEW.acc_id
+                             AND r.status = 'confirmed' AND r.receipt_number IS NOT NULL
+                             AND r.id <> NEW.id), '-infinity'::TIMESTAMP) + INTERVAL '1 microsecond');
 
             v_chain_seed := ENCODE(DIGEST(
                 NEW.society_id::TEXT || '|' || COALESCE(NEW.acc_id::TEXT,'0') || '|' || 'APEX_RECEIPT_V1',
@@ -5755,7 +5777,8 @@ $$;
 CREATE OR REPLACE FUNCTION fn_verify_receipt(
     p_receipt_id   INT,
     p_confirmed_by INT,
-    p_mode         VARCHAR DEFAULT NULL
+    p_mode         VARCHAR DEFAULT NULL,
+    p_society_id   INT     DEFAULT NULL
 )
 RETURNS TABLE(receipt_id INT, receipt_number VARCHAR(64), msg TEXT)
 LANGUAGE plpgsql AS $$
@@ -5766,14 +5789,57 @@ DECLARE
     v_bank_acc INT;
     v_mode VARCHAR(20);
     v_number VARCHAR(64);
+    v_other_checkers INT;
 BEGIN
-    SELECT * INTO v_rec FROM receipts WHERE id = p_receipt_id FOR UPDATE;
+    -- RCP-H1: when the caller's society is supplied (the application always supplies it) the receipt
+    -- must belong to it; a receipt of another society looks exactly like a missing one.
+    -- p_society_id stays optional only for internal SQL callers (fn_verify_event_ticket).
+    IF p_society_id IS NOT NULL THEN
+        SELECT * INTO v_rec FROM receipts WHERE id = p_receipt_id AND society_id = p_society_id FOR UPDATE;
+    ELSE
+        SELECT * INTO v_rec FROM receipts WHERE id = p_receipt_id FOR UPDATE;
+    END IF;
     IF NOT FOUND    THEN receipt_id := p_receipt_id; receipt_number := NULL; msg := 'Error: Receipt not found'; RETURN NEXT; RETURN; END IF;
     IF v_rec.status = 'confirmed'  THEN receipt_id := p_receipt_id; receipt_number := v_rec.receipt_number; msg := 'Already confirmed'; RETURN NEXT; RETURN; END IF;
     IF v_rec.status = 'cancelled'  THEN receipt_id := p_receipt_id; receipt_number := v_rec.receipt_number; msg := 'Error: Receipt is cancelled'; RETURN NEXT; RETURN; END IF;
     IF v_rec.acc_id IS NULL        THEN receipt_id := p_receipt_id; receipt_number := v_rec.receipt_number; msg := 'Error: No income account on this receipt'; RETURN NEXT; RETURN; END IF;
 
+    IF p_society_id IS NOT NULL THEN
+        -- The verifier must be an active admin or accountant of this society.
+        IF NOT EXISTS (SELECT 1 FROM users u
+                        WHERE u.id = p_confirmed_by AND u.society_id = v_rec.society_id
+                          AND u.active AND u.role IN ('admin', 'accountant')) THEN
+            receipt_id := p_receipt_id; receipt_number := v_rec.receipt_number;
+            msg := 'Error: the verifier is not an active admin or accountant of this society';
+            RETURN NEXT; RETURN;
+        END IF;
+
+        -- RCP-H2: maker-checker. The user who created a receipt may not verify it, unless the society has
+        -- nobody else who could (a sole admin); that case is allowed but recorded as a compliance flag.
+        IF v_rec.created_by IS NOT NULL AND v_rec.created_by = p_confirmed_by THEN
+            SELECT COUNT(*) INTO v_other_checkers
+              FROM users u
+             WHERE u.society_id = v_rec.society_id AND u.active
+               AND u.role IN ('admin', 'accountant') AND u.id <> p_confirmed_by;
+            IF v_other_checkers > 0 THEN
+                receipt_id := p_receipt_id; receipt_number := v_rec.receipt_number;
+                msg := 'Error: separation of duties - another admin or the accountant must verify a receipt you created';
+                RETURN NEXT; RETURN;
+            END IF;
+            INSERT INTO compliance_flags (society_id, rule_code, source_table, source_id, detail)
+            VALUES (v_rec.society_id, 'SELF_VERIFIED_RECEIPT', 'receipts', v_rec.id,
+                    'Receipt created and verified by the same user; the society has no other active verifier.')
+            ON CONFLICT (source_table, source_id, rule_code) DO NOTHING;
+        END IF;
+    END IF;
+
     v_mode := COALESCE(p_mode, v_rec.mode);
+    -- RCP-M3: the mode used to post must be one the receipts table accepts.
+    IF v_mode IS NULL OR NOT (v_mode = ANY (ARRAY['cash','cheque','upi','card','bank','crypto','neft','rtgs','imp','other'])) THEN
+        receipt_id := p_receipt_id; receipt_number := v_rec.receipt_number;
+        msg := 'Error: invalid payment mode ' || COALESCE(v_mode, '(none)');
+        RETURN NEXT; RETURN;
+    END IF;
     -- C-01: a receipt entered as UPI/cheque but confirmed as cash never met the
     -- insert-time check, so test it here (excluding the receipt itself).
     IF v_mode = 'cash' AND v_rec.mode IS DISTINCT FROM 'cash'
@@ -5816,8 +5882,11 @@ BEGIN
         );
     END IF;
 
+    -- RCP-M3: write the mode actually used back to the receipt in the same statement that confirms it,
+    -- so the printed receipt, the receipt hash and the ledger all show the same mode.
     UPDATE receipts
     SET status       = 'confirmed',
+        mode         = v_mode,
         confirmed_by = p_confirmed_by,
         confirmed_at = NOW()
     WHERE id = p_receipt_id;
@@ -7874,6 +7943,8 @@ DECLARE
     v_status     VARCHAR(20);
     v_cash_warning TEXT;
     v_dup_count  INT;
+    v_active     BOOLEAN;
+    v_primary_bank INT;
 BEGIN
     IF p_amount IS NULL OR p_amount <= 0 THEN RAISE EXCEPTION 'Amount must be > 0'; END IF;
     IF p_acc_id IS NULL THEN RAISE EXCEPTION 'acc_id is required'; END IF;
@@ -7892,10 +7963,21 @@ BEGIN
         v_cash_warning := 'Cash receipt >= Rs 20,000 - if this is a loan or deposit, the cash-acceptance limit for loans/deposits may apply.';
     END IF;
 
-    SELECT drcr_account INTO v_drcr FROM accounts WHERE id = p_acc_id AND society_id = p_society_id;
+    SELECT drcr_account, is_active INTO v_drcr, v_active FROM accounts WHERE id = p_acc_id AND society_id = p_society_id;
     IF NOT FOUND THEN RAISE EXCEPTION 'Account % not found for this society', p_acc_id; END IF;
     IF v_drcr = 'Dr' THEN
         RAISE EXCEPTION 'Account % is a Dr (expense) account — use fn_save_expense for expenses', p_acc_id;
+    END IF;
+    -- RCP-M1: server-side account rules (previously only the form's account picker limited this).
+    IF NOT COALESCE(v_active, TRUE) THEN
+        RAISE EXCEPTION 'Account % is inactive', p_acc_id;
+    END IF;
+    SELECT primary_bank_account_id INTO v_primary_bank FROM societies WHERE id = p_society_id;
+    IF v_primary_bank IS NOT NULL AND v_primary_bank = p_acc_id THEN
+        RAISE EXCEPTION 'Account % is the society bank account; a receipt must credit an income or fund account', p_acc_id;
+    END IF;
+    IF COALESCE(v_drcr, '') = '' AND COALESCE(p_role, 'other') NOT IN ('deposits', 'assets') THEN
+        RAISE EXCEPTION 'Account % is a balance-sheet account; a receipt must credit an income or fund account (balance-sheet accounts are allowed only for deposits and asset receipts)', p_acc_id;
     END IF;
 
     -- SECURITY FIX: Verify entity_id belongs to p_society_id to prevent cross-tenant IDOR
@@ -7925,19 +8007,35 @@ BEGIN
     END IF;
 
     -- R7: Duplicate receipt detection within 24 hours.
-    IF p_entity_id IS NOT NULL THEN
+    -- RCP-M5: serialise concurrent identical submissions (double click) with an advisory lock, and
+    -- also cover receipts that have no payer (entity_id NULL), which the old check skipped.
+    PERFORM pg_advisory_xact_lock(
+        hashtext('receipt_dup'),
+        hashtext(p_society_id::TEXT || '|' || COALESCE(p_entity_id::TEXT, '') || '|' || COALESCE(p_role, '')
+                 || '|' || p_receipt_date::TEXT || '|' || p_amount::TEXT));
+    SELECT COUNT(*) INTO v_dup_count
+      FROM receipts r
+     WHERE r.society_id      = p_society_id
+       AND r.entity_id       IS NOT DISTINCT FROM p_entity_id
+       AND r.role            IS NOT DISTINCT FROM p_role
+       AND r.receipt_date    = p_receipt_date
+       AND r.amount          = p_amount
+       AND r.particulars     = p_particulars
+       AND r.created_at >= NOW() - INTERVAL '24 hours'
+       AND r.status <> 'cancelled';
+    IF v_dup_count > 0 THEN
+        RAISE EXCEPTION 'Duplicate receipt detected: same entity, amount, date, and particulars within 24 hours' USING ERRCODE = 'check_violation';
+    END IF;
+
+    -- RCP-M4: the same bank reference (UTR / transaction id) cannot be credited twice.
+    IF COALESCE(TRIM(p_trx_id), '') <> '' THEN
         SELECT COUNT(*) INTO v_dup_count
           FROM receipts r
-         WHERE r.society_id      = p_society_id
-           AND r.entity_id       = p_entity_id
-           AND r.role            = p_role
-           AND r.receipt_date    = p_receipt_date
-           AND r.amount          = p_amount
-           AND r.particulars     = p_particulars
-           AND r.created_at >= NOW() - INTERVAL '24 hours'
+         WHERE r.society_id = p_society_id
+           AND r.transaction_id = p_trx_id
            AND r.status <> 'cancelled';
         IF v_dup_count > 0 THEN
-            RAISE EXCEPTION 'Duplicate receipt detected: same entity, amount, date, and particulars within 24 hours' USING ERRCODE = 'check_violation';
+            RAISE EXCEPTION 'A receipt with transaction reference % already exists', p_trx_id USING ERRCODE = 'check_violation';
         END IF;
     END IF;
 

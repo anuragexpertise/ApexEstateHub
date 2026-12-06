@@ -113,6 +113,10 @@ _PORTAL_PERMS: dict[tuple[str, str], set[str]] = {
     # Edit/Delete buttons that would only ever fail. "new" is kept — it's
     # the "+ New" shortcut into the receipt form, a deliberate convenience.
     ("admin", "cashbook"):     {"view", "new"},
+    # Receipts: a posted receipt is frozen by trg_source_doc_guard, and the save handler has no
+    # edit path (it used to insert a SECOND receipt on "Edit"). Admin may record, view and cancel
+    # (delete = cancel, see loaders.delete_entity); a wrong receipt is cancelled and re-entered.
+    ("admin", "receipts"):     {"view", "new", "delete"},
     ("admin", "accounts"):     {"view", "edit", "delete", "new"},
     # Channels: admin creates; subscribe/trigger/approve-deny go through
     # profile actions with server-side guards (alert_service.py).
@@ -1202,7 +1206,12 @@ def render_list_card(card_id: str, title: str, icon: str,
                                "borderRadius": "7px"},
                     ),
                     id={"type": "list-delete", "entity": entity, "pk": pk_val},
-                    message=f"Delete this {_delete_label}? This cannot be undone.",
+                    message=(
+                        "Cancel this receipt? A receipt that is already confirmed is reversed in the ledger "
+                        "(a reversal entry is posted); it is not erased."
+                        if entity == "receipts"
+                        else f"Delete this {_delete_label}? This cannot be undone."
+                    ),
                 ))
 
             if entity == "receipts" and role == "admin" and row_dict.get("status") == "pending":

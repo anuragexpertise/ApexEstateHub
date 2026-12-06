@@ -2977,7 +2977,7 @@ def check_noc_eligibility(apartment_id: int) -> dict:
 # DELETE ENTITY
 # ════════════════════════════════════════════════════════════════════════════
 
-def delete_entity(entity_plural: str, pk, society_id=None) -> tuple[bool, str]:
+def delete_entity(entity_plural: str, pk, society_id=None, reason: str | None = None) -> tuple[bool, str]:
     # NOTE (2026-09 bugfix, unrelated to the admin-only created_by/updated_by
     # removal elsewhere in this codebase): apartments, receipts, expenses,
     # receivables, payables, and societies have never had an updated_by
@@ -3033,11 +3033,44 @@ def delete_entity(entity_plural: str, pk, society_id=None) -> tuple[bool, str]:
             return True, "Concern closed"
 
         if entity_plural == "receipts":
+            if society_id is None:
+                return False, "No society in the current session"
+            rec = db._execute(
+                "SELECT id, status, amount, receipt_date, reconciled_at FROM receipts "
+                "WHERE id=%s AND society_id=%s",
+                (pk, society_id), fetch_one=True,
+            )
+            if not rec:
+                return False, "Receipt not found"
+            if rec["status"] == "cancelled":
+                return False, "This receipt is already cancelled"
+            if rec["status"] not in ("pending", "confirmed"):
+                return False, f"A {rec['status']} receipt cannot be cancelled"
+            if rec.get("reconciled_at"):
+                return False, ("This receipt has been matched to a bank statement line. "
+                               "Undo the bank reconciliation before cancelling it.")
+            if rec["status"] == "confirmed":
+                # A confirmed receipt is cancelled by a reversal journal dated today, so today's
+                # period must be open. Say so plainly instead of surfacing the trigger's error.
+                lock = db._execute("SELECT fn_check_fy_lock(%s, CURRENT_DATE) AS m", (society_id,), fetch_one=True)
+                if lock and lock.get("m"):
+                    return False, lock["m"]
             db._execute(
-                "UPDATE receipts SET status='cancelled' WHERE id=%s AND society_id=%s",
+                "UPDATE receipts SET status='cancelled' "
+                "WHERE id=%s AND society_id=%s AND status IN ('pending','confirmed')",
                 (pk, society_id),
             )
-            return True, "Receipt cancelled"
+            try:
+                from app.security.service_guard import audit_event as _audit_event
+                _audit_event(
+                    "receipt.cancel", "receipt", pk,
+                    before={"status": rec["status"], "amount": str(rec["amount"])},
+                    after={"status": "cancelled"}, reason=reason, society_id=society_id,
+                )
+            except Exception:  # noqa: BLE001
+                import logging
+                logging.getLogger(__name__).exception("audit write failed for receipt.cancel %s", pk)
+            return True, "Receipt cancelled" + (" (reversal posted)" if rec["status"] == "confirmed" else "")
 
         if entity_plural == "expenses":
             db._execute(
@@ -3283,8 +3316,13 @@ def load_vendor_pass_rates(vendor_user_id: int, society_id: int) -> dict:
 # VERIFY RECEIPT
 # ════════════════════════════════════════════════════════════════════════════
 
-def verify_receipt(receipt_id: int, confirmed_by: int, mode: str | None = None) -> tuple[bool, str]:
+def verify_receipt(receipt_id: int, confirmed_by: int, mode: str | None = None,
+                   society_id: int | None = None) -> tuple[bool, str]:
     """Admin verifies a pending receipt (created by security) → posts to transactions.
+
+    The receipt must belong to the caller's society. ``society_id`` defaults to the society of the
+    server-side session, never to anything the browser sent, so no caller can verify another
+    society's receipt (the database function enforces the same rule).
 
     Self-reported apartment FIFO due payments (from fn_report_apartment_payment_fifo)
     are also stored as pending `receipts` rows, but they must be confirmed via
@@ -3296,9 +3334,15 @@ def verify_receipt(receipt_id: int, confirmed_by: int, mode: str | None = None) 
     (see fn_report_apartment_payment_fifo).
     """
     try:
+        if society_id is None:
+            from app.security.audit_context import get_current_society_id
+            society_id = get_current_society_id()
+        if society_id is None:
+            return False, "Error: no society in the current session"
         marker = db._execute(
-            "SELECT role, acc_id, source_reference FROM receipts WHERE id = %s AND status = 'pending'",
-            (receipt_id,), fetch_one=True,
+            "SELECT role, acc_id, source_reference FROM receipts "
+            "WHERE id = %s AND society_id = %s AND status = 'pending'",
+            (receipt_id, society_id), fetch_one=True,
         )
         if marker and marker.get("role") == "apartment" and marker.get("acc_id") is None:
             if marker.get("source_reference") and marker["source_reference"].startswith("SELECTIVE:"):
@@ -3318,18 +3362,20 @@ def verify_receipt(receipt_id: int, confirmed_by: int, mode: str | None = None) 
             return ok, msg
 
         r = db._execute(
-            "SELECT * FROM fn_verify_receipt(%s,%s,%s)",
-            (receipt_id, confirmed_by, mode),
+            "SELECT * FROM fn_verify_receipt(%s,%s,%s,%s)",
+            (receipt_id, confirmed_by, mode, society_id),
             fetch_one=True,
         )
         msg = (r or {}).get("msg", "Done")
         receipt_number = (r or {}).get("receipt_number")
         if receipt_number:
             msg = f"{msg} (SHA256: {receipt_number[:16]}...)"
+        if str(msg).lower().startswith("error"):
+            return False, msg
         msg = f"{msg} [[receipt:{receipt_id}]]"
-        return not str(msg).lower().startswith("error"), msg
+        return True, msg
     except Exception as e:  # noqa: BLE001
-        return False, str(e)
+        return False, str(e).split("\nCONTEXT:")[0].strip()
 
 # ════════════════════════════════════════════════════════════════════════════════
 # VERIFY EXPENSE
