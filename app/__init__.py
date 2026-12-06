@@ -427,6 +427,7 @@ def create_app(config_name: str | None = None) -> Flask:
         app.register_blueprint(api_bp,  url_prefix="/api")
         app.register_blueprint(web_bp)
         app.register_blueprint(scan_bp)
+        csrf.exempt(scan_bp)
         app.register_blueprint(push_bp)
         app.register_blueprint(sse_bp)
         app.register_blueprint(presumed_bp)

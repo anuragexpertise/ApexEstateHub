@@ -121,7 +121,7 @@ function qrCameraController(
     };
     var S = window._qrState;
     var INTERVAL_MS = 2000;
-    var MAX_RETRIES = 3;
+    var MAX_RETRIES = 9999;
 
     function el(id) { return document.getElementById(id); }
     function show(id) { var e=el(id); if(e) e.style.display=''; }
@@ -181,16 +181,18 @@ function qrCameraController(
             headers: { 'Content-Type': 'application/json' },
             body:    JSON.stringify({ imageData: dataUrl })
         })
-        .then(function(r){ 
-            if (r.status === 429) {
-                // Rate limited - stop camera and show message
-                S.scanning = false;
-                status('Too many scans — please wait');
-                stopCamera();
-                throw new Error('Rate limited');
-            }
-            return r.json(); 
-        })
+            .then(function(r){
+                if (r.status === 429) {
+                    S.scanning = false;
+                    status('Too many scans — please wait');
+                    stopCamera();
+                    throw new Error('Rate limited');
+                }
+                if (!r.ok) {
+                    return r.json().then(function(e){ console.warn('scan-qr HTTP', r.status, e); throw new Error(e.message || r.status); });
+                }
+                return r.json();
+            })
         .then(function(d){
             S.scanning = false;
             if (d.status === 'success' && d.qr_data) {
