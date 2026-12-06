@@ -14,9 +14,34 @@
  *    (it was staying as "Hide" after a snap).
  *  - The snap button must carry data-cam-btn so we can reach the Camera
  *    button — see renderers.py / setup_wizard.py.
+ *  - toggleCamCapture now falls back from 'environment' to any camera
+ *    (fixes desktop browsers without rear camera).
+ *  - Better error handling with user-friendly messages.
  */
 
 var _camStream = null;
+
+function _getCameraConstraints() {
+    // First try environment (back) camera, fallback to any camera
+    return [
+        { video: { facingMode: 'environment' } },
+        { video: { facingMode: 'user' } },
+        { video: true }
+    ];
+}
+
+function _tryGetUserMedia(constraintsList, index, resolve, reject) {
+    if (index >= constraintsList.length) {
+        reject(new Error('No camera available'));
+        return;
+    }
+    
+    navigator.mediaDevices.getUserMedia(constraintsList[index])
+        .then(resolve)
+        .catch(function() {
+            _tryGetUserMedia(constraintsList, index + 1, resolve, reject);
+        });
+}
 
 function toggleCamCapture(btn) {
     var vidId  = btn.getAttribute('data-cam-video');
@@ -35,16 +60,30 @@ function toggleCamCapture(btn) {
         return;
     }
 
-    navigator.mediaDevices
-        .getUserMedia({ video: { facingMode: 'environment' } })
-        .then(function(stream) {
+    // Check for HTTPS requirement
+    var isSecure = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    if (!isSecure) {
+        alert('Camera requires HTTPS. Please access the app via HTTPS or localhost.');
+        return;
+    }
+
+    var constraintsList = _getCameraConstraints();
+    _tryGetUserMedia(constraintsList, 0,
+        function(stream) {
             _camStream = stream;
             if (vid) { vid.srcObject = stream; vid.style.display = 'block'; }
             if (snap) snap.style.display = 'inline-block';
             if (stop) stop.style.display = 'inline-block';
             btn.innerHTML = '<i class="fas fa-camera-slash me-1"></i>Hide';
-        })
-        .catch(function(e) { alert('Camera error: ' + e.message); });
+        },
+        function(e) { 
+            var msg = 'Camera error: ' + e.message;
+            if (e.name === 'NotAllowedError') msg = 'Camera permission denied. Please allow camera access in browser settings.';
+            else if (e.name === 'NotFoundError') msg = 'No camera found on this device.';
+            else if (e.name === 'NotReadableError') msg = 'Camera is busy or in use by another application.';
+            alert(msg); 
+        }
+    );
 }
 
 function snapCamCapture(btn) {

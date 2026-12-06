@@ -116,10 +116,12 @@ function qrCameraController(
 
     window._qrState = window._qrState || {
         stream: null, intervalId: null, mode: null,
-        torch: false, facing: 'environment', active: false, scanning: false
+        torch: false, facing: 'environment', active: false, scanning: false,
+        retryCount: 0, lastError: null
     };
     var S = window._qrState;
-    var INTERVAL_MS = 800;
+    var INTERVAL_MS = 2000;
+    var MAX_RETRIES = 3;
 
     function el(id) { return document.getElementById(id); }
     function show(id) { var e=el(id); if(e) e.style.display=''; }
@@ -153,6 +155,7 @@ function qrCameraController(
         
         status('Camera off');
         S.active = false; S.mode = null; S.torch = false; S.scanning = false;
+        S.retryCount = 0;  // Reset retry count on stop
     }
 
         function captureAndSend() {
@@ -178,7 +181,16 @@ function qrCameraController(
             headers: { 'Content-Type': 'application/json' },
             body:    JSON.stringify({ imageData: dataUrl })
         })
-        .then(function(r){ return r.json(); })
+        .then(function(r){ 
+            if (r.status === 429) {
+                // Rate limited - stop camera and show message
+                S.scanning = false;
+                status('Too many scans — please wait');
+                stopCamera();
+                throw new Error('Rate limited');
+            }
+            return r.json(); 
+        })
         .then(function(d){
             S.scanning = false;
             if (d.status === 'success' && d.qr_data) {
@@ -218,15 +230,23 @@ function qrCameraController(
         })
         .catch(function(err){
             S.scanning = false;
+            // Skip if we already handled rate limiting
+            if (err.message === 'Rate limited') return;
+            
             console.warn('scan-qr error:', err);
-            // Previously silent: a guard at the gate with a flaky connection
-            // saw the camera preview keep running with no indication scans
-            // were failing. Reuse the same status() line used for camera
-            // errors elsewhere in this file so the failure is visible.
+            
+            // Handle network/server errors with retry logic
             if (!navigator.onLine) {
                 status('No network connection — scan paused');
+            } else if (S.retryCount < MAX_RETRIES) {
+                S.retryCount++;
+                status('Connection lost — retrying (' + S.retryCount + '/' + MAX_RETRIES + ')…');
+                // Retry after a short delay
+                setTimeout(captureAndSend, 1000);
             } else {
-                status('Connection lost — retrying…');
+                status('Connection lost — max retries reached. Click Stop then Start to retry.');
+                S.retryCount = 0; // Reset for next session
+                stopCamera();
             }
         });
     }
@@ -253,6 +273,7 @@ function qrCameraController(
         S.mode = mode;
         S.facing = facing || 'environment';
         S.active = true;
+        S.retryCount = 0;  // Reset retry count on new camera session
         status('Requesting camera...');
         hide('qr-result');
 
@@ -313,6 +334,7 @@ function qrCameraController(
                 navigator.mediaDevices.getUserMedia({ video: true, audio: false })
                 .then(function(s2){
                     S.stream = s2; S.active = true;
+                    S.retryCount = 0;  // Reset retry count on fallback success
                     var vid = el('qr-video');
                     if (vid) {
                         vid.srcObject = s2;
