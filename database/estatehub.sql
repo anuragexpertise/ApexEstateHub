@@ -4158,7 +4158,7 @@ BEGIN
         UPDATE event_tickets SET status = 'active' WHERE receipt_id = NEW.id;
         UPDATE event_ticket_items SET status = 'active'
         WHERE event_ticket_id IN (SELECT id FROM event_tickets WHERE receipt_id = NEW.id);
-        UPDATE vendor_passes SET status = 'active' WHERE receipt_id = NEW.id;
+        UPDATE vendor_passes SET status = 'confirmed' WHERE receipt_id = NEW.id;
     END IF;
     RETURN NEW;
 END;
@@ -7292,7 +7292,7 @@ BEGIN
         v_receipt_id := NULL;
     END IF;
 
-    INSERT INTO vendor_passes(
+INSERT INTO vendor_passes(
         society_id, user_id, pass_type, issued_date, valid_until, status, receipt_id, created_at
     ) VALUES (
         v_society_id, p_user_id, p_pass_type, p_issued_date, v_valid_until, v_status, v_receipt_id, NOW()
@@ -10152,15 +10152,16 @@ BEGIN
                COUNT(*)::INT   AS active_passes
         FROM vendor_passes vp
         WHERE vp.user_id = u.id
-          AND vp.status = 'active'
+          AND vp.status = 'confirmed'
           AND vp.valid_until >= CURRENT_DATE
     ) pass ON TRUE
     LEFT JOIN LATERAL (
         SELECT MAX(valid_until) AS expiry
         FROM vendor_passes vp2
-        WHERE vp2.user_id = u.id AND vp2.status = 'active'
+        WHERE vp2.user_id = u.id AND vp2.status = 'confirmed'
     ) p_pass_max ON TRUE
     WHERE v.society_id = p_society_id
+      AND COALESCE(v.active, TRUE) = TRUE
       AND (p_search IS NULL OR v.name ILIKE '%'||p_search||'%' OR u.email ILIKE '%'||p_search||'%')
       AND (p_has_passes IS NULL
            OR (p_has_passes AND COALESCE(pass.active_passes, 0) > 0)
