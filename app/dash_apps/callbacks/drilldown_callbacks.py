@@ -102,6 +102,8 @@ from database import (
 )
 from database.db_manager import db
 from database.money import D, money
+from app.services import asset_deposit_service
+from app.dash_apps.drilldown import asset_deposit_forms
 
 log = logging.getLogger(__name__)
 
@@ -1612,6 +1614,28 @@ def register_drilldown_callbacks(app):
                 )
                 hide_kpis = True
 
+            # ── Reverse a mistaken asset disposal (admin only) ─────────────────────
+            elif action == "reverse_asset_disposal":
+                store = nav_state.navigate_to(
+                    store, "form_disposal_reverse_new", "Reverse Asset Disposal",
+                    prefill={"kind": "asset", "row_id": pk}, entity_pk=pk,
+                )
+                hide_kpis = True
+
+            # ── Redeem / sell a deposit, or reverse its disposal (admin only) ──────
+            elif action == "dispose_deposit":
+                store = nav_state.navigate_to(
+                    store, "form_deposit_dispose_new", "Redeem / Sell Deposit",
+                    prefill={"deposit_id": pk, "role": "deposits"}, entity_pk=pk,
+                )
+                hide_kpis = True
+            elif action == "reverse_deposit_disposal":
+                store = nav_state.navigate_to(
+                    store, "form_disposal_reverse_new", "Reverse Deposit Disposal",
+                    prefill={"kind": "deposit", "row_id": pk}, entity_pk=pk,
+                )
+                hide_kpis = True
+
             # ── Sell vendor pass (admin portal — from vendor profile) ─────────────
             elif action == "sell_vendor_pass":
                 record = loaders.load_profile(entity, pk, sid) or {}
@@ -2072,6 +2096,9 @@ def register_drilldown_callbacks(app):
             "pay_due_bg": {"admin", "apartment"},
             "verify_receivable_amt": {"admin"},
             "asset_dispose": {"admin"}, "asset_dispose_new": {"admin"},
+            "deposit": {"admin"}, "deposit_new": {"admin"},
+            "deposit_dispose": {"admin"}, "deposit_dispose_new": {"admin"},
+            "disposal_reverse": {"admin"}, "disposal_reverse_new": {"admin"},
             "vendor_pass": {"admin", "vendor"}, "vendor_pass_new": {"admin", "vendor"},
             "event_ticket": {"admin", "apartment"}, "event_ticket_new": {"admin", "apartment"},
             "master_society": {"master"},
@@ -3847,6 +3874,38 @@ def _render_card(
                 asset = loaders.load_profile("asset", asset_id, sid_val) or {}
             return renderers.render_asset_dispose_card(asset=asset, society_id=sid_val)
 
+        # ── Deposits and disposal reversal — dedicated forms (admin only; the save re-checks) ──
+        if card_id in ("form_deposit_new", "form_deposit_dispose_new", "form_disposal_reverse_new"):
+            sid_val = filters.get("society_id")
+            if get_current_user_role() != "admin" or not sid_val:
+                return html.Div("Only the society admin can do this.", style={"color": "#de5c52", "padding": "20px"})
+            if card_id == "form_deposit_new":
+                accs = db._execute(
+                    "SELECT id, name FROM accounts WHERE society_id=%s AND is_active "
+                    "AND fn_account_in_branch(society_id, id, ARRAY['Inv','Dp']) ORDER BY id",
+                    (sid_val,), fetch_all=True) or []
+                return asset_deposit_forms.render_deposit_new_card(
+                    [{"label": a["name"], "value": a["id"]} for a in accs])
+            if card_id == "form_deposit_dispose_new":
+                dep_id = prefill.get("deposit_id") or prefill.get("id")
+                dep = db._execute(
+                    "SELECT id, deposit_name, isin, purchase_value FROM deposits "
+                    "WHERE id=%s AND society_id=%s AND NOT disposed", (dep_id, sid_val), fetch_one=True) if dep_id else None
+                inc = db._execute(
+                    "SELECT id, name FROM accounts WHERE society_id=%s AND is_active AND drcr_account='Cr' "
+                    "AND fn_account_in_branch(society_id, id, ARRAY['IncInt','SellAs']) ORDER BY id",
+                    (sid_val,), fetch_all=True) or []
+                return asset_deposit_forms.render_deposit_dispose_card(
+                    dep or {}, [{"label": a["name"], "value": a["id"]} for a in inc])
+            kind = prefill.get("kind")
+            row_id = prefill.get("row_id")
+            row = None
+            if kind in ("asset", "deposit") and row_id:
+                row = db._execute(
+                    f"SELECT id, {kind}_name FROM {kind}s WHERE id=%s AND society_id=%s AND disposed",
+                    (row_id, sid_val), fetch_one=True)
+            return asset_deposit_forms.render_disposal_reverse_card(kind, row or {})
+
         # ── NOC Print — rich-text editor with eligibility banner ──────────────
         if card_id == "form_noc_print":
             apt_id  = prefill.get("apartment_id") or prefill.get("entity_id")
@@ -4190,6 +4249,12 @@ def _save_entity_impl(entity, card_id, data):
             return _save_reject_receivable_amt(db, data, sid)
         if entity in ("asset_dispose", "asset_dispose_new"):
             return _save_asset_dispose(db, data, sid)
+        if entity in ("deposit", "deposit_new"):
+            return _save_deposit(db, data, sid)
+        if entity in ("deposit_dispose", "deposit_dispose_new"):
+            return _save_deposit_dispose(db, data, sid)
+        if entity in ("disposal_reverse", "disposal_reverse_new"):
+            return _save_disposal_reverse(db, data, sid)
         if entity in ("vendor_pass", "vendor_pass_new"):
             return _save_vendor_pass(db, data, sid)
         if entity in ("event_ticket", "event_ticket_new"):
@@ -5102,72 +5167,24 @@ def _save_reject_receivable_amt(db, d, sid):
 # ════════════════════════════════════════════════════════════════════════════
 
 def _save_asset_dispose(db, d, sid):
-    asset_id = d.get("asset_id") or d.get("id")
-    if not asset_id:
-        return False, "Asset ID is required", None
-    try:
-        asset_id = int(asset_id)
-    except (ValueError, TypeError):
-        return False, "Invalid asset ID", None
+    """Sell / dispose an asset. SECURITY (fixed 2026-12): asset_id comes from a hidden form field and the merged prefill,
+    both client-controlled, and this handler used to pass it straight to fn_dispose_asset, which looked the asset up by
+    id alone -- so an admin of one society could dispose of (and post ledger entries into) another society's asset. The
+    service proves the asset is sid's first, and passes sid to the SQL function, which refuses a mismatch as well."""
+    return asset_deposit_service.dispose_asset(db, sid, d.get("user_id"), d)
 
-    sale_value = d.get("sale_value") or d.get("amount")
-    if not sale_value:
-        return False, "Sale value is required", None
-    try:
-        sale_value = D(sale_value)
-        if sale_value <= 0:
-            return False, "Sale value must be > 0", None
-    except (ValueError, TypeError):
-        return False, "Invalid sale value", None
 
-    tds_amount = d.get("tds_amount")
-    if tds_amount:
-        try:
-            tds_amount = D(tds_amount)
-            if tds_amount < 0:
-                return False, "TDS amount cannot be negative", None
-            if tds_amount >= sale_value:
-                return False, "TDS amount must be less than Sale value", None
-        except (ValueError, TypeError):
-            tds_amount = 0
-    else:
-        tds_amount = 0
+def _save_deposit(db, d, sid):
+    return asset_deposit_service.buy_deposit(db, sid, d.get("user_id"), d)
 
-    mode = d.get("mode", "cash")
-    particulars = d.get("particulars") or ""
-    acc_id = d.get("acc_id")
-    if acc_id:
-        try:
-            acc_id = int(acc_id)
-        except (ValueError, TypeError):
-            acc_id = None
-    if mode != "cash":
-        ref_bits = []
-        if d.get("cheque_no"):      ref_bits.append(f"Cheque #{d['cheque_no']}")
-        if d.get("transaction_id"): ref_bits.append(f"Txn {d['transaction_id']}")
-        if ref_bits:
-            particulars = (particulars + " — " if particulars else "") + " / ".join(ref_bits)
 
-    try:
-        r = db._execute(
-            "SELECT * FROM fn_dispose_asset(%s,%s,%s,%s,%s,%s,%s,%s)",
-            (
-                asset_id,
-                sale_value,
-                mode,
-                d.get("user_id"),
-                d.get("sale_date") or dt_date.today().isoformat(),  # noqa: DTZ011
-                particulars,
-                acc_id,
-                tds_amount
-            ),
-            fetch_one=True,
-        )
-        receipt_id = (r or {}).get("receipt_id")
-        msg = f"Asset disposed — receipt #{receipt_id} [[receipt:{receipt_id}]]"
-        return True, msg, receipt_id
-    except Exception as e:  # noqa: BLE001
-        return False, _clean_pg_error(e), None
+def _save_deposit_dispose(db, d, sid):
+    return asset_deposit_service.dispose_deposit(db, sid, d.get("user_id"), d)
+
+
+def _save_disposal_reverse(db, d, sid):
+    return asset_deposit_service.reverse_disposal(
+        db, sid, d.get("user_id"), d.get("kind"), d.get("row_id") or d.get("id"), d.get("reason"))
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -5381,73 +5398,33 @@ def _save_asset(db, d, sid, is_edit, pk):
         return False, "Asset name is required", None
 
     if is_edit:
-        disposed = d.get("disposed", False)
-        if disposed:
-            db._execute(
-                "UPDATE assets SET asset_name=%s, asset_SNo=%s, company_name=%s, depreciation_rate=%s, itc_claimed=%s, gst_disposal_liability=%s, "
-                "disposed=%s, disposed_at=%s, sale_value=%s, sale_acc_id=%s, disposed_by=%s "
-                "WHERE id=%s AND society_id=%s",
-                (asset_name, d.get("asset_sno") or d.get("asset_SNo"), d.get("company_name"), d.get("depreciation_rate"), d.get("itc_claimed"), d.get("gst_disposal_liability"),
-                 disposed, d.get("disposed_at"), d.get("sale_value"), d.get("sale_acc_id"), d.get("disposed_by"),
-                 pk, sid),
-            )
-        else:
-            db._execute(
-                "UPDATE assets SET asset_name=%s, asset_SNo=%s, company_name=%s, depreciation_rate=%s "
-                "WHERE id=%s AND society_id=%s",
-                (asset_name, d.get("asset_sno") or d.get("asset_SNo"), d.get("company_name"), d.get("depreciation_rate"),
-                 pk, sid),
-            )
+        # Descriptive fields only. The old branch that wrote disposed / sale_value / sale_acc_id straight into the table
+        # (reachable through the client-held prefill) is gone: it marked an asset disposed with no ledger entries.
+        # Disposal goes through fn_dispose_asset only, and a disposed asset is read-only.
+        try:
+            pk = int(pk)
+            rate = d.get("depreciation_rate")
+            rate = None if rate in (None, "") else D(rate)
+        except (ValueError, TypeError):
+            return False, "Invalid asset ID or depreciation rate", None
+        if rate is not None and not (0 <= rate <= 100):
+            return False, "Depreciation rate must be between 0 and 100", None
+        row = db._execute("SELECT disposed FROM assets WHERE id=%s AND society_id=%s", (pk, sid), fetch_one=True)
+        if not row:
+            return False, "Asset not found", None
+        if row["disposed"]:
+            return False, "A disposed asset cannot be edited. Reverse the disposal first.", None
+        db._execute(
+            "UPDATE assets SET asset_name=%s, asset_SNo=%s, company_name=%s, "
+            "depreciation_rate=COALESCE(%s, depreciation_rate) WHERE id=%s AND society_id=%s",
+            (asset_name, d.get("asset_sno") or d.get("asset_SNo"), d.get("company_name"), rate, pk, sid),
+        )
         return True, "Asset updated", pk
 
-    # New asset purchase — calls fn_buy_asset which also creates an expense + transaction
-
-    purchase_value = d.get("purchase_value")
-    if not purchase_value:
-        return False, "Purchase value is required", None
-    try:
-        purchase_value = D(purchase_value)
-        if purchase_value <= 0:
-            return False, "Purchase value must be > 0", None
-    except (ValueError, TypeError):
-        return False, "Invalid purchase value", None
-
-    acc_id = d.get("acc_id")
-    if not acc_id:
-        return False, "Asset account (acc_id) is required — select from Movable/Immovable Assets", None
-    try:
-        acc_id = int(acc_id)
-    except (ValueError, TypeError):
-        return False, "Invalid account ID", None
-
-    try:
-        r = db._execute(
-            "SELECT * FROM fn_buy_asset(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-            (
-                sid,
-                d.get("company_name"),
-                asset_name,
-                d.get("asset_SNo"),
-                purchase_value,
-                acc_id,
-                d.get("purchase_date") or dt_date.today().isoformat(),  # noqa: DTZ011
-                d.get("installation_date") or None,
-                d.get("mode", "cash"),
-                d.get("user_id"),
-                d.get("particulars") or f"Asset Purchase — {asset_name}",
-            ),
-            fetch_one=True,
-        )
-        asset_id = (r or {}).get("asset_id")
-        expense_id = (r or {}).get("expense_id")
-        if asset_id:
-            db._execute("UPDATE assets SET depreciation_rate=%s, itc_claimed=%s, gst_disposal_liability=%s WHERE id=%s", (d.get("depreciation_rate"), d.get("itc_claimed"), d.get("gst_disposal_liability"), asset_id))
-        msg = f"Asset '{asset_name}' purchased (₹{purchase_value:,.2f})"
-        if expense_id:
-            msg += f" [[expense:{expense_id}]]"
-        return True, msg, asset_id
-    except Exception as e:  # noqa: BLE001
-        return False, _clean_pg_error(e), None
+    # New purchase: one fn_buy_asset call (ITC and the depreciation-rate override are arguments of the function, so
+    # there is no second UPDATE to half-succeed). gst_disposal_liability is computed at disposal and is never taken
+    # from the form.
+    return asset_deposit_service.buy_asset(db, sid, d.get("user_id"), d)
 
 def _safe_int(val, default=0):
     try:

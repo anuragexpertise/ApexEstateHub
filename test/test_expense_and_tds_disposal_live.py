@@ -65,8 +65,8 @@ def conn():
         password=os.getenv("PGPASSWORD"), sslmode=os.getenv("PGSSLMODE", "prefer"),
     )
     cur = c.cursor()
-    cur.execute("SELECT to_regprocedure('fn_dispose_deposit(integer,numeric,character varying,integer,date,text,integer,numeric)') "
-                "IS NOT NULL")
+    cur.execute("SELECT to_regprocedure('fn_dispose_deposit(integer,numeric,character varying,integer,date,text,integer,"
+                "numeric,integer,integer)') IS NOT NULL")
     if not cur.fetchone()[0]:
         c.close()
         pytest.skip("estatehub.sql is not installed in this database")
@@ -197,7 +197,11 @@ def test_deposit_disposal_with_tds_books_the_tds_to_the_receivable_account(cur, 
     legs = {(a, side): float(m) for a, side, m in _legs(cur, "deposits", dep, "2026-09-28")}
     assert legs[(TDS_RECEIVABLE_ACC, "Dr")] == 700.0           # TDS deducted at source
     assert legs[(BANK_ACC, "Dr")] == 159300.0                  # only the net reaches the bank
-    assert sum(m for (a, s), m in legs.items() if s == "Cr") == 160000.0
+    # The investment account is relieved at COST (not at the proceeds); the difference is a loss (Dr) here because the
+    # held deposit cost more than 160000. Interest/gain and loss legs are covered in test_asset_deposit_hardening_live.
+    cur.execute("SELECT acc_id, purchase_value FROM deposits WHERE id=%s", (dep,))
+    inv_acc, cost = cur.fetchone()
+    assert legs[(inv_acc, "Cr")] == float(cost)
     assert _journal_balanced(cur, journal)
     assert _balance_sheet_ties(cur)
 

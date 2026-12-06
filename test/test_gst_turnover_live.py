@@ -127,7 +127,11 @@ def test_three_states_and_classification_resolves_doubt(cur):
     # the CA classifies the interest as exempt supply: it now counts, and the doubt is gone
     set_threshold(cur, lo + 100000)
     cur.execute("SELECT fn_set_gst_supply_class(%s,%s,'exempt',%s)", (SOC, acc(cur, "IntFD"), "CA advice dated 2026-10-01"))
-    assert gate(cur)[4] == "above" and gate(cur)[0] == lo + 300000
+    after = gate(cur)
+    assert after[4] == "above"
+    # What the classification adds to the classified lower bound is exactly what leaves the unclassified pool. (Not a
+    # hard-coded lo + 300000: the demo seed's own deposit interest/gain also sits in IntFD since fn_dispose_deposit books it.)
+    assert after[0] - lo == un - after[2] and after[0] - lo >= 300000
     # or as not-a-supply: it drops out, and the society is below the threshold
     cur.execute("SELECT fn_set_gst_supply_class(%s,%s,'not_a_supply',%s)", (SOC, acc(cur, "IntFD"), "CA advice dated 2026-10-01"))
     assert gate(cur)[4] == "below"

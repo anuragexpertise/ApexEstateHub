@@ -350,6 +350,15 @@ PROFILE_ACTIONS: dict[str, list[dict]] = {
             "roles": ["admin"],
             "condition": {"field": "disposed", "equals": False},
         },
+        {
+            "label": "Reverse Disposal",
+            "action_id": "reverse_asset_disposal",
+            "target_card": "form_disposal_reverse_new",
+            "icon": "fa-undo",
+            "color": "warning",
+            "roles": ["admin"],
+            "condition": {"field": "disposed", "equals": True},
+        },
     ],
     # "active_assets" maps to the same singular "asset" as "assets" (see
     # ENTITY_MAP_REGISTRY), so it needs the same profile actions — the

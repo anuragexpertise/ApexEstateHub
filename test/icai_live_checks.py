@@ -198,11 +198,11 @@ BEGIN
     IF ABS(v_assets_after - v_lieq_after) > 0.01 THEN
         RAISE EXCEPTION 'C5: after close balance sheet not balanced: Assets % != Liab+Eq %', v_assets_after, v_lieq_after;
     END IF;
-    IF ABS(v_3220_after - v_3220_before - 103611.25) > 0.01 THEN
-        RAISE EXCEPTION 'C5: 3220 credit not up by 103611.25: % -> %', v_3220_before, v_3220_after;
+    IF ABS(v_3220_after - v_3220_before - 114411.25) > 0.01 THEN
+        RAISE EXCEPTION 'C5: 3220 credit not up by 114411.25: % -> %', v_3220_before, v_3220_after;
     END IF;
-    IF ABS(v_3300_after - 103611.25) > 0.01 THEN
-        RAISE EXCEPTION 'C5: 3300 debit not 103611.25: %', v_3300_after;
+    IF ABS(v_3300_after - 114411.25) > 0.01 THEN
+        RAISE EXCEPTION 'C5: 3300 debit not 114411.25: %', v_3300_after;
     END IF;
     IF ABS(v_5100_after) > 0.01 THEN
         RAISE EXCEPTION 'C5: 5100 not zero after close: %', v_5100_after;

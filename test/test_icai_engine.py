@@ -182,9 +182,9 @@ def test_live_balance_sheet_equals_sql(monkeypatch):
         # when the seed changes, regenerate them (reseed, read engine output) and edit these two numbers.
         # The loop above is the real check (engine == SQL, sheet balances); this only catches unintended seed drift.
         bs26 = st.balance_sheet(1, 2026)
-        assert abs(Decimal(bs26["assets"]) - Decimal("2114445.00")) <= Decimal("0.01")
+        assert abs(Decimal(bs26["assets"]) - Decimal("2157645.00")) <= Decimal("0.01")
         ie26 = st.income_expenditure(1, 2026)
-        assert abs(Decimal(ie26["surplus"]) - Decimal("414445.00")) <= Decimal("0.01")
+        assert abs(Decimal(ie26["surplus"]) - Decimal("457645.00")) <= Decimal("0.01")
     finally:
         if conn is not None:
             conn.close()
