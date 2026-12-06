@@ -1720,12 +1720,16 @@ CREATE TABLE expenses (
             'upi',
             'card',
             'bank',
-            'crypto'
+            'crypto',
+            'neft',
+            'rtgs',
+            'imp',
+            'other'
         )
     ),
     cheque_no VARCHAR(50),
     transaction_id VARCHAR(255),
-    tds_pct NUMERIC(5, 2) DEFAULT 10,
+    tds_pct NUMERIC(5, 2) DEFAULT 0, -- 0 = no TDS deducted; a non-zero rate is always an explicit, computed value
     status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (
         status IN (
             'pending',
@@ -6049,7 +6053,8 @@ $$;
 CREATE OR REPLACE FUNCTION fn_verify_expense(
     p_expense_id   INT,
     p_confirmed_by INT,
-    p_mode         VARCHAR DEFAULT NULL
+    p_mode         VARCHAR DEFAULT NULL,
+    p_society_id   INT     DEFAULT NULL
 )
 RETURNS TABLE(expense_id INT, receipt_number VARCHAR(64), msg TEXT)
 LANGUAGE plpgsql AS $$
@@ -6064,14 +6069,58 @@ DECLARE
     v_mode VARCHAR(20);
     v_number VARCHAR(64);
     v_limit_msg TEXT;
+    v_other_checkers INT;
 BEGIN
-    SELECT * INTO v_rec FROM expenses WHERE id = p_expense_id FOR UPDATE;
+    -- EXP-H1: when the caller's society is supplied (the application always supplies it) the expense must belong
+    -- to it; an expense of another society looks exactly like a missing one. p_society_id stays optional only for
+    -- internal SQL callers (the demo seed).
+    IF p_society_id IS NOT NULL THEN
+        SELECT * INTO v_rec FROM expenses WHERE id = p_expense_id AND society_id = p_society_id FOR UPDATE;
+    ELSE
+        SELECT * INTO v_rec FROM expenses WHERE id = p_expense_id FOR UPDATE;
+    END IF;
     IF NOT FOUND    THEN expense_id := p_expense_id; receipt_number := NULL; msg := 'Error: Expense not found'; RETURN NEXT; RETURN; END IF;
     IF v_rec.status = 'confirmed'  THEN expense_id := p_expense_id; receipt_number := v_rec.receipt_number; msg := 'Already confirmed'; RETURN NEXT; RETURN; END IF;
     IF v_rec.status = 'cancelled'  THEN expense_id := p_expense_id; receipt_number := v_rec.receipt_number; msg := 'Error: Expense is cancelled'; RETURN NEXT; RETURN; END IF;
     IF v_rec.acc_id IS NULL        THEN expense_id := p_expense_id; receipt_number := v_rec.receipt_number; msg := 'Error: No expense account on this row'; RETURN NEXT; RETURN; END IF;
 
+    IF p_society_id IS NOT NULL THEN
+        -- The verifier must be an active admin or accountant of this society.
+        IF NOT EXISTS (SELECT 1 FROM users u
+                        WHERE u.id = p_confirmed_by AND u.society_id = v_rec.society_id
+                          AND u.active AND u.role IN ('admin', 'accountant')) THEN
+            expense_id := p_expense_id; receipt_number := v_rec.receipt_number;
+            msg := 'Error: the verifier is not an active admin or accountant of this society';
+            RETURN NEXT; RETURN;
+        END IF;
+
+        -- EXP-H2: maker-checker. The user who created an expense may not verify it, unless the society has
+        -- nobody else who could (a sole admin); that case is allowed but recorded as a compliance flag.
+        IF v_rec.user_id IS NOT NULL AND v_rec.user_id = p_confirmed_by THEN
+            SELECT COUNT(*) INTO v_other_checkers
+              FROM users u
+             WHERE u.society_id = v_rec.society_id AND u.active
+               AND u.role IN ('admin', 'accountant') AND u.id <> p_confirmed_by;
+            IF v_other_checkers > 0 THEN
+                expense_id := p_expense_id; receipt_number := v_rec.receipt_number;
+                msg := 'Error: separation of duties - another admin or the accountant must verify an expense you created';
+                RETURN NEXT; RETURN;
+            END IF;
+            INSERT INTO compliance_flags (society_id, rule_code, source_table, source_id, detail)
+            VALUES (v_rec.society_id, 'SELF_VERIFIED_EXPENSE', 'expenses', v_rec.id,
+                    'Expense created and verified by the same user; the society has no other active verifier.')
+            ON CONFLICT (source_table, source_id, rule_code) DO NOTHING;
+        END IF;
+    END IF;
+
     v_mode := COALESCE(p_mode, v_rec.mode);
+    -- EXP-M9: the mode used to post must be one the expenses table accepts, and it is written back below so the
+    -- row, the printed voucher and the ledger all show the same mode.
+    IF v_mode IS NULL OR NOT (v_mode = ANY (ARRAY['cash','cheque','upi','card','bank','crypto','neft','rtgs','imp','other'])) THEN
+        expense_id := p_expense_id; receipt_number := v_rec.receipt_number;
+        msg := 'Error: invalid payment mode ' || COALESCE(v_mode, '(none)');
+        RETURN NEXT; RETURN;
+    END IF;
 
     -- UP Model Bye-Laws (financial provisions): payments above the cheque threshold
     -- must not be made in cash. Regime-driven (NULL threshold = rule off); 'warn'
@@ -6149,6 +6198,7 @@ BEGIN
 
     UPDATE expenses
     SET status       = 'confirmed',
+        mode         = v_mode,
         confirmed_by = p_confirmed_by,
         confirmed_at = NOW()
     WHERE id = p_expense_id;
@@ -8305,7 +8355,7 @@ CREATE OR REPLACE FUNCTION fn_save_expense(
     p_acc_id           INT,
     p_particulars      TEXT,
     p_amount           NUMERIC,
- 
+
     p_entity_id        INT     DEFAULT NULL,
     p_role             VARCHAR DEFAULT 'other',
     p_mode             VARCHAR DEFAULT 'cash',
@@ -8322,170 +8372,160 @@ CREATE OR REPLACE FUNCTION fn_save_expense(
 RETURNS TABLE(expense_id INT, transaction_id INT, journal_id INT, status VARCHAR(20), cash_warning TEXT)
 LANGUAGE plpgsql AS $$
 DECLARE
-    v_dup_count INT;
-    v_expense_id INT;
-    v_trx_id     INT;
-    v_journal_id INT;
-    v_bank_acc   INT;
-    v_tds_acc    INT;
-    v_tds_amt    NUMERIC(15,2) := 0;
-    v_net_amt    NUMERIC(15,2);
-    v_drcr       VARCHAR(2);
-    v_is_admin   BOOLEAN;
-    v_status     VARCHAR(20);
+    v_expense_id   INT;
+    v_amount       NUMERIC(15,2);
+    v_role         VARCHAR(10);
+    v_drcr         VARCHAR(2);
+    v_active       BOOLEAN;
+    v_primary_bank INT;
+    v_dup_count    INT;
     v_cash_warning TEXT;
-    v_rcm_cgst   NUMERIC(15,2) := 0;
-    v_rcm_sgst   NUMERIC(15,2) := 0;
-    v_rcm_igst   NUMERIC(15,2) := 0;
-    v_rcm_itc_eligible BOOLEAN := FALSE;
+    v_limit_msg    TEXT;
+    v_lock_msg     TEXT;
 BEGIN
-    IF p_amount IS NULL OR p_amount <= 0 THEN RAISE EXCEPTION 'Amount must be > 0'; END IF;
+    -- EXP-L3: the amount is rounded to paise ONCE, here, and every later comparison, insert and message uses the
+    -- rounded value (1000.005 used to be stored as 1000.01 while the caller was told 1,000.00; 0.004 failed on a
+    -- raw CHECK error).
+    IF p_amount IS NULL THEN RAISE EXCEPTION 'Amount must be > 0'; END IF;
+    v_amount := ROUND(p_amount, 2);
+    IF v_amount <= 0 THEN RAISE EXCEPTION 'Amount must be at least 0.01'; END IF;
+    IF v_amount > 99999999.99 THEN RAISE EXCEPTION 'Amount cannot exceed 99,999,999.99'; END IF;
     IF p_acc_id IS NULL THEN RAISE EXCEPTION 'acc_id is required'; END IF;
     IF p_particulars IS NULL OR TRIM(p_particulars) = '' THEN RAISE EXCEPTION 'particulars is required'; END IF;
     IF p_tds_pct IS NOT NULL AND (p_tds_pct < 0 OR p_tds_pct > 100) THEN
         RAISE EXCEPTION 'TDS %% must be between 0 and 100';
     END IF;
 
-    -- Cash transaction warnings (P1 Item 1)
-    -- Sec 40A(3): Cash expenses > 10,000 not deductible
-    -- Sec 269SS/269T: Cash loans/deposits/repayments > 20,000 attract penalty = amount
-    IF p_mode = 'cash' AND p_amount >= 10000 THEN
-        v_cash_warning := 'Cash expense ≥ ₹10,000 — Sec 40A(3) disallows as tax deduction. ';
-        IF p_amount >= 20000 THEN
-            v_cash_warning := v_cash_warning || 'Cash expense ≥ ₹20,000 — Sec 269SS/269T may apply for loan/deposit/repayment transactions (penalty = amount).';
-        END IF;
-    ELSE
-        v_cash_warning := NULL;
+    -- EXP-M9: say what is wrong. The table CHECKs used to be the only guard, and the person saw only
+    -- "Something went wrong" for a NEFT payment or a role the table does not accept.
+    v_role := COALESCE(p_role, 'other');
+    IF v_role NOT IN ('vendor', 'security', 'other', 'assets', 'deposits') THEN
+        RAISE EXCEPTION 'Invalid payee role %', v_role;
     END IF;
- 
-    SELECT drcr_account INTO v_drcr FROM accounts WHERE id = p_acc_id AND society_id = p_society_id;
-    IF NOT FOUND THEN RAISE EXCEPTION 'Account % not found for this society', p_acc_id; END IF;
-    IF v_drcr = 'Cr' THEN
-        RAISE EXCEPTION 'Account % is a Cr (income) account — use fn_save_receipt for receipts', p_acc_id;
+    IF p_mode IS NULL OR p_mode NOT IN ('cash', 'cheque', 'upi', 'card', 'bank', 'crypto', 'neft', 'rtgs', 'imp', 'other') THEN
+        RAISE EXCEPTION 'Invalid payment mode %', COALESCE(p_mode, '(none)');
     END IF;
- 
-    SELECT (role = 'admin' OR is_master_admin) INTO v_is_admin
-      FROM users WHERE id = p_created_by;
-
-    -- R4: Pending-by-default for ALL creators (admin and non-admin alike).
-    -- Separation of duties: a single admin cannot create AND confirm a receipt.
-    -- Confirmation requires a separate verifier via fn_verify_receipt.
-    v_status := 'pending';
 
     -- R5: Reject future-dated expenses.
+    IF p_expense_date IS NULL THEN RAISE EXCEPTION 'Expense date is required'; END IF;
     IF p_expense_date > CURRENT_DATE THEN
         RAISE EXCEPTION 'Expense date cannot be in the future' USING ERRCODE = 'check_violation';
     END IF;
 
-    -- R7: Duplicate expense detection within 24 hours. (This block was copied from fn_save_receipt and still used that
-    -- function's date parameter and the receipts table, so every call to fn_save_expense failed with an undefined-column
-    -- error. It must read this function's own parameter and the expenses table.)
+    -- EXP-M7: a closed / locked accounting period is refused now, not discovered when someone verifies.
+    v_lock_msg := fn_check_fy_lock(p_society_id, p_expense_date);
+    IF v_lock_msg IS NOT NULL THEN
+        RAISE EXCEPTION '%', v_lock_msg USING ERRCODE = 'check_violation';
+    END IF;
+
+    -- EXP-M5: the creator must be an active user of this society (or the platform master admin).
+    IF p_created_by IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM users u
+         WHERE u.id = p_created_by AND u.active
+           AND (u.society_id = p_society_id OR u.is_master_admin)) THEN
+        RAISE EXCEPTION 'User % cannot record expenses for society %', p_created_by, p_society_id;
+    END IF;
+
+    -- EXP-M1: account rules, enforced here and not only by the form's account picker.
+    SELECT drcr_account, is_active INTO v_drcr, v_active
+      FROM accounts WHERE id = p_acc_id AND society_id = p_society_id;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Account % not found for this society', p_acc_id; END IF;
+    IF v_drcr = 'Cr' THEN
+        RAISE EXCEPTION 'Account % is a Cr account (income, liability or fund); an expense must debit an expense or asset account — use fn_save_receipt for receipts', p_acc_id;
+    END IF;
+    IF NOT COALESCE(v_active, TRUE) THEN
+        RAISE EXCEPTION 'Account % is inactive', p_acc_id;
+    END IF;
+    SELECT primary_bank_account_id INTO v_primary_bank FROM societies WHERE id = p_society_id;
+    IF (v_primary_bank IS NOT NULL AND v_primary_bank = p_acc_id)
+       OR EXISTS (SELECT 1 FROM fund_bank_account_map m WHERE m.society_id = p_society_id AND m.bank_acc_id = p_acc_id) THEN
+        RAISE EXCEPTION 'Account % is a society bank account; an expense must debit an expense or asset account, the bank leg is posted for you', p_acc_id;
+    END IF;
+    IF EXISTS (SELECT 1 FROM accounts c WHERE c.society_id = p_society_id AND c.parent_account_id = p_acc_id AND c.id <> p_acc_id) THEN
+        RAISE EXCEPTION 'Account % is a group account with sub-accounts; choose one of its sub-accounts', p_acc_id;
+    END IF;
+
+    -- EXP-M5: the payee must belong to this society (previously any id was stored and later joined into reports).
     IF p_entity_id IS NOT NULL THEN
-        SELECT COUNT(*) INTO v_dup_count
-          FROM expenses e
-         WHERE e.society_id      = p_society_id
-           AND e.entity_id       = p_entity_id
-           AND e.role            = p_role
-           AND e.expense_date    = p_expense_date
-           AND e.amount          = p_amount
-           AND e.particulars     = p_particulars
-           AND e.created_at >= NOW() - INTERVAL '24 hours'
-           AND e.status <> 'cancelled';
-        IF v_dup_count > 0 THEN
-            RAISE EXCEPTION 'Duplicate expense detected: same entity, amount, date, and particulars within 24 hours' USING ERRCODE = 'check_violation';
+        IF v_role = 'vendor' AND NOT EXISTS (SELECT 1 FROM vendors WHERE id = p_entity_id AND society_id = p_society_id) THEN
+            RAISE EXCEPTION 'Entity ID % is not a valid vendor in society %', p_entity_id, p_society_id;
+        ELSIF v_role = 'security' AND NOT EXISTS (SELECT 1 FROM security_staff WHERE id = p_entity_id AND society_id = p_society_id) THEN
+            RAISE EXCEPTION 'Entity ID % is not valid security staff in society %', p_entity_id, p_society_id;
+        ELSIF v_role = 'assets' AND NOT EXISTS (SELECT 1 FROM assets WHERE id = p_entity_id AND society_id = p_society_id) THEN
+            RAISE EXCEPTION 'Entity ID % is not a valid asset in society %', p_entity_id, p_society_id;
         END IF;
     END IF;
- 
+
+    -- EXP-M8: the bye-law cash limit is applied when the expense is RECORDED (it used to be found only when
+    -- someone tried to verify it), with the society's own limit and mode, not a hard-coded Rs 10,000.
+    v_limit_msg := fn_check_cash_payment_limit(p_society_id, v_amount, p_mode);
+    IF v_limit_msg IS NOT NULL THEN
+        IF fn_cash_limit_mode(p_society_id) = 'block' THEN
+            RAISE EXCEPTION '%', v_limit_msg USING ERRCODE = 'check_violation';
+        END IF;
+        v_cash_warning := v_limit_msg;
+    END IF;
+    -- Sec 40A(3): cash expenses above Rs 10,000 are not deductible; Sec 269SS/269T: cash loans/deposits above 20,000.
+    IF p_mode = 'cash' AND v_amount >= 10000 THEN
+        v_cash_warning := COALESCE(v_cash_warning || ' ', '') || 'Cash expense >= Rs 10,000 - Sec 40A(3) disallows it as a tax deduction. ';
+        IF v_amount >= 20000 THEN
+            v_cash_warning := v_cash_warning || 'Cash >= Rs 20,000 - Sec 269SS/269T may apply for loan/deposit/repayment transactions (penalty = amount).';
+        END IF;
+    END IF;
+
+    -- EXP-M6: duplicate detection (24 h). Serialised with an advisory lock so a double click cannot slip two
+    -- identical rows past the check, and it also covers expenses with no payee (entity_id NULL), which the old
+    -- check skipped. The amount compared is the rounded one.
+    PERFORM pg_advisory_xact_lock(
+        hashtext('expense_dup'),
+        hashtext(p_society_id::TEXT || '|' || COALESCE(p_entity_id::TEXT, '') || '|' || v_role
+                 || '|' || p_expense_date::TEXT || '|' || v_amount::TEXT));
+    SELECT COUNT(*) INTO v_dup_count
+      FROM expenses e
+     WHERE e.society_id   = p_society_id
+       AND e.entity_id    IS NOT DISTINCT FROM p_entity_id
+       AND e.role         IS NOT DISTINCT FROM v_role
+       AND e.expense_date = p_expense_date
+       AND e.amount       = v_amount
+       AND e.particulars  = p_particulars
+       AND e.created_at >= NOW() - INTERVAL '24 hours'
+       AND e.status <> 'cancelled';
+    IF v_dup_count > 0 THEN
+        RAISE EXCEPTION 'Duplicate expense detected: same payee, amount, date, and particulars within 24 hours' USING ERRCODE = 'check_violation';
+    END IF;
+
+    -- The same bank reference (UTR / transaction id) cannot pay two expenses.
+    IF COALESCE(TRIM(p_trx_id), '') <> '' THEN
+        SELECT COUNT(*) INTO v_dup_count
+          FROM expenses e
+         WHERE e.society_id = p_society_id
+           AND e.transaction_id = p_trx_id
+           AND e.status <> 'cancelled';
+        IF v_dup_count > 0 THEN
+            RAISE EXCEPTION 'An expense with transaction reference % already exists', p_trx_id USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+
+    -- Pending-by-default for ALL creators (admin and non-admin alike). Separation of duties: the expense is
+    -- posted by fn_verify_expense, which refuses the creator as the verifier where another verifier exists.
+    -- EXP-L6: the immediate-post branch that used to follow was dead code (status is always 'pending') and
+    -- carried a second, drifting copy of the posting logic; fn_verify_expense is the only place that posts.
     INSERT INTO expenses(
         society_id, user_id, entity_id, role, expense_date, acc_id, particulars,
-        amount, mode, cheque_no, transaction_id, status, confirmed_by, confirmed_at,
+        amount, mode, cheque_no, transaction_id, status,
         source_reference, created_at, tds_pct, tds_section,
         rcm_applicable, rcm_category
     ) VALUES (
-        p_society_id, p_created_by, p_entity_id, p_role, p_expense_date, p_acc_id, p_particulars,
-        p_amount, p_mode, p_cheque_no, p_trx_id, v_status,
-        CASE WHEN v_status = 'confirmed' THEN p_created_by ELSE NULL END,
-        CASE WHEN v_status = 'confirmed' THEN NOW() ELSE NULL END,
-        p_source_reference, NOW(), p_tds_pct, p_tds_section,
-        p_rcm_applicable, p_rcm_category
+        p_society_id, p_created_by, p_entity_id, v_role, p_expense_date, p_acc_id, p_particulars,
+        v_amount, p_mode, p_cheque_no, p_trx_id, 'pending',
+        p_source_reference, NOW(), COALESCE(p_tds_pct, 0), p_tds_section,
+        COALESCE(p_rcm_applicable, FALSE), p_rcm_category
     ) RETURNING id INTO v_expense_id;
- 
-    IF v_status = 'confirmed' THEN
-        v_bank_acc := fn_resolve_bank_leg(p_society_id, p_mode);
-        v_journal_id := NEXTVAL('seq_transaction_number');
- 
-        -- Resolve TDS only if a percentage was actually asked for and the
-        -- society has a TDS account configured. Anything else falls
-        -- through to the pre-existing single-leg behavior.
-        IF COALESCE(p_tds_pct, 0) > 0 THEN
-            v_tds_acc := fn_resolve_tds_account(p_society_id);
-            IF v_tds_acc IS NULL THEN
-                RAISE EXCEPTION 'Cannot apply TDS: No TDS Payable account configured for this society. Please set one in Settings > Accounts.';
-            END IF;
-        END IF;
- 
-        -- Same posting as fn_verify_expense: Dr expense GROSS; Cr TDS Payable the TDS; Cr cash/bank the NET.
-        IF v_tds_acc IS NOT NULL THEN
-            v_tds_amt := ROUND(p_amount * p_tds_pct / 100.0, 2);
-        END IF;
-        v_net_amt := p_amount - v_tds_amt;
 
-        -- Leg 1: the expense, Dr, at the gross amount, to the chosen expense account
-        INSERT INTO transactions(
-            society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
-            amount, mode, status, created_by, created_at, source_table, source_id, journal_id
-        ) VALUES (
-            p_society_id, 'Dr', p_expense_date, p_acc_id, p_entity_id, p_role, p_particulars,
-            p_amount, p_mode, 'paid', p_created_by, NOW(), 'expenses', v_expense_id, v_journal_id
-        ) RETURNING id INTO v_trx_id;
-
-        -- Leg 2: TDS, Cr, to TDS Payable (a liability). Same mode as the voucher so an all-cash voucher stays all-cash.
-        IF v_tds_amt > 0 THEN
-            INSERT INTO transactions(
-                society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
-                amount, mode, status, created_by, created_at, source_table, source_id, journal_id
-            ) VALUES (
-                p_society_id, 'Cr', p_expense_date, v_tds_acc, p_entity_id, p_role,
-                'TDS on ' || p_particulars,
-                v_tds_amt, p_mode, 'paid', p_created_by, NOW(), 'expenses', v_expense_id, v_journal_id
-            );
-        END IF;
-
-        -- Leg 3: cash/bank, Cr, the NET amount actually paid out
-        IF v_bank_acc IS NOT NULL AND v_net_amt > 0 THEN
-            INSERT INTO transactions(
-                society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
-                amount, mode, status, created_by, created_at, source_table, source_id, journal_id
-            ) VALUES (
-                p_society_id, 'Cr', p_expense_date, v_bank_acc, p_entity_id, p_role,
-                'Cash paid - ' || p_particulars,
-                v_net_amt, p_mode, 'paid', p_created_by, NOW(), 'expenses', v_expense_id, v_journal_id
-            );
-        END IF;
-
-        -- RCM: self-invoiced GST liability on payments to unregistered parties
-        IF p_rcm_applicable THEN
-            v_rcm_cgst := 0;
-            v_rcm_sgst := 0;
-            v_rcm_igst := 0;
-            v_rcm_itc_eligible := FALSE;
-            SELECT COALESCE(rcm.cgst_amount, 0), COALESCE(rcm.sgst_amount, 0),
-                   COALESCE(rcm.igst_amount, 0), COALESCE(rcm.itc_eligible, FALSE)
-              INTO v_rcm_cgst, v_rcm_sgst, v_rcm_igst, v_rcm_itc_eligible
-              FROM fn_compute_rcm_liability(p_society_id, v_expense_id) AS rcm;
-            IF v_rcm_cgst > 0 OR v_rcm_sgst > 0 OR v_rcm_igst > 0 THEN
-                PERFORM fn_post_rcm_liability(p_society_id, v_expense_id, v_rcm_cgst, v_rcm_sgst, v_rcm_igst, v_rcm_itc_eligible);
-            END IF;
-        END IF;
-    ELSE
-        v_trx_id := NULL;
-        v_journal_id := NULL;
-    END IF;
- 
-    status := v_status;
+    status := 'pending';
     expense_id := v_expense_id;
-    transaction_id := v_trx_id;
-    journal_id := v_journal_id;
+    transaction_id := NULL;
+    journal_id := NULL;
     cash_warning := v_cash_warning;
 
     RETURN NEXT;

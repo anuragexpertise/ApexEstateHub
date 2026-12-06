@@ -2850,8 +2850,8 @@ def seed_inter_bank_transfers(cur, conn, society_id: int, admin_uid: int):
 
 # ── Petty cash and bank-paid expenses ─────────────────────────────────────────────────────────────────────────
 # Saved through fn_save_expense (always pending: a creator never confirms their own entry) and confirmed by the
-# accountant through fn_verify_expense - the same two steps the app performs. TDS is 0 here: fn_save_expense defaults to
-# 10%, and fn_verify_expense does not book TDS, so a non-zero rate would be recorded on the row but never posted.
+# accountant through fn_verify_expense - the same two steps the app performs. TDS is 0 here: these petty-cash and
+# repair bills are below every TDS threshold, so no rate applies (the expenses.tds_pct column default is now 0).
 EXPENSES = [
     # (date, acc_id, particulars, amount, mode, reference, confirm)
     (date(2026, 8, 3),  5119, "Housekeeping supplies (petty cash)",     1800.00, "cash", None,             True),

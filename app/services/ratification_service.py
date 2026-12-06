@@ -9,6 +9,8 @@ reference and effective dates it was made under. The register is append-only and
 """
 from __future__ import annotations
 
+from decimal import Decimal
+
 import csv
 import io
 
@@ -88,7 +90,16 @@ def emergency_verify_expense(society_id, expense_id, user_id, reason, db=None) -
     if not e or e["status"] != "pending":
         raise RatificationRefused("Only a pending expense can be posted as an emergency spend.")
     from app.dash_apps.drilldown import loaders
-    ok, msg = loaders.verify_expense(int(expense_id), confirmed_by=user_id, emergency=True)
+    # EXP-H2: an emergency spend is capped (it skips the committee's signatures), and the expense is scoped to the society.
+    from app.services import expense_approval as _ea
+    full = d._execute("SELECT id, society_id, entity_id, role, acc_id, amount, expense_date FROM expenses WHERE id=%s AND society_id=%s",
+                      (expense_id, society_id), fetch_one=True)
+    cap = Decimal(str(_ea.get_policy(society_id, d)["threshold"])) * _ea.EMERGENCY_CAP_MULTIPLE
+    if _ea.effective_amount(full, d) > cap:
+        raise RatificationRefused(f"Rs {_ea.effective_amount(full, d):,.2f} (with the same payee's bills in the last and next "
+                                  f"{_ea.AGGREGATE_DAYS} days) is above the emergency limit of Rs {cap:,.2f}. "
+                                  "Take it to the Managing Committee for approval instead.")
+    ok, msg = loaders.verify_expense(int(expense_id), confirmed_by=user_id, emergency=True, society_id=society_id)
     if not ok:
         raise RatificationRefused(msg)
     raise_item(society_id, "emergency_spend", f"Expense #{expense_id}: {e['particulars']} - {reason.strip()}", e["amount"], user_id,

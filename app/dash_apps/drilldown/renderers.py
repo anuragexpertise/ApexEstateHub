@@ -117,6 +117,9 @@ _PORTAL_PERMS: dict[tuple[str, str], set[str]] = {
     # edit path (it used to insert a SECOND receipt on "Edit"). Admin may record, view and cancel
     # (delete = cancel, see loaders.delete_entity); a wrong receipt is cancelled and re-entered.
     ("admin", "receipts"):     {"view", "new", "delete"},
+    # Expenses: same rule. fn_save_expense only INSERTs, so "Edit" used to create a SECOND expense; a wrong expense is
+    # cancelled (delete = cancel, see loaders.delete_entity) and re-entered.
+    ("admin", "expenses"):     {"view", "new", "delete"},
     ("admin", "accounts"):     {"view", "edit", "delete", "new"},
     # Channels: admin creates; subscribe/trigger/approve-deny go through
     # profile actions with server-side guards (alert_service.py).

@@ -3073,11 +3073,46 @@ def delete_entity(entity_plural: str, pk, society_id=None, reason: str | None = 
             return True, "Receipt cancelled" + (" (reversal posted)" if rec["status"] == "confirmed" else "")
 
         if entity_plural == "expenses":
+            # EXP-L5: same guards as a receipt. This used to be a bare UPDATE: any status (a cancelled row was
+            # "cancelled" again), no check that the reversal's period is open (the user saw a database error), no
+            # bank-reconciliation check and no audit event.
+            if society_id is None:
+                return False, "No society in the current session"
+            exp = db._execute(
+                "SELECT id, status, amount, expense_date, reconciled_at FROM expenses "
+                "WHERE id=%s AND society_id=%s",
+                (pk, society_id), fetch_one=True,
+            )
+            if not exp:
+                return False, "Expense not found"
+            if exp["status"] == "cancelled":
+                return False, "This expense is already cancelled"
+            if exp["status"] not in ("pending", "confirmed"):
+                return False, f"A {exp['status']} expense cannot be cancelled"
+            if exp.get("reconciled_at"):
+                return False, ("This expense has been matched to a bank statement line. "
+                               "Undo the bank reconciliation before cancelling it.")
+            if exp["status"] == "confirmed":
+                # A confirmed expense is cancelled by a reversal journal dated today, so today's period must be open.
+                lock = db._execute("SELECT fn_check_fy_lock(%s, CURRENT_DATE) AS m", (society_id,), fetch_one=True)
+                if lock and lock.get("m"):
+                    return False, lock["m"]
             db._execute(
-                "UPDATE expenses SET status='cancelled' WHERE id=%s AND society_id=%s",
+                "UPDATE expenses SET status='cancelled' "
+                "WHERE id=%s AND society_id=%s AND status IN ('pending','confirmed')",
                 (pk, society_id),
             )
-            return True, "Expense cancelled"
+            try:
+                from app.security.service_guard import audit_event as _audit_event
+                _audit_event(
+                    "expense.cancel", "expense", pk,
+                    before={"status": exp["status"], "amount": str(exp["amount"])},
+                    after={"status": "cancelled"}, reason=reason, society_id=society_id,
+                )
+            except Exception:  # noqa: BLE001
+                import logging
+                logging.getLogger(__name__).exception("audit write failed for expense.cancel %s", pk)
+            return True, "Expense cancelled" + (" (reversal posted)" if exp["status"] == "confirmed" else "")
 
         if entity_plural == "receivables":
             db._execute(
@@ -3381,27 +3416,35 @@ def verify_receipt(receipt_id: int, confirmed_by: int, mode: str | None = None,
 # VERIFY EXPENSE
 # ════════════════════════════════════════════════════════════════════════════════
 
-def verify_expense(expense_id: int, confirmed_by: int, mode: str | None = None, emergency: bool = False) -> tuple[bool, str]:
+def verify_expense(expense_id: int, confirmed_by: int, mode: str | None = None, emergency: bool = False,
+                   society_id: int | None = None) -> tuple[bool, str]:
     """Admin verifies a pending expense → posts to transactions. Above the society's approval threshold the
-    committee's signatures and resolution reference are required first (expense_approval)."""
+    committee's signatures and resolution reference are required first (expense_approval).
+
+    `society_id` is the caller's society and is REQUIRED: the expense, the approval gate and fn_verify_expense are all
+    scoped to it, so an id belonging to another society looks like a missing expense (EXP-H1; it used to verify and
+    post another society's expense). fn_verify_expense also refuses the creator as verifier (maker-checker)."""
     try:
+        if society_id is None:
+            return False, "Error: no society in the current session"
         from app.services import expense_approval
-        allowed, why = (True, "") if emergency else expense_approval.gate(int(expense_id))
+        allowed, why = (True, "") if emergency else expense_approval.gate(int(expense_id), society_id=society_id)
         if not allowed:
             return False, why
         r = db._execute(
-            "SELECT * FROM fn_verify_expense(%s,%s,%s)",
-            (expense_id, confirmed_by, mode),
+            "SELECT * FROM fn_verify_expense(%s,%s,%s,%s)",
+            (expense_id, confirmed_by, mode, society_id),
             fetch_one=True,
         )
         msg = (r or {}).get("msg", "Done")
         receipt_number = (r or {}).get("receipt_number")
         if receipt_number:
             msg = f"{msg} (SHA256: {receipt_number[:16]}...)"
-        msg = f"{msg} [[expense:{expense_id}]]"
-        return not str(msg).lower().startswith("error"), msg
+        if str(msg).lower().startswith("error"):
+            return False, msg
+        return True, f"{msg} [[expense:{expense_id}]]"
     except Exception as e:  # noqa: BLE001
-        return False, str(e)
+        return False, str(e).split("\nCONTEXT:")[0].strip()
 
 # ════════════════════════════════════════════════════════════════════════════
 # VERIFY EVENT TICKET

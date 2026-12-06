@@ -161,7 +161,7 @@ def policy(society_id: int, kind: str, db=None, subject_id: int | None = None) -
             pol["min"] = max(int(u["signatories_required"]), 1)
     if kind == "expense" and subject_id:                          # the amount-based ladder (expense_approval)
         from app.services import expense_approval as ea
-        need, _why = ea.required_signers(subject_id, d)
+        need, _why = ea.required_signers(subject_id, d, society_id)
         pol["min"] = max(need, 1)
     return pol
 

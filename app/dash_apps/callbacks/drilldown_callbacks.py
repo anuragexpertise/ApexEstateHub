@@ -1493,7 +1493,7 @@ def register_drilldown_callbacks(app):
                     toast = {"_toast": {"type": "error", "message": "Only society admin can verify"}}
                     return store, content, bc, {"display": "none"}, toast
                 user_id = get_current_user_id() 
-                ok, msg = loaders.verify_expense(int(pk), confirmed_by=user_id)
+                ok, msg = loaders.verify_expense(int(pk), confirmed_by=user_id, society_id=get_current_society_id())
                 # BUGFIX: same marker-leak as verify_receipt above — strip
                 # the [[expense:<id>]] marker before it reaches the toast.
                 msg = re.sub(r"\s*\[\[expense:\d+\]\]", "", msg).strip()
@@ -2401,9 +2401,11 @@ def register_drilldown_callbacks(app):
             if not merged.get(_date_field):
                 merged[_date_field] = now_ist().strftime("%Y-%m-%d")
 
-            # Default account = first Cr/Dr account named 'Society Charges'
-            if not merged.get("acc_id") and sid:
-                _drcr = "Cr" if entity_singular == "receipt" else "Dr"
+            # Default account = first Cr account named 'Society Charges' (receipts only). EXP-L4: an expense has no
+            # default account: the first Dr account in the chart is the "Assets" group header, so a blank account
+            # used to book the expense to the wrong place. The person must choose the account.
+            if not merged.get("acc_id") and sid and entity_singular == "receipt":
+                _drcr = "Cr"
                 _acc = _get_account_by_name(sid, "Society Charges")
                 if not _acc:  # fall back to any Cr/Dr account
                     try:
@@ -4220,7 +4222,12 @@ def _save_entity_impl(entity, card_id, data):
             if is_edit:
                 return False, "A receipt cannot be edited. Cancel it and record a corrected receipt.", None
             return _save_receipt_v3(db, data, sid)
-        if entity == "expense":         return _save_expense_v3(db, data, sid)
+        if entity == "expense":
+            # EXP-H3: like receipts, a recorded expense is not edited in place (it used to INSERT a second expense
+            # and leave the original, so "Edit" duplicated the payment). A wrong expense is cancelled and re-entered.
+            if is_edit:
+                return False, "An expense cannot be edited. Cancel it and record a corrected expense.", None
+            return _save_expense_v3(db, data, sid)
         if entity == "asset":           return _save_asset(db, data, sid, is_edit, pk)
         if entity == "gate_log":        return _save_gate_log(db, data, sid)
         if entity in ("society", "master_society"): return _save_society(db, data, sid, is_edit, pk)
@@ -4617,22 +4624,59 @@ def _save_receipt_v3(db, d, sid):
 # 3.  NEW: Expense save using fn_save_expense
 # ════════════════════════════════════════════════════════════════════════════
 
+_EXPENSE_ROLES = ("vendor", "security", "other", "assets", "deposits")
+_EXPENSE_MAX_AMOUNT = Decimal("99999999.99")   # the expenses.amount column is NUMERIC(10,2); the approval ladder, not a cap, governs size
+_EXPENSE_MAX_LEN = {"particulars": 500, "cheque_no": 50, "transaction_id": 255, "source_reference": 255}
+
+
 def _save_expense_v3(db, d, sid):
     """
     Save a manual expense via fn_save_expense.
     acc_id IS the category — chosen by the user from the account dropdown.
+
+    Mirrors the hardened receipt path: every check fails CLOSED, the creator is the authenticated user (never a
+    client-supplied id), and the rules are enforced again inside fn_save_expense so a crafted request cannot skip them.
     """
-    amt = d.get("amount")
-    if not amt:
+    # ── EXP-L3: amount. NaN / Infinity / 3 decimals used to reach the database or raise uncaught errors ──
+    raw_amt = d.get("amount")
+    if raw_amt in (None, ""):
         return False, "Amount is required", None
     try:
-        amt = D(amt)
+        amt = D(raw_amt)
+        if not amt.is_finite():
+            raise ValueError("not finite")
+        if amt != amt.quantize(Decimal("0.01")):
+            return False, "Amount can have at most 2 decimal places", None
         if amt <= 0:
             return False, "Amount must be > 0", None
-        if amt > 1000000:
-            return False, "Amount exceeds maximum limit (₹1,000,000)", None
-    except (ValueError, TypeError):
+        # EXP-L1: the old ₹10 lakh hard cap blocked genuine lift / painting contracts. Size is now governed by the
+        # approval ladder (expense_approval), and this only guards the column width.
+        if amt > _EXPENSE_MAX_AMOUNT:
+            return False, "Amount cannot exceed ₹99,999,999.99", None
+    except (ValueError, TypeError, ArithmeticError):
         return False, "Invalid amount", None
+
+    # ── Creator is the authenticated user, set on the server (never the form's user_id) ──
+    server_user_id = get_current_user_id()
+    if server_user_id is None:
+        return False, "Authentication required", None
+    client_user_id = d.get("user_id")
+    if client_user_id is not None and str(client_user_id) != str(server_user_id):
+        return False, "user_id does not match authenticated user", None
+    if sid is None:
+        return False, "No society in the current session", None
+    server_role = get_current_user_role()
+
+    # ── EXP-M7: capability check (shadow mode: audited, not blocking - see SHADOW_BY_DEFAULT) ──
+    if server_role == "admin":
+        try:
+            from app.security.authorization import Cap as _Cap
+            from app.security.service_guard import blocks as _blocks
+            from app.security.service_guard import check as _check
+            if _blocks(_check(_Cap.FINANCE_PAYMENT_PREPARE, "payment", target_society_id=sid)):
+                return False, "You don't have permission to do that.", None
+        except Exception:  # noqa: BLE001
+            log.exception("expense prepare policy check failed")
 
     acc_id = d.get("acc_id")
     if not acc_id:
@@ -4645,41 +4689,82 @@ def _save_expense_v3(db, d, sid):
     particulars = (d.get("particulars") or d.get("acc_particulars") or "").strip()
     if not particulars:
         return False, "Particulars are required", None
+    cheque_no = (d.get("cheque_no") or "").strip() or None
+    transaction_id = (d.get("transaction_id") or "").strip() or None
+    source_reference = (d.get("source_reference") or "").strip() or None
+    for _field, _val in (("particulars", particulars), ("cheque_no", cheque_no),
+                         ("transaction_id", transaction_id), ("source_reference", source_reference)):
+        if _val is not None and len(_val) > _EXPENSE_MAX_LEN[_field]:
+            return False, f"{_field.replace('_', ' ').capitalize()} is too long (max {_EXPENSE_MAX_LEN[_field]} characters)", None
 
-    # TDS % — defaults to 10 if the form field is blank/missing (matches
-    # fn_save_expense's own DB-side default), not just if it's absent from
-    # the dict, since a cleared/blank input field also arrives as "".
+    # ── EXP-M9: role and mode are checked against the same lists the database uses, with a clear message ──
+    client_role = (d.get("role") or "other").strip().lower()
+    if client_role not in _EXPENSE_ROLES:
+        return False, f"Invalid payee type '{client_role}'", None
+    client_mode = (d.get("mode") or "cash").strip().lower()
+    if client_mode not in _RECEIPT_MODES:
+        return False, f"Invalid payment mode '{client_mode}'", None
+    needs = _RECEIPT_REFERENCE_FOR_MODE.get(client_mode)
+    if needs and not {"cheque_no": cheque_no, "transaction_id": transaction_id}[needs[0]]:
+        return False, f"{needs[1]} is required for {client_mode.upper()} payments", None
+
+    # ── EXP-M2: entity_id means different things for different payee types. It is a vendor ONLY when the payee
+    # type is 'vendor'; a security-staff id used to be looked up as a vendor (wrong RCM class, wrong TDS payee). ──
+    raw_entity = d.get("entity_id")
+    try:
+        entity_id = int(raw_entity) if raw_entity not in (None, "") else None
+    except (ValueError, TypeError):
+        return False, "Invalid payee ID", None
+    vendor_id = entity_id if client_role == "vendor" else None
+
+    # ── EXP-M1: account rules (income / liability account, bank account, inactive account) ──
+    ok_acc, why_acc = _validate_transaction_account(db, acc_id, sid, "expense", role=client_role)
+    if not ok_acc:
+        return False, why_acc, None
+
+    # ── Date ──
+    try:
+        expense_date = _as_date(d.get("expense_date") or dt_date.today()).isoformat()  # noqa: DTZ011
+    except (ValueError, TypeError):
+        return False, "Invalid expense date", None
+    try:
+        soc_info = db._execute("SELECT calc_start_date FROM societies WHERE id = %s", (sid,), fetch_one=True)
+    except Exception:  # noqa: BLE001
+        log.exception("expense date check could not be evaluated")
+        return False, "Could not validate the expense date. Please try again.", None
+    if soc_info and soc_info.get("calc_start_date") and expense_date < str(soc_info["calc_start_date"]):
+        return False, f"Expense date cannot be earlier than {soc_info['calc_start_date']}", None
+
+    # ── TDS %: blank means "use the computed rate" (the old default of 10 is gone) ──
     tds_pct_raw = d.get("tds_pct")
     try:
-        tds_pct = D(tds_pct_raw) if tds_pct_raw not in (None, "") else 10
-    except (ValueError, TypeError):
+        tds_pct = D(tds_pct_raw) if tds_pct_raw not in (None, "") else Decimal(0)
+        if not tds_pct.is_finite():
+            raise ValueError("not finite")
+    except (ValueError, TypeError, ArithmeticError):
         return False, "Invalid TDS %", None
     if tds_pct < 0 or tds_pct > 100:
         return False, "TDS % must be between 0 and 100", None
 
-    # Auto-populate tds_section from the chosen account if not already set
-    tds_section = d.get("tds_section")
-    if not tds_section:
-        row = db._execute(
-            "SELECT tds_section FROM accounts WHERE id=%s AND society_id=%s",
-            (acc_id, sid), fetch_one=True,
-        )
-        tds_section = (row or {}).get("tds_section")
+    # ── EXP-M3: the TDS section the person picked on the form is honoured (it used to be ignored at save, so the
+    # form's own computed % was then refused as a mismatch). Only a section that has a rate table is accepted. ──
+    override_section = (d.get("tds_section") or "").strip() or None
+    if override_section is not None:
+        acc_row = db._execute("SELECT tds_section FROM accounts WHERE id=%s AND society_id=%s",
+                              (acc_id, sid), fetch_one=True)
+        if override_section != ((acc_row or {}).get("tds_section") or None):
+            # A section other than the account's own must exist in this society's rate table. (The account's own
+            # section may be unconfigured: that case is saved and flagged for the CA below.)
+            known = db._execute(
+                "SELECT 1 AS ok FROM tds_section_rates WHERE society_id = %s AND section = %s LIMIT 1",
+                (sid, override_section), fetch_one=True)
+            if not known:
+                return False, f"TDS section '{override_section}' is not configured for this society", None
 
-    # Phase 4.3: server-side TDS determination keyed by the chosen account +
-    # linked vendor. Keeps the flat manual default honest for whoever is
-    # entering the expense, and enforces the society's no-PAN policy.
-    entity_id = d.get("entity_id")
-    vendor_id = None
-    try:
-        vendor_id = int(entity_id) if entity_id not in (None, "") else None
-    except (TypeError, ValueError):
-        vendor_id = None
-
-    # RCM autofill: when a vendor is selected with a pre-classified
-    # rcm_category, auto-check RCM on the expense form (GSTRCM.md §B).
-    rcm_applicable = d.get("rcm_applicable")
-    rcm_category = d.get("rcm_category")
+    # RCM autofill: when a vendor is selected with a pre-classified rcm_category, auto-check RCM
+    # (GSTRCM.md §B). Only for a real vendor payee (EXP-M2).
+    rcm_applicable = bool(d.get("rcm_applicable"))
+    rcm_category = d.get("rcm_category") or None
     if not rcm_applicable and vendor_id:
         v_rcm = db._execute(
             "SELECT rcm_category FROM vendors WHERE id=%s AND society_id=%s",
@@ -4691,20 +4776,17 @@ def _save_expense_v3(db, d, sid):
 
     payment_nature = d.get("payment_nature")
     tds_sug = tds_compliance.suggest_expense_tax_fields(
-        db, sid, acc_id, vendor_id, amt, expense_date=d.get("expense_date"),
-        payment_nature=payment_nature,
+        db, sid, acc_id, vendor_id, amt, expense_date=expense_date,
+        override_section=override_section, payment_nature=payment_nature,
     )
+    tds_section = tds_sug["tds_section"] or override_section
     if tds_sug["tds_applies"] and not tds_sug["pan_captured"] and tds_sug["pan_action"] == "block":
         return False, tds_sug["pan_warning"], None
 
-    # P0 Item 2: Enforce computed TDS % — require match unless admin explicitly
-    # overrides with a logged reason. For now we implement hard-lock: the form
-    # value must equal the computed value (within a tiny tolerance) when TDS applies.
-    # If user enters a different value, reject with a clear message.
-    computed_pct = tds_sug["tds_pct"] if tds_sug["tds_applies"] else 0
+    # P0 Item 2: the TDS % must equal the computed rate. A different value is refused with a clear message.
+    computed_pct = tds_sug["tds_pct"] if tds_sug["tds_applies"] else Decimal(0)
     if tds_pct_raw not in (None, ""):
-        # User explicitly entered a TDS % — validate it matches computed
-        if abs(tds_pct - computed_pct) > 0.001:
+        if abs(tds_pct - computed_pct) > Decimal("0.001"):
             return False, (
                 f"Entered TDS % ({tds_pct:.2f}%) does not match the computed rate "
                 f"({computed_pct:.2f}%) for section {tds_sug['tds_section']} "
@@ -4712,75 +4794,86 @@ def _save_expense_v3(db, d, sid):
                 f"to adjust the TDS section rate configuration."
             ), None
     else:
-        # No explicit form value — use computed default
         tds_pct = computed_pct
-        tds_section = tds_sug["tds_section"] or tds_section
 
-    # Phase 5.2: a capital expense booked against a depreciable BS account
-    # needs an explicit depreciation-rate confirmation — don't silently create
-    # an under-depreciated asset. Ask, don't block (the asset module records the
-    # rate; here we just surface it so the entry isn't lost).
+    # Phase 5.2: a capital expense booked against a depreciable BS account needs an explicit depreciation-rate confirmation.
     dep = tds_compliance.account_is_depreciable(db, sid, acc_id)
     if tds_sug["is_capital"] and dep["is_depreciable"] and not d.get("depreciation_confirmed"):
         return (
             False,
             (f"This expense is CAPITAL (Balance-Sheet asset) against a depreciable "
-            f"account ({dep['depreciation_percent']}% depreciation). Confirm the "
-            f"depreciation rate before saving so the asset isn't left under-depreciated."),
+             f"account ({dep['depreciation_percent']}% depreciation). Confirm the "
+             f"depreciation rate before saving so the asset isn't left under-depreciated."),
             None,
         )
 
-    expense_date = d.get("expense_date") or dt_date.today().isoformat()  # noqa: DTZ011
-    try:
-        soc_info = db._execute("SELECT calc_start_date FROM societies WHERE id = %s", (sid,), fetch_one=True)
-        if soc_info and soc_info.get("calc_start_date"):  # noqa: SIM102
-            if expense_date < str(soc_info["calc_start_date"]):
-                return False, f"Expense date cannot be earlier than {soc_info['calc_start_date']}", None
-    except Exception:  # noqa: BLE001, S110
-        pass
-
+    # Duplicate detection, the payee / creator / account / cash-limit / period-lock rules and the concurrency lock
+    # live in fn_save_expense, in one place, so they cannot be bypassed by a different caller.
     try:
         r = db._execute(
             "SELECT * FROM fn_save_expense(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
             (
-                sid,
-                acc_id,
-                particulars,
-                amt,
-                vendor_id,
-                d.get("role", "other"),
-                d.get("mode", "cash"),
-                expense_date,
-                d.get("user_id"),
-                d.get("cheque_no"),
-                d.get("transaction_id"),
-                d.get("source_reference"),
-                tds_pct,
-                tds_section,
-                rcm_applicable,
-                rcm_category,
+                sid, acc_id, particulars, amt,
+                entity_id,           # a vendor, security-staff or asset id depending on `role` (checked in SQL)
+                client_role, client_mode, expense_date,
+                server_user_id,      # p_created_by (server-set)
+                cheque_no, transaction_id, source_reference,
+                tds_pct, tds_section, rcm_applicable, rcm_category,
             ),
             fetch_one=True,
         )
-        expense_id = (r or {}).get("expense_id")
-        expense_status = (r or {}).get("status", "unknown")
-        cash_warning = (r or {}).get("cash_warning")
-        if expense_status == 'confirmed':
-            msg = f"Expense of ₹{amt:,.2f} recorded and confirmed [[expense:{expense_id}]]"
-        else:
-            msg = f"Expense of ₹{amt:,.2f} recorded — pending admin verification [[expense:{expense_id}]]"
-        if cash_warning:
-            msg += f" ⚠️ {cash_warning}"
-        # fn_compute_tds_pct returns 0% quietly when the section has no rate row. Never let that pass unseen:
-        # raise a compliance flag for the CA and tell the person saving the bill.
-        if tds_sug.get("tds_basis") == "section-not-configured":
+    except Exception as e:  # noqa: BLE001
+        return False, _clean_pg_error(e), None
+
+    expense_id = (r or {}).get("expense_id")
+    expense_status = (r or {}).get("status", "unknown")
+    cash_warning = (r or {}).get("cash_warning")
+    msg = (f"Expense of ₹{amt:,.2f} recorded and confirmed [[expense:{expense_id}]]" if expense_status == "confirmed"
+           else f"Expense of ₹{amt:,.2f} recorded — pending verification by another admin or the accountant [[expense:{expense_id}]]")
+    if cash_warning:
+        msg += f" ⚠️ {cash_warning}"
+
+    # fn_compute_tds_pct returns 0% quietly when the section has no rate row. Never let that pass unseen.
+    if tds_sug.get("tds_basis") == "section-not-configured":
+        try:
             tds_compliance.flag_unconfigured_section(
                 db, sid, expense_id, tds_sug.get("tds_section") or tds_section,
                 tds_sug.get("tds_discriminator"), expense_date)
-            msg += " ⚠️ No TDS rate is configured for this section; no TDS was deducted. Flagged for the CA."
-        return True, msg, expense_id
-    except Exception as e:  # noqa: BLE001
-        return False, _clean_pg_error(e), None
+        except Exception:  # noqa: BLE001
+            log.exception("could not flag unconfigured TDS section for expense %s", expense_id)
+        msg += " ⚠️ No TDS rate is configured for this section; no TDS was deducted. Flagged for the CA."
+    elif tds_sug.get("tds_basis") == "payee-required":
+        msg += (" ⚠️ " + (tds_sug.get("tds_config_warning") or "Select the payee: the TDS rate depends on the payee type.")
+                + " No TDS was deducted.")
+
+    # ── EXP-M7: audit event (it was never written for expenses) and a notice to whoever can verify ──
+    audit_failed = False
+    try:
+        from app.security.authorization import Cap as _Cap
+        from app.security.service_guard import audit_event as _audit_event
+        audit_failed = not _audit_event(
+            "expense.create", "expense", expense_id,
+            after={
+                "amount": str(amt), "particulars": particulars, "entity_id": entity_id, "role": client_role,
+                "mode": client_mode, "expense_date": expense_date, "acc_id": acc_id, "status": expense_status,
+                "tds_pct": str(tds_pct), "tds_section": tds_section,
+            },
+            permission_used=_Cap.FINANCE_PAYMENT_PREPARE,
+            actor_role=server_role or "unknown",
+            society_id=sid,
+            source="app",
+        )
+    except Exception:  # noqa: BLE001
+        log.exception("audit write failed for expense.create %s", expense_id)
+        audit_failed = True
+    if expense_status == "pending":
+        try:
+            PushService.notify_admin_payment_recorded(sid, amt, particulars, exclude_user_id=server_user_id)
+        except Exception as e:  # noqa: BLE001
+            print(f"⚠️  expense push notify failed: {e}")
+    if audit_failed:
+        msg += " ⚠️ The audit trail entry could not be written. Please tell your platform operator."
+    return True, msg, expense_id
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -6930,8 +7023,11 @@ def _validate_transaction_account(db, acc_id, society_id, transaction_type, role
             if drcr == "" and (role or "other") not in ("deposits", "assets"):
                 return False, (f"'{name}' is a balance-sheet account. Choose an income or fund account "
                                "(balance-sheet accounts are for deposit and asset receipts only).")
-        if transaction_type == "expense" and drcr == "Cr":
-            return False, f"Cannot use Income account '{name}' for expenses."
+        if transaction_type == "expense":
+            if drcr == "Cr":
+                return False, f"Cannot use '{name}' for expenses: it is an income, liability or fund account."
+            if acc.get("primary_bank_account_id") == acc.get("id"):
+                return False, f"'{name}' is the society's bank account. Choose the expense account the money was spent on."
         return True, ""
     except Exception as e:  # noqa: BLE001
         return False, error_toast(e, "Unable to validate this account.")["message"]

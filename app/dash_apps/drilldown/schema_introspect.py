@@ -707,13 +707,11 @@ _NEW_FORM_DEFAULTS: dict[str, dict] = {
     },
     "expenses": {
         "mode": "cash",
-        # New — "TDS %" asked on the New Expense form, default 10 (matches
-        # fn_save_expense's own p_tds_pct default). Set to 0 to skip TDS
-        # entirely for a given expense; requires a resolvable TDS account
-        # for the society either way (fn_resolve_tds_account), otherwise
-        # fn_save_expense silently falls back to the old single-leg
-        # behavior regardless of what's entered here.
-        "tds_pct": 10,
+        # "TDS %" on the New Expense form starts at 0 (EXP-L2). The rate that applies is computed from the account's
+        # TDS section, the payee and the amount (tds_compliance.suggest_expense_tax_fields) and filled in by the form;
+        # a stale default of 10 here contradicted field_config and the server, which refuses a rate that differs
+        # from the computed one.
+        "tds_pct": 0,
         # RCM fields (GSTRCM.md): admin-set checkbox + category
         "rcm_applicable": False,
         "rcm_category": "",

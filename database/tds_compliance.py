@@ -277,6 +277,16 @@ def suggest_expense_tax_fields(
     comp = compute_tds_pct(db, society_id, vendor_id, section, discriminator, fy, amount, pan_captured,
                            as_of=expense_date)
 
+    # EXP-M4: with no payee there is no payee-type discriminator, so for a section whose rate rows are keyed by one
+    # (194C, 194D, ...) the lookup finds nothing and used to be reported as "No TDS rate configured" - a false
+    # configuration alarm and a compliance flag for the CA. Say what is really missing: the payee.
+    if comp["basis"] == "section-not-configured" and discriminator is None and section:
+        keyed = db._execute(
+            "SELECT 1 AS ok FROM tds_section_rates WHERE society_id=%s AND section=%s AND discriminator IS NOT NULL LIMIT 1",
+            (society_id, section), fetch_one=True)
+        if keyed:
+            comp = dict(comp, basis="payee-required")
+
     result = {
         "tds_pct": comp["tds_pct"],
         "tds_section": section,
@@ -287,7 +297,10 @@ def suggest_expense_tax_fields(
         "tds_section_2025": comp.get("section_2025"),
         # Shown on the expense form when no rate row exists for the section (basis 'section-not-configured').
         "tds_config_warning": (section_not_configured_message(section, discriminator, expense_date)
-                               if comp["basis"] == "section-not-configured" else None),
+                               if comp["basis"] == "section-not-configured" else
+                               (f"TDS under section {section} depends on the payee type (individual / HUF or other). "
+                                "Select the payee so the correct rate can be applied.")
+                               if comp["basis"] == "payee-required" else None),
         "pan_captured": pan_captured,
         "pan_action": no_pan_action(db, society_id),
         "pan_warning": None,
