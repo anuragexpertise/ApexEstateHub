@@ -79,7 +79,7 @@ def render_concern_lookup_result(concern_id, society_id: int, auth_data: dict) -
     return html.Div([
         html.Div([
             html.I(className="fas fa-check-circle me-2", style={"color": "#27ae60"}),
-            html.Span("Concern found", style={"fontWeight": "700", "color": "#27ae60", "fontSize": "13px"}),
+            html.Span("Valid", style={"fontWeight": "700", "color": "#27ae60", "fontSize": "13px"}),
         ], style={"marginBottom": "8px"}),
         renderers.render_profile_card(
             card_id="profile_concern",
@@ -906,7 +906,7 @@ def register_qr_callbacks(app):
                 extra = ""
                 if user.get("amount") is not None:
                     extra = f" — ₹{user.get('amount')}"
-                body = _scan_banner("Access Granted", f"{label}{extra}",
+                body = _scan_banner("Valid", f"{label}{extra}",
                                     "fa-check-circle", "#27ae60", now_s)
                 profile_entity = {"receipt": "receipt", "expense": "expense",
                                   "asset": "asset"}.get(user["role"])
@@ -922,10 +922,59 @@ def register_qr_callbacks(app):
             )
 
         # ════════════════════════════════════════════════════════
-        # VISITOR: converge QR scan onto the two-actor alert flow.
+        # NOC: dedicated handling — Validated / Expired / Revoked / Not Found.
+        # ════════════════════════════════════════════════════════
+        if (result.get("user") or {}).get("role") == "noc":
+            user = result.get("user") or {}
+            if result.get("status") == "PASS":
+                banner = _scan_banner("Valid", user.get("name", "NOC"),
+                                      "fa-check-circle", "#27ae60", now_s)
+                body = _open_entity_profile("noc", user.get("id"), society_id, auth_data, banner)
+                log.insert(0, {"passed": True, "name": user.get("name", "?"),
+                               "time": now_s, "qr_snippet": qr_payload[:30], "mode": "lookup"})
+                return (
+                    body,
+                    {"background": "linear-gradient(135deg, #d4edda, #c3e6cb)",
+                     "border": "3px solid #27ae60", "borderRadius": "14px", "marginTop": "12px"},
+                    log[:20],
+                    {"type": "success", "message": f"Valid — {user.get('name', '?')}"},
+                )
+            else:
+                reason = result.get("reason", "NOC not found")
+                banner = _scan_banner("Not Valid", reason, "fa-times-circle",
+                                      "#e74c3c", now_s)
+                log.insert(0, {"passed": False, "name": user.get("name", "NOC"),
+                               "time": now_s, "qr_snippet": qr_payload[:30], "mode": "lookup"})
+                return (
+                    banner,
+                    {"background": "linear-gradient(135deg, #f8d7da, #f5c6cb)",
+                     "border": "3px solid #e74c3c", "borderRadius": "14px", "marginTop": "12px"},
+                    log[:20],
+                    {"type": "error", "message": f"Not Valid — {reason}"},
+                )
+
         # A pending visitor is NOT admitted by the scan; the owner's push
         # response is the only thing that flips status to 'entered'.
         # ════════════════════════════════════════════════════════
+        # ════════════════════════════════════════════════════════
+        # INFORMATIONAL ROLES (concern/receipt/expense/asset): FAIL → Not Valid
+        # ════════════════════════════════════════════════════════
+        if (result.get("user") or {}).get("role") in (
+            "concern", "receipt", "expense", "asset",
+        ) and result.get("status") != "PASS":
+            user = result.get("user") or {}
+            reason = result.get("reason", "Not valid")
+            banner = _scan_banner("Not Valid", reason, "fa-times-circle", "#e74c3c", now_s)
+            log.insert(0, {"passed": False, "name": user.get("name", "?"),
+                           "time": now_s, "qr_snippet": qr_payload[:30], "mode": "lookup"})
+            return (
+                banner,
+                {"background": "linear-gradient(135deg, #f8d7da, #f5c6cb)",
+                 "border": "3px solid #e74c3c", "borderRadius": "14px", "marginTop": "12px"},
+                log[:20],
+                {"type": "error", "message": f"Not Valid — {reason}"},
+            )
+
         if (result.get("user") or {}).get("role") == "visitor":
             return _handle_visitor_scan(
                 result, now_s, qr_payload, mode, society_id,
