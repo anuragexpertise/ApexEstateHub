@@ -19,7 +19,11 @@ Design notes
     "Schema source of truth" line near the top of README.md.
   * Set ESTATEHUB_DEMO_URL to print a real, scannable QR code for the demo link;
     otherwise a labelled placeholder box is drawn.
-  * All other brochure text lives in this file and is edited by hand.
+  * All other brochure text lives in this file and is edited by hand. It is drawn from README.md
+    (portals 4.1-4.10, Feature Highlights, "At a glance", "Who signs what" and the access-control
+    section). Not taken from the README, on purpose: the security notice with leaked secrets,
+    commit hashes, file paths, the change log and anything marked planned or not built (those
+    appear only as "what we do not claim").
 """
 import datetime
 import os
@@ -47,12 +51,18 @@ ROOT = Path(__file__).resolve().parent
 out = ROOT / "EstateHub_Marketing_Brochure_Print_Ready.pdf"
 README = ROOT / "README.md"
 DEMO_URL = os.environ.get("ESTATEHUB_DEMO_URL", "").strip()
+PLATFORM_NAME = os.environ.get("ESTATEHUB_PLATFORM_NAME", "").strip()
+
+if not DEMO_URL:
+    raise SystemExit("ESTATEHUB_DEMO_URL is required to build the brochure (set it to the demo/public URL).")
+if not PLATFORM_NAME:
+    raise SystemExit("ESTATEHUB_PLATFORM_NAME is required to build the brochure.")
 
 # ----------------------------------------------------------------------------------
 # Database counts from README.md
 # ----------------------------------------------------------------------------------
 # Used only if README.md is missing or its "Schema source of truth" line cannot be parsed.
-FALLBACK_STATS = {"tables": 158, "views": 9, "functions": 313, "triggers": 89}
+FALLBACK_STATS = {"tables": 161, "views": 9, "functions": 320, "triggers": 94}
 
 
 def load_stats():
@@ -929,7 +939,7 @@ def cover_page(c, doc):
     cx = W / 2
     c.setFillColor(WHITE)
     c.setFont("Helvetica-Bold", 52)
-    c.drawCentredString(cx, H - 48 * mm, "Estate Hub")
+    c.drawCentredString(cx, H - 48 * mm, PLATFORM_NAME)
 
     c.setFillColor(HexColor("#CFE0FF"))
     c.setFont("Helvetica", 13)
@@ -951,12 +961,24 @@ def cover_page(c, doc):
 
 def footer(c, doc):
     c.saveState()
+    # Watermark: cover image at low opacity, centered
+    if COVER_IMAGE.is_file():
+        from reportlab.lib.utils import ImageReader
+        img = ImageReader(str(COVER_IMAGE))
+        iw, ih = img.getSize()
+        scale = max(W / iw, H / ih)
+        dw, dh = iw * scale, ih * scale
+        c.saveState()
+        c.setFillAlpha(0.10)  # subtle watermark
+        c.drawImage(img, (W - dw) / 2, (H - dh) / 2, width=dw, height=dh, mask="auto")
+        c.restoreState()
+
     c.setFillColor(BLUE)
     c.rect(0, H - 2.6 * mm, W, 2.6 * mm, fill=1, stroke=0)
     c.setFillColor(MUTED)
     c.setFont("Helvetica", 6.4)
     c.drawString(16 * mm, 7.5 * mm,
-                 f"EstateHub  •  The Complete Society Management Platform  •  Marketing Brochure v{VERSION}")
+                 f"{PLATFORM_NAME}  •  The Complete Society Management Platform  •  Marketing Brochure v{VERSION}")
     c.setFillColor(NAVY)
     c.setFont("Helvetica-Bold", 6.6)
     c.drawRightString(W - 16 * mm, 7.5 * mm, str(doc.page))
@@ -1036,7 +1058,10 @@ S += [Table(rows, colWidths=[12 * mm, 74 * mm, 92 * mm], style=table_style()),
               ("SQL functions", STATS["functions"], GREEN, "gears"),
               ("Triggers", STATS["triggers"], GOLD, "bolt"),
               ("Views", STATS["views"], TEAL, "table-columns")]),
-      Spacer(1, 6 * mm),
+      Spacer(1, 2 * mm),
+      P("Checked on a fresh PostgreSQL 16 install on 15 Nov 2026: the full automated suite passed (2,117 tests). "
+        "Not independently assured: no external CA review or penetration test has been recorded yet.", "S"),
+      Spacer(1, 4 * mm),
       quote("“Stop managing your society. Start leading it.”"),
       PageBreak()]
 
@@ -1063,22 +1088,24 @@ S += sect("3", "EstateHub at a Glance",
           "Ten role-scoped portals. One operating model. Each login sees only the rows its role is scoped to.",
           "users", TEAL)
 portals = [
-    ("MASTER ADMIN", "Platform operator", "Platform oversight • societies • plans • statutory rule data", PURPLE, "crown"),
-    ("SOCIETY ADMIN", "Secretary / Treasurer / MC", "Dashboard • finance • operations • compliance", BLUE, "user-shield"),
-    ("APARTMENT OWNER", "Owner / family / tenant", "Dues • concerns • events • gate pass • bills paid", TEAL, "house"),
-    ("VENDOR", "Service contractor", "Pass status • charges • gate QR • bid on concerns", GOLD, "screwdriver-wrench"),
-    ("SECURITY GUARD", "Gate staff", "QR scanner • attendance • gate log • walk-ins", CORAL, "shield-halved"),
-    ("ACCOUNTANT", "Finance preparer", "Receipts • expenses • dues • cashbook • TDS &amp; GST", INDIGO, "calculator"),
-    ("SUPERVISOR", "Gate &amp; field oversight", "Gate &amp; security • users • concerns • events", GREEN, "clipboard-check"),
-    ("STAFF", "General society staff", "Concerns • events • alert channels", TEAL, "users"),
-    ("AUDITOR", "Statutory / internal auditor", "Verify checks • books • receipts • financials (read-only)", BLUE, "magnifying-glass"),
-    ("ADVISER", "CA / Advocate / Auditor", "Appointment-bound masked ledger export", PURPLE, "scale-balanced"),
+    ("MASTER ADMIN", "Platform operator", "Societies &amp; plans • 7-stage Onboarding Hub • statutory rule data • no access to society books", PURPLE, "crown"),
+    ("SOCIETY ADMIN", "Secretary / Treasurer / MC", "Financials • governance • concerns • polls • events • team logins • registers", BLUE, "user-shield"),
+    ("APARTMENT OWNER", "Owner / family / tenant / visitor", "Dues &amp; receipts • concerns • polls • events • gate pass • household logins", TEAL, "house"),
+    ("VENDOR", "Service contractor", "Pass &amp; fees • gate QR • bid on concerns • own ledger", GOLD, "screwdriver-wrench"),
+    ("SECURITY GUARD", "Gate staff", "QR scanner • attendance • gate alerts • cash receipts at the gate", CORAL, "shield-halved"),
+    ("ACCOUNTANT", "Finance preparer", "Prepares receipts &amp; expenses • dues • cashbook • TDS &amp; GST rates — never approves", INDIGO, "calculator"),
+    ("SUPERVISOR", "Gate &amp; field oversight", "Guard roster • gate &amp; visitor logs • concerns • events • channels", GREEN, "clipboard-check"),
+    ("STAFF", "General society staff", "Concerns • events • alert channels • own attendance (view-only)", TEAL, "users"),
+    ("AUDITOR", "Statutory / internal auditor", "Eight read-only integrity checks • books • receipts • financials", BLUE, "magnifying-glass"),
+    ("ADVISER", "CA / Advocate / Auditor", "Appointment-bound access • one masked, logged ledger export", PURPLE, "scale-balanced"),
 ]
+
 S += grid([(n, f"<b>{role}</b><br/>{desc}", col, icon) for n, role, desc, col, icon in portals], 2)
 S += [Spacer(1, 1 * mm),
       P("Design principle: role-scoped by default. The Admin gets the control plane; residents get self-service; "
         "vendors and guards get focused workflows; the Master Admin gets platform-level management — with no "
-        "society-data capability.", "B"),
+        "society-data capability. Office-bearers (President, Secretary, Treasurer, committee) use the owner portal "
+        "with extra governance tabs: the seat, not the login, grants the power.", "B"),
       PageBreak()]
 
 # ============================ 4. THE ADMIN PORTAL ============================
@@ -1086,18 +1113,19 @@ S += sect("4", "The Admin Portal", "The committee's operational control room —
           "user-shield", BLUE)
 tabs = [
     ("Dashboard", "Dues, receipts, gate logs and open concerns in KPI cards.", BLUE, "chart-pie"),
-    ("Financials", "Receipts, expenses, receivables, payables, cashbook, ledger.", TEAL, "wallet"),
-    ("Bank Reconcile", "CSV/Excel upload; exact + fuzzy matching; row-by-row reconcile.", GREEN, "arrows-rotate"),
-    ("Enrolled", "Apartments, vendors, security; bulk CSV upload.", GOLD, "id-card"),
-    ("Concerns", "Raise → assign → vendor bid → resolve with audit trail.", CORAL, "comments"),
-    ("Events", "Create events, sell tickets, scan QR entry.", TEAL, "ticket"),
-    ("Polls", "Create polls, collect owner votes, view results.", GREEN, "check-to-slot"),
-    ("Gate Pass", "QR validity, revoke/re-issue, browser NFC writing.", BLUE, "qrcode"),
-    ("NOC", "Eligibility gate → rich-text editor → print/PDF/email.", TEAL, "file-signature"),
-    ("Customize", "Drag-and-drop KPI layout + KPI SQL Inspector.", GOLD, "sliders"),
-    ("Settings", "Setup Wizard, team logins, QR re-issue, password controls.", CORAL, "gears"),
-    ("UP AOA Compliance", "Bye-law 49 filings, undivided interest, s.22, bye-law 7, owner loans.", GREEN, "landmark"),
+    ("Financials", "Receivables, FIFO Pay Dues, receipts, expenses, bank reconciliation, fund management, FY close and lock, NOC.", TEAL, "wallet"),
+    ("Governance", "Meetings, resolutions, committee, bye-laws, adviser decisions, TDS/GST rates and GST account classification.", GREEN, "gavel"),
+    ("Enrolled", "Apartments, vendors and guards, singly or by XLSX template with preview and validation.", GOLD, "id-card"),
+    ("Concerns", "Invite vendors, review bids, assign, close — with a per-assignee audit trail.", CORAL, "comments"),
+    ("Events &amp; Polls", "Sell tickets with QR entry; run secret-ballot polls with a frozen voter list.", TEAL, "ticket"),
+    ("Evaluate Pass", "Gate-pass checks, QR validity, revoke and re-issue, browser NFC writing.", BLUE, "qrcode"),
+    ("Team Logins", "Issue accountant, supervisor, staff and auditor logins; each starts with a forced password change.", GREEN, "user-check"),
+    ("Registers", "Tenants, owner loans, flat transfers, admissions and statutory filings.", GOLD, "book"),
+    ("Channels &amp; Assets", "Broadcast alerts; keep an asset register with deposits and investments.", CORAL, "bullhorn"),
+    ("Customize", "Drag-and-drop KPI layout per portal and tab, with a KPI SQL Inspector.", TEAL, "sliders"),
+    ("Settings", "Team logins, QR re-issue, step-up password, images and signature.", BLUE, "gears"),
 ]
+
 S += grid(tabs, 3)
 S += [PageBreak()]
 
@@ -1137,10 +1165,12 @@ S += workflow("04  NOC Issuance", "file-signature", GOLD, [
     ("print", "Print, PDF or email delivered")],
     note="If the owner is ineligible, the outstanding amount is shown instead.")
 S += workflow("05  New Society Onboarding", "rocket", CORAL, [
-    ("key", "First login"), ("wand-magic-sparkles", "Setup Wizard"),
-    ("building", "Society details"), ("landmark", "Tax &amp; compliance"),
-    ("wallet", "Billing &amp; accounts"), ("book", "Brought-forward balances"),
-    ("file-signature", "Agreement e-sign"), ("rocket", "Society goes live")])
+    ("key", "Master registers the society and first admin"), ("users", "Founding committee seated"),
+    ("wand-magic-sparkles", "Setup Wizard draft"), ("file-signature", "Annexes A-E and Agreement signed"),
+    ("id-card", "Enrolment of flats, vendors, guards"), ("gavel", "Bye-law adoption"),
+    ("scale-balanced", "Adviser access"), ("rocket", "Go-live: nothing posts before activation")],
+    note="A 7-stage Onboarding Hub: Set up (1-3), Sign (4), Go-live checklist (5-7). Signing the Agreement last "
+         "activates the society and posts its opening position.")
 S += [P("Demonstrated end-to-end: dues cycle, gate QR scan, concern resolution and NOC issuance follow the "
         "society's real operating workflow.", "S"),
       PageBreak()]
@@ -1192,7 +1222,8 @@ S += [KeepTogether([P("Defence in depth: how the ledger is protected", "H2x"),
                                 ("book", "The society's books", NAVY)])]),
       Spacer(1, 4 * mm),
       P("What we do not claim: no return filing, no TRACES/GST e-filing, no Section 80P/80AC computation, no "
-        "DPDP certification (parameters marked [Verify]), no e-invoicing, and no automated breach notification. "
+        "DPDP certification (parameters marked [Verify]), no e-invoicing, no automated breach notification, and no "
+        "external audit or penetration-test report yet. "
         "EstateHub prepares and protects the books — it does not replace the society's CA and advocate.", "S"),
       PageBreak()]
 
@@ -1203,7 +1234,7 @@ sec = [
     ("Signed QR passes", "HMAC-SHA256 signed, versioned passes keyed per society under SECRET_VAULT_KEY; revoke and re-issue invalidates old codes.", BLUE, "qrcode"),
     ("Two-actor visitor approval", "Owner confirmation required before visitor admission; the guard cannot approve its own alert.", TEAL, "user-check"),
     ("Anti-spoofing patrol", "GPS geo-fence (50 m) plus travel-speed check (&gt;25 km/h rejected); 60-second expiring epoch QR for attendance.", GREEN, "location-dot"),
-    ("Role-scoped access", "Explicit capability sets, no wildcards; tenant isolation is a hard deny; platform operators have no society-data capability.", GOLD, "shield-halved"),
+    ("Role-scoped access", "Layered checks: server session, role portal, the entities a role may open, its actions, then its own rows. Tenant isolation is a hard deny; platform operators have no society-data capability.", GOLD, "shield-halved"),
     ("DPDP Act machinery", "Versioned notice gate, purpose-bound consent, rights register (access/correction/erasure/nominee/grievance), breach register, profile-only erasure.", CORAL, "fingerprint"),
     ("Immutable audit trail", "Actor, role, society, action, before/after values, reason, correlation id and IP — append-only, trigger-guarded, credentials stripped.", PURPLE, "clipboard-list"),
 ]
@@ -1215,8 +1246,83 @@ S += [KeepTogether([P("Visitor admission: two people must agree", "H2x"), Spacer
                              PURPLE, per_row=3, gap=10 * mm)]),
       PageBreak()]
 
+# ============================ 9. ROLES, APPROVALS & SIGNATURES ============================
+S += sect("9", "Roles, Approvals &amp; Signatures",
+          "Who can see what, who can change what, and who must confirm before a record is sealed.",
+          "user-shield", INDIGO)
+S += [P("Every request is checked in layers: a real server session, an active society and plan, the role's portal, "
+        "the entities that role may open, the actions it may take, and finally the rows that belong to it. "
+        "A later layer never widens what an earlier one refused.")
+      , Spacer(1, 3 * mm)]
+S += [P("The four employee logins", "H2x")]
+emp = [["", P("READS", "TH"), P("CHANGES", "TH"), P("NEVER", "TH")],
+       [P(ic("calculator", INDIGO, 10) + "  <b>Accountant</b>", "TB"),
+        P("Books, dues, cashbook, residents and vendors", "TB"),
+        P("Prepares receipts and expenses; TDS/GST rate screen shared with the Treasurer", "TB"),
+        P("Approves, reverses or closes a period", "TB")],
+       [P(ic("clipboard-check", GREEN, 10) + "  <b>Supervisor</b>", "TB"),
+        P("Gate, security, visitors, concerns, events, channels", "TB"),
+        P("The guard roster", "TB"),
+        P("Posts, approves or edits anything outside the roster", "TB")],
+       [P(ic("magnifying-glass", BLUE, 10) + "  <b>Auditor</b>", "TB"),
+        P("Books, receipts, expenses, financial statements", "TB"),
+        P("Nothing — runs eight read-only integrity checks and stores each result", "TB"),
+        P("Edits or posts any record", "TB")],
+       [P(ic("users", TEAL, 10) + "  <b>Staff</b>", "TB"),
+        P("Concerns, events, alert channels, own attendance", "TB"),
+        P("Nothing (view-only)", "TB"),
+        P("Posts, edits or approves anything", "TB")]]
+S += [Table(emp, colWidths=[32 * mm, 50 * mm, 56 * mm, 40 * mm], style=table_style()),
+      Spacer(1, 2 * mm),
+      P("Exports for auditor, adviser and accountant blank names, emails and mobile numbers, and "
+        "every export is written to an export log.", "S"),
+      Spacer(1, 4 * mm)]
+
+S += [P("Who signs what", "H2x"),
+      P("Every confirmation records who confirmed. A password confirmation is <b>not</b> a legal e-signature: "
+        "keep signed paper minutes, and ask the society's advocate whether it meets the bye-laws and the IT Act.", "S"),
+      Spacer(1, 1 * mm)]
+sign = [["", P("RECORD", "TH"), P("WHO CONFIRMS", "TH"), P("SEALED WITH", "TH")],
+        [P(ic("receipt", BLUE, 10), "TBC"), P("<b>Ordinary expense</b>", "TB"),
+         P("Accountant prepares; Treasurer or President approves; nobody approves their own item. Above ₹20,000 "
+           "(adjustable), or when one payee's bills add up above it in 30 days: a Managing Committee resolution "
+           "reference and at least two serving office-bearers, each with their own password", "TB"),
+         P("Agreement key", "TB")],
+        [P(ic("wallet", TEAL, 10), "TBC"), P("<b>Fund withdrawal</b>", "TB"),
+         P("Approve or Decline by committee signers with password re-check; cannot complete until its resolution "
+           "is passed and linked; amount and accounts cannot be edited once sealed", "TB"),
+         P("Agreement key", "TB")],
+        [P(ic("gavel", GREEN, 10), "TBC"), P("<b>Resolution and minutes</b>", "TB"),
+         P("Chair and Secretary sign; the tally comes from the attendance and vote registers; a sealed "
+           "resolution cannot be edited", "TB"),
+         P("Agreement key", "TB")],
+        [P(ic("check-to-slot", GOLD, 10), "TBC"), P("<b>Poll result</b>", "TB"),
+         P("Secretary or President declares; only the tally is sealed — no voter identity appears", "TB"),
+         P("Agreement key", "TB")],
+        [P(ic("scale-balanced", PURPLE, 10), "TBC"), P("<b>Adviser decision</b>", "TB"),
+         P("Advocate's, CA's or auditor's reference and PDF entered; the Secretary and the Treasurer each approve; "
+           "changing a confirmed row voids its approvals", "TB"),
+         P("Agreement key", "TB")],
+        [P(ic("file-signature", CORAL, 10), "TBC"), P("<b>NOC</b>", "TB"),
+         P("Admin issues; the Secretary's signature image prints; anyone can check a printed NOC on a public "
+           "verify page", "TB"),
+         P("NOC key", "TB")],
+        [P(ic("link", INDIGO, 10), "TBC"), P("<b>Ledger anchor certificate</b>", "TB"),
+         P("Signed by the application, then printed for the Secretary and Treasurer to sign and file with the CA; "
+           "a per-year compliance certificate has a public page showing only year, result and date", "TB"),
+         P("Ledger key", "TB")],
+        [P(ic("qrcode", BLUE, 10), "TBC"), P("<b>QR gate passes, receipts</b>", "TB"),
+         P("Signed per society; re-issue confirmed by the admin's step-up password", "TB"),
+         P("QR key", "TB")]]
+S += [Table(sign, colWidths=[10 * mm, 34 * mm, 104 * mm, 30 * mm], style=table_style()),
+      Spacer(1, 3 * mm),
+      P("Each society has four random signing keys, wrapped under a vault key that the database never holds. No "
+        "human knows a signing key. Independence for authorities comes from the paper certificate the Secretary and "
+        "Treasurer sign and file, and from the CA holding copies of the anchor heads.", "S"),
+      PageBreak()]
+
 # ============================ 9. RESIDENT EXPERIENCE ============================
-S += sect("9", "Resident Experience", "Routine queries become self-service — from a phone.", "mobile-screen", TEAL)
+S += sect("10", "Resident Experience", "Routine queries become self-service — from a phone.", "mobile-screen", TEAL)
 res = [
     ("Know your dues", "See pending dues, payment history and your own ledger passbook.", TEAL, "wallet"),
     ("Raise a concern", "Submit and track complaints in real time; invite vendors or be assigned directly.", CORAL, "comments"),
@@ -1233,7 +1339,7 @@ S += [Spacer(1, 6 * mm),
       Spacer(1, 10 * mm)]
 
 # ============================ 10. ADOPTION ROADMAP ============================
-S += sect("10", "Adoption Roadmap", "From paper to platform in 30 days.", "rocket", GREEN)
+S += sect("11", "Adoption Roadmap", "From paper to platform in 30 days.", "rocket", GREEN)
 S += [StepFlow([("building", "WEEK 1", "Society details, logo and signing setup", "Setup Wizard • Image upload"),
                 ("id-card", "WEEK 2", "Bulk enrol apartments, vendors and security (XLSX)", "Bulk CSV enrol"),
                 ("qrcode", "WEEK 3", "Issue QR passes; onboard security; invite owners", "QR modal • Security portal"),
@@ -1245,7 +1351,7 @@ S += [StepFlow([("building", "WEEK 1", "Society details, logo and signing setup"
       PageBreak()]
 
 # ============================ 11. PLANS & CALL TO ACTION ============================
-S += sect("11", "Plans &amp; Call to Action", "Simple, society-sized pricing. Every plan includes role-scoped portals, "
+S += sect("12", "Plans &amp; Call to Action", "Simple, society-sized pricing. Every plan includes role-scoped portals, "
                                           "signed QR gate access and the full statutory engine.", "handshake", GOLD)
 S += grid([("STARTER", "<b>₹ TBD</b><br/>Smaller communities<br/><br/>Core administration<br/>Resident self-service", TEAL, "seedling"),
            ("PROFESSIONAL", "<b>₹ TBD</b><br/>Growing societies<br/><br/>Financial workflows<br/>Gate + concerns + reports", BLUE, "building"),
@@ -1266,7 +1372,7 @@ S += [Spacer(1, 5 * mm), P("Request a live demonstration", "H2x"),
       PageBreak()]
 
 # ============================ 12. FAQ ============================
-S += sect("12", "Frequently Asked Questions", "Straight answers for committees evaluating the platform.",
+S += sect("13", "Frequently Asked Questions", "Straight answers for committees evaluating the platform.",
           "circle-question", INDIGO)
 faqs = [
     ("Our committee is not tech-savvy.", "Role-based screens and a guided Setup Wizard; adoption begins with controlled, 30-day onboarding."),
@@ -1281,6 +1387,8 @@ faqs = [
     ("Will receipts be legally valid for income-tax purposes?", "Receipt records and SHA-256 hashing are provided; legal/tax validity depends on applicable law and the society's processes."),
     ("Can multiple committee members log in simultaneously?", "Role-based architecture is designed for multiple authorised users, subject to the account and authentication policy."),
     ("How are partial payments handled?", "FIFO allocation applies payments to the oldest dues first, with interest cleared before principal."),
+    ("Can our accountant approve their own payments?", "No. The accountant prepares; the Treasurer or President approves, and nobody approves their own item. Larger payments also need a committee resolution reference and two office-bearers confirming with their own passwords."),
+    ("Can our auditor change anything?", "No. The auditor portal has no write path. It runs eight read-only integrity checks, stores each result with its date, and exports are masked and logged."),
 ]
 accents = [BLUE, TEAL, GREEN, GOLD, CORAL, PURPLE]
 S += grid([(q, a, accents[i % len(accents)], "circle-question") for i, (q, a) in enumerate(faqs)], 2)
