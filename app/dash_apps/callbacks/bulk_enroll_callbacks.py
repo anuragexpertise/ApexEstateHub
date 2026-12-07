@@ -40,6 +40,8 @@ from __future__ import annotations
 
 import base64
 import io
+import re
+import zipfile
 
 import dash_bootstrap_components as dbc
 import pandas as pd
@@ -66,6 +68,46 @@ from database.money import (  # noqa: F401  (Plan v4 C.9: rupee amounts are Deci
 # Defense-in-depth cap: a huge Excel file (accidental or malicious) would otherwise
 # trigger unbounded serial INSERTs with no upper bound.
 MAX_BULK_ROWS = 500
+# The row cap above only helps if the file is also bounded BEFORE it is parsed: an .xlsx is a zip, so a small upload can
+# expand to something huge in memory. Dash's payload limit (16 MB) bounds the upload; these bound what it expands to.
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+MAX_UNZIPPED_BYTES = 40 * 1024 * 1024
+
+_EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]{2,}")
+_PAN_RE = re.compile(r"[A-Z]{5}[0-9]{4}[A-Z]")
+_GSTIN_RE = re.compile(r"[A-Z0-9]{15}")
+_MOBILE_RE = re.compile(r"\+?\d{10,14}")
+
+
+def _valid_email(v) -> str | None:
+    """Normalised email, or None when it is not plausible (same rule as committee_service.clean_email)."""
+    v = (v or "").strip().lower()
+    return v if _EMAIL_RE.fullmatch(v) and len(v) <= 100 else None
+
+
+def _clean_mobile(v) -> str | None:
+    """Mobile with spaces, hyphens and brackets removed; None when blank. Raises ValueError for anything that is not
+    10 to 14 digits (optionally led by +), so a mistyped number is reported instead of stored."""
+    v = re.sub(r"[\s\-()]", "", (v or "").strip())
+    if not v:
+        return None
+    if not _MOBILE_RE.fullmatch(v):
+        raise ValueError("The mobile number is not valid (10 to 14 digits, optionally starting with +)")
+    return v
+
+
+def _clean_pan(v) -> str | None:
+    v = (v or "").strip().upper()
+    if v and not _PAN_RE.fullmatch(v):
+        raise ValueError("Invalid PAN format (expected: ABCDE1234F)")
+    return v or None
+
+
+def _clean_gstin(v) -> str | None:
+    v = (v or "").strip().upper()
+    if v and not _GSTIN_RE.fullmatch(v):
+        raise ValueError("Invalid GSTIN format (expected: 15 alphanumeric characters)")
+    return v or None
 
 # ══════════════════════════════════════════════════════════════════════════════
 # EXCEL CONTRACT PER ENTITY
@@ -187,19 +229,27 @@ def _instructions_for(entity: str) -> html.Div:
 
 
 def _friendly_error(e: Exception) -> str:
-    """Readable reason for a failed row; never leaks SQL/driver text to the screen."""
+    """Readable reason for a failed row; never leaks SQL/driver text (which can quote the cell's own value) to the screen."""
     import logging
     logging.getLogger(__name__).warning("bulk enroll row failed: %s", e)
+    if isinstance(e, ValueError):            # our own validation messages (written for the admin)
+        return str(e).strip() or "This row could not be saved."
+    code = getattr(e, "pgcode", None) or ""
     msg = str(e)
     for marker in ("\nCONTEXT:", "\nDETAIL:", "\nHINT:", "\nLINE "):
         msg = msg.split(marker)[0]
     msg = msg.strip()
-    low = msg.lower()
-    if "duplicate key" in low or "unique constraint" in low:
+    if code == "P0001":                      # RAISE EXCEPTION in a trigger/function: written to be shown
+        return msg or "This row could not be saved."
+    if code == "23505":
         return "A record with the same unique value (email or flat number) already exists."
-    if "violates" in low or "constraint" in low or "does not exist" in low or "syntax" in low:
-        return "This row could not be saved - please check its values."
-    return msg or "This row could not be saved."
+    if code == "22001":
+        return "A value is too long for its field - please shorten it."
+    if code in ("22007", "22008"):
+        return "A date is not valid - write dates as YYYY-MM-DD."
+    if code in ("22P02", "22003", "22023"):
+        return "A value is not in the expected format (a number or a date was expected)."
+    return "This row could not be saved - please check its values."
 
 
 def _existing_email_status(email: str, sid: int, role: str) -> str | None:
@@ -264,31 +314,49 @@ def _render_results(results: dict, filename: str) -> html.Div:
 
 def _parse_upload(contents: str, filename: str) -> list[dict]:
     """
-    Decode a dcc.Upload `contents` string (data URI) into a list of
-    lowercase-keyed row dicts using pandas to parse Excel.
+    Decode a dcc.Upload `contents` string (data URI) into a list of lowercase-keyed row dicts.
+
+    Every cell is read AS TEXT. Letting pandas guess types turned a flat number 101, a mobile 9876543210 or an
+    all-digit password into the float 101.0 / 9876543210.0 whenever the column had a blank cell, so the flat was not
+    found, the mobile stored with ".0" and the password changed. Reads at most MAX_BULK_ROWS + 1 data rows, so the
+    caller's "too many rows" check still fires without the whole sheet being loaded.
     """
+    name = (filename or "").lower()
+    if not name.endswith(".xlsx"):
+        # .xls needs the xlrd reader, which this app does not ship; Excel can re-save an .xls as .xlsx in one click.
+        raise ValueError("Only Excel .xlsx files are supported. Open an .xls file in Excel and save it as .xlsx.")
     _content_type, content_string = contents.split(",", 1)
     decoded = base64.b64decode(content_string)
-    name = (filename or "").lower()
-    
-    if name.endswith((".xlsx", ".xls")):
-        df = pd.read_excel(io.BytesIO(decoded))
-    else:
-        raise ValueError("Only Excel (.xlsx, .xls) files are supported.")
-        
+    if len(decoded) > MAX_UPLOAD_BYTES:
+        raise ValueError(f"The file is too large (limit {MAX_UPLOAD_BYTES // (1024 * 1024)} MB).")
+    if name.endswith(".xlsx"):
+        try:
+            with zipfile.ZipFile(io.BytesIO(decoded)) as z:
+                if sum(i.file_size for i in z.infolist()) > MAX_UNZIPPED_BYTES:
+                    raise ValueError("The file expands to more data than a roster needs. Re-save it as a plain .xlsx.")
+        except zipfile.BadZipFile:
+            raise ValueError("This is not a valid .xlsx file.") from None
+
+    df = pd.read_excel(io.BytesIO(decoded), dtype=str, keep_default_na=False, nrows=MAX_BULK_ROWS + 1)
     df.columns = [(str(c) or "").strip().lower() for c in df.columns]
-    
-    # Drop completely empty rows
-    df.dropna(how='all', inplace=True)
-    
+
     rows = []
-    for _, row in df.iterrows():
-        clean = {
-            k: str(v).strip() if pd.notna(v) else ""
-            for k, v in row.items()
-        }
-        rows.append(clean)
+    for idx, (_, row) in enumerate(df.iterrows()):
+        clean = {k: str(v).strip() for k, v in row.items()}
+        if any(clean.values()):          # skip completely empty rows
+            clean["_row"] = str(idx + 2)  # the row number the admin sees in Excel (row 1 is the header)
+            rows.append(clean)
     return rows
+
+
+def _numbered(rows):
+    """(excel_row_number, row) pairs, so every entity reports the row the admin sees in Excel even when blank rows were skipped."""
+    for pos, row in enumerate(rows, start=2):
+        try:
+            n = int(row.get("_row") or pos)
+        except (TypeError, ValueError):
+            n = pos
+        yield n, row
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -363,15 +431,31 @@ def _bulk_insert_apartments(rows: list[dict], sid: int, user_id: int | None = No
                        (sid,), fetch_one=True) or {}
     _from_declaration = _soc.get("basis") == "declaration"
 
-    for i, row in enumerate(rows, start=2):   # row 1 = header
+    for i, row in _numbered(rows):   # row 1 = header
         err = _check_required(row, required)
         if err:
             failed.append((i, err, str(row.get("email") or "")))
             continue
 
-        _em = str(row.get("email") or "").strip().lower()
+        _em = _valid_email(row.get("email"))
+        if not _em:
+            failed.append((i, "The email address is not valid", str(row.get("email") or "")))
+            continue
+        try:
+            _mobile = _clean_mobile(row.get("mobile"))
+            _alt_mobile = _clean_mobile(row.get("alt_mobile"))
+        except ValueError as ve:
+            failed.append((i, str(ve), _em))
+            continue
         _st = _existing_email_status(_em, sid, "apartment")
         if _st == "same":
+            # Same login already here: fine if it belongs to THIS flat, otherwise the admin has put one email on two flats
+            # (an email can only ever sign in to one account), so say so instead of calling it "already enrolled".
+            _f0 = _find_flat(sid, row.get("flat_number") or "")
+            _u0 = db._execute("SELECT linked_id FROM users WHERE lower(email) = %s", (_em,), fetch_one=True) or {}
+            if _f0 and _u0.get("linked_id") not in (None, _f0["id"]):
+                failed.append((i, "This email is already enrolled for a different flat. Each flat needs its own email", _em))
+                continue
             skipped.append((i, "Already enrolled - left unchanged", _em))
             continue
         if _st == "other":
@@ -379,7 +463,7 @@ def _bulk_insert_apartments(rows: list[dict], sid: int, user_id: int | None = No
             continue
 
         flat     = row["flat_number"].strip()
-        email    = row["email"].strip().lower()
+        email    = _em
         password = row["password"].strip()
 
         _have = _find_flat(sid, flat)
@@ -408,12 +492,14 @@ def _bulk_insert_apartments(rows: list[dict], sid: int, user_id: int | None = No
                 cur.execute(
                     "UPDATE apartments SET owner_name = COALESCE(%s, owner_name), mobile = COALESCE(%s, mobile), "
                     "alt_mobile = COALESCE(%s, alt_mobile), alt_address = COALESCE(%s, alt_address), "
-                    "owner_photo = COALESCE(%s, owner_photo), id_proof = COALESCE(%s, id_proof), "
                     "apartment_size = CASE WHEN %s AND apartment_size > 0 THEN apartment_size "
                     "                      WHEN %s > 0 THEN %s ELSE apartment_size END, "
                     "updated_at = NOW() WHERE id=%s AND society_id=%s",
-                    (row.get("owner_name") or None, row.get("mobile") or None, row.get("alt_mobile") or None,
-                     row.get("alt_address") or None, row.get("owner_photo") or None, row.get("id_proof") or None,
+                    # owner_photo / id_proof are NOT read from the file: they are filenames the Members screen creates after
+                    # compressing an upload, and get_image_url() would render an http(s)/data: value from a spreadsheet as
+                    # an <img src> (every viewer's browser would fetch it). DPDP: no ID proof is collected here either.
+                    (row.get("owner_name") or None, _mobile, _alt_mobile,
+                     row.get("alt_address") or None,
                      _from_declaration, _file_area, _file_area, _have["id"], sid))
                 apt_id = _have["id"]
                 cur.execute(
@@ -458,13 +544,23 @@ def _bulk_insert_vendors(rows: list[dict], sid: int, user_id: int | None = None)
     failed: list[tuple] = []
     skipped: list[tuple] = []
 
-    for i, row in enumerate(rows, start=2):
+    for i, row in _numbered(rows):
         err = _check_required(row, required)
         if err:
             failed.append((i, err, str(row.get("email") or "")))
             continue
 
-        _em = str(row.get("email") or "").strip().lower()
+        _em = _valid_email(row.get("email"))
+        if not _em:
+            failed.append((i, "The email address is not valid", str(row.get("email") or "")))
+            continue
+        try:
+            _mobile = _clean_mobile(row.get("mobile"))
+            _pan = _clean_pan(row.get("pan_number"))     # same checks as the single-add form: the PAN decides the TDS rate
+            _gstin = _clean_gstin(row.get("gstin"))
+        except ValueError as ve:
+            failed.append((i, str(ve), _em))
+            continue
         _st = _existing_email_status(_em, sid, "vendor")
         if _st == "same":
             skipped.append((i, "Already enrolled - left unchanged", _em))
@@ -473,7 +569,7 @@ def _bulk_insert_vendors(rows: list[dict], sid: int, user_id: int | None = None)
             failed.append((i, "This email is already used by another account", _em))
             continue
 
-        email    = row["email"].strip().lower()
+        email    = _em
         password = row["password"].strip()
         name     = row["name"].strip()
         biz_name = (row.get("business_name") or name or email).strip()
@@ -496,13 +592,11 @@ def _bulk_insert_vendors(rows: list[dict], sid: int, user_id: int | None = None)
                         biz_name,
                         name,
                         row.get("service_type") or None,
-                        row.get("mobile")       or None,
+                        _mobile,
                         row.get("service_description") or None,
-                        row.get("photo") or None,
-                        row.get("logo") or None,
-                        row.get("license") or None,
-                        row.get("pan_number") or None,
-                        row.get("gstin") or None,
+                        None, None, None,          # photo / logo / license: never taken from a spreadsheet (see apartments)
+                        _pan,
+                        _gstin,
                     ),
                 )
                 ven_r = cur.fetchone()
@@ -538,13 +632,27 @@ def _bulk_insert_security(rows: list[dict], sid: int, user_id: int | None = None
     failed: list[tuple] = []
     skipped: list[tuple] = []
 
-    for i, row in enumerate(rows, start=2):
+    for i, row in _numbered(rows):
         err = _check_required(row, required)
         if err:
             failed.append((i, err, str(row.get("email") or "")))
             continue
 
-        _em = str(row.get("email") or "").strip().lower()
+        _em = _valid_email(row.get("email"))
+        if not _em:
+            failed.append((i, "The email address is not valid", str(row.get("email") or "")))
+            continue
+        try:
+            _mobile = _clean_mobile(row.get("mobile"))
+        except ValueError as ve:
+            failed.append((i, str(ve), _em))
+            continue
+        # A salary that is typed but not a number used to be stored as blank, and a negative one went straight in.
+        _sal_raw = (row.get("salary_per_shift") or "").strip()
+        _salary = _safe_float(_sal_raw)
+        if _sal_raw and (_salary is None or _salary < 0):
+            failed.append((i, "salary_per_shift must be a number that is zero or more", _em))
+            continue
         _st = _existing_email_status(_em, sid, "security")
         if _st == "same":
             skipped.append((i, "Already enrolled - left unchanged", _em))
@@ -553,7 +661,7 @@ def _bulk_insert_security(rows: list[dict], sid: int, user_id: int | None = None
             failed.append((i, "This email is already used by another account", _em))
             continue
 
-        email    = row["email"].strip().lower()
+        email    = _em
         password = row["password"].strip()
         name     = row["name"].strip()
 
@@ -572,11 +680,10 @@ def _bulk_insert_security(rows: list[dict], sid: int, user_id: int | None = None
                     (
                         sid,
                         name,
-                        row.get("mobile")            or None,
+                        _mobile,
                         row.get("shift")             or None,
-                        _safe_float(row.get("salary_per_shift")),
-                        row.get("photo") or None,
-                        row.get("id_proof") or None,
+                        _salary,
+                        None, None,                # photo / id_proof: never taken from a spreadsheet (see apartments)
                     ),
                 )
                 sec_r = cur.fetchone()
@@ -612,13 +719,16 @@ def _bulk_insert_apartment_users(rows: list[dict], sid: int, user_id: int | None
         return {"success": 0, "failed": [],
                 "skipped": [("all", "Owner enrollment requires the Builder's Declaration to be complete first (shares total 100% and the Declaration PDF on file).", "")]}
 
-    for i, row in enumerate(rows, start=2):
+    for i, row in _numbered(rows):
         err = _check_required(row, required)
         if err:
             failed.append((i, err, str(row.get("email") or "")))
             continue
 
-        _em = str(row.get("email") or "").strip().lower()
+        _em = _valid_email(row.get("email"))
+        if not _em:
+            failed.append((i, "The email address is not valid", str(row.get("email") or "")))
+            continue
         _st = _existing_email_status(_em, sid, "apartment")
         if _st == "same":
             skipped.append((i, "Already enrolled - left unchanged", _em))
@@ -628,12 +738,14 @@ def _bulk_insert_apartment_users(rows: list[dict], sid: int, user_id: int | None
             continue
 
         flat     = row["flat_number"].strip()
-        email    = row["email"].strip().lower()
+        email    = _em
         password = row["password"].strip()
         name     = row["name"].strip()
-        user_type = row.get("user_type", "family").strip().lower()
+        # A blank user_type means family; a typo is reported (it used to be silently turned into family).
+        user_type = (row.get("user_type") or "family").strip().lower()
         if user_type not in ("owner", "family", "tenant", "visitor"):
-            user_type = "family"
+            failed.append((i, "user_type must be owner, family, tenant or visitor", _em))
+            continue
         # V5.12 minimisation: the platform holds records of adults only, and asks for no age beyond this one confirmation.
         if user_type != "owner" and str(row.get("adult_confirmed") or "").strip().lower() not in ("yes", "y", "true", "1"):
             failed.append((i, "Logins are for adults only. Confirm the person is 18 or over with adult_confirmed = yes.", _em))
@@ -647,21 +759,20 @@ def _bulk_insert_apartment_users(rows: list[dict], sid: int, user_id: int | None
         try:
             with db._conn() as conn:
                 cur = conn.cursor()
-                cur.execute(
-                    "SELECT id FROM apartments WHERE society_id=%s AND flat_number=%s",
-                    (sid, flat)
-                )
-                apt_r = cur.fetchone()
-                if not apt_r:
-                    raise Exception(f"Apartment '{flat}' not found")  # noqa: TRY002
-                apt_id = apt_r["id"]
-                
+                # Same flat matching as the owner upload (case, spaces and hyphens ignored; active flats only).
+                _fl = _find_flat(sid, flat)
+                if not _fl:
+                    raise ValueError(f"Flat '{flat}' was not found among this society's active flats")
+                apt_id = _fl["id"]
+
                 cur.execute(
                     "INSERT INTO users (society_id, email, password_hash, role, login_method, linked_id, name, user_type, created_by) "
                     "VALUES (%s,%s,%s,'apartment','password',%s,%s,%s,%s)",
                     (sid, email, generate_password_hash(password), apt_id, name, user_type, user_id),
                 )
             success += 1
+        except ValueError as ve:
+            failed.append((i, str(ve), _em))
         except Exception as e:  # noqa: BLE001
             failed.append((i, _friendly_error(e), _em))
 
@@ -672,7 +783,7 @@ def _bulk_insert_assets(rows: list[dict], sid: int, user_id: int | None = None) 
     success  = 0
     failed: list[tuple[int, str]] = []
 
-    for i, row in enumerate(rows, start=2):
+    for i, row in _numbered(rows):
         err = _check_required(row, required)
         if err:
             failed.append((i, err))
@@ -695,7 +806,7 @@ def _bulk_insert_assets(rows: list[dict], sid: int, user_id: int | None = None) 
             )
             success += 1
         except Exception as e:  # noqa: BLE001
-            failed.append((i, f"Asset insert failed: {e}"))
+            failed.append((i, _friendly_error(e)))
 
     return {"success": success, "failed": failed}
 
@@ -705,7 +816,7 @@ def _bulk_insert_team_role(rows: list[dict], sid: int, user_id: int | None = Non
     from werkzeug.security import generate_password_hash
     required = _BULK_TEMPLATES[role_name]["required"]
     success, failed = 0, []
-    for i, row in enumerate(rows):
+    for i, row in _numbered(rows):
         try:
             missing = [f for f in required if f not in row or row[f] is None or str(row[f]).strip() == ""]
             if missing:
@@ -726,7 +837,7 @@ def _bulk_insert_team_role(rows: list[dict], sid: int, user_id: int | None = Non
                         (sid,email,generate_password_hash(pw),role_name,name,user_id))
             success += 1
         except Exception as e:  # noqa: BLE001
-            failed.append((i, _friendly_error(e)))
+            failed.append((i, _friendly_error(e), str(row.get("email") or "")))
     return {"success": success, "failed": failed}
 # ══════════════════════════════════════════════════════════════════════════════
 # CALLBACKS
@@ -811,8 +922,8 @@ def register_bulk_enroll_callbacks(app):
     def validate_bulk_enroll_file(contents, filename):
         if not contents:
             return ""
-        if not str(filename or "").lower().endswith((".xlsx", ".xls")):
-            return "Choose an Excel .xlsx or .xls file."
+        if not str(filename or "").lower().endswith(".xlsx"):
+            return "Choose an Excel .xlsx file (an .xls file can be re-saved as .xlsx in Excel)."
         return ""
 
     # ── 4. Process Excel upload → bulk insert → refresh list ────────────────────────
