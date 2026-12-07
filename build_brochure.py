@@ -1,10 +1,10 @@
-"""Build the EstateHub marketing brochure PDF.
+"""Build the EstateHub Brochure PDF.
 
 Usage:
     pip install reportlab
     python build_brochure.py
 
-Writes EstateHub_Marketing_Brochure_Print_Ready.pdf next to this script.
+Writes EstateHub_Brochure.pdf next to this script.
 
 Design notes
   * No overlapping text: every card, tile, banner and flow step measures its own text
@@ -48,7 +48,7 @@ from reportlab.platypus import (Flowable, KeepTogether, PageBreak, Paragraph,
                                 SimpleDocTemplate, Spacer, Table, TableStyle)
 
 ROOT = Path(__file__).resolve().parent
-out = ROOT / "EstateHub_Marketing_Brochure_Print_Ready.pdf"
+out = ROOT / "EstateHub_Brochure.pdf"
 README = ROOT / "README.md"
 DEMO_URL = os.environ.get("ESTATEHUB_DEMO_URL", "").strip()
 PLATFORM_NAME = os.environ.get("ESTATEHUB_PLATFORM_NAME", "").strip()
