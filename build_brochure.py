@@ -969,7 +969,7 @@ def footer(c, doc):
         scale = max(W / iw, H / ih)
         dw, dh = iw * scale, ih * scale
         c.saveState()
-        c.setFillAlpha(0.10)  # subtle watermark
+        c.setFillAlpha(0.20)  # subtle watermark
         c.drawImage(img, (W - dw) / 2, (H - dh) / 2, width=dw, height=dh, mask="auto")
         c.restoreState()
 
