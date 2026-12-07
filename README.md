@@ -632,6 +632,90 @@ Flask app (app/__init__.py::create_app)
    or positional parameters). Stateful workflows use
    `app/services/workflow.py::transition()` so transition logs stay append-only.
 
+### Access control layers (who can see, change, sign and vote)
+
+A request passes several independent checks. Each layer answers a different question, and a later layer never
+widens what an earlier one refused. All of them take the user, role and society from the **server session**
+(`app/security/audit_context.py`), never from the browser-editable `auth-store`.
+
+| # | Layer | Question it answers | Where |
+|---|---|---|---|
+| 1 | Session guard | Is there a real login? Is an adviser's appointment still in force? | `@require_session` in `app/security/guards.py`; `adviser_access.in_force` |
+| 2 | Society guards | Is the society active (`onboarding_state`) and is its plan unexpired? If not, no postings or resident logins | `setup_guard.py`, `plan_guard.py` |
+| 3 | Portal gate | Which portal does this role land on? | `roles.py` (`users.role`; `master` is computed, never stored) |
+| 4 | **Read scope** | Which drill-down cards may this role open or export at all? | `app/security/read_scope.py`, called from `_render_card` and the XLS export |
+| 5 | Action permissions | Which buttons (view, new, edit, delete) does this role get on an entity, and may it save? | `renderers._PORTAL_PERMS`, `_perms_for`, the save gate in `handle_form_submit` |
+| 6 | Capabilities | May this principal perform this named action, in this society? | `authorization.py` (`DEFAULT_CAPABILITIES`), `service_guard.check` / `require_action` |
+| 7 | Role filters | Which rows of an allowed entity belong to this user? | `_apply_portal_filters` in `drilldown_callbacks.py` |
+| 8 | Signatures | Who must confirm before a record is sealed? | `signing_service.py`, `document_signing.py`, Sign panels |
+| 9 | Database rules | Maker-checker, period lock, tenant scoping, append-only audit | `fn_verify_receipt`, `fn_verify_expense`, triggers |
+
+**Read scope (`app/security/read_scope.py`).** `_PORTAL_PERMS` only decides which action buttons appear, so a role could
+once open any card by naming it. The read scope closes that:
+
+| Role | Rule | May open |
+|---|---|---|
+| staff | closed list | concerns, events, event ticket items, channels |
+| supervisor | closed list | security, security roster, gate logs, visitors, patrol locations, concerns, events, event ticket items, channels, apartments, vendors |
+| accountant | open, minus operations | everything except gate logs, visitors, patrol locations, security roster, event ticket items, polls, channels |
+| auditor | open, minus operations | as accountant, and also not the security-staff list |
+| admin, master, apartment, vendor, security, adviser | unchanged here | scoped by layers 5 to 7 |
+
+A closed-list role is also refused every entity form that is not on its list, including the financial statements,
+closing report and fund management cards. The XLS export calls the same check. Exports blank `owner_name`, `name`,
+`holder_name`, `contact_name`, `email`, `mobile` and `phone` for auditor, adviser, accountant, supervisor and staff
+(`REDACTED_EXPORT_ROLES`), and write an `export_log` row for every export. To open a new entity to a role, add it to
+`READ_ALLOW` (closed lists) or remove it from `READ_DENY` (open lists), and add a test in
+`test/test_portal_read_scope.py`. Cards of a denied entity show "Access denied" rather than an empty list.
+
+**Action permissions and capabilities.** `_PORTAL_PERMS[(role, entity)]` is the set of actions a role has on an entity;
+`("role", "*")` is the default for that role. Supervisor can edit only `security_roster`; accountant can add receipts,
+expenses and cashbook entries; auditor and staff have no write path. A save is refused unless `_perms_for` allows it.
+For sensitive actions the capability matrix in `authorization.py` adds a second check, for example
+`STAFF_ROSTER_MANAGE` (supervisor), `FINANCE_RECEIPT_PREPARE`, `FINANCE_POST` and `FINANCE_TAX_RATES_MANAGE`
+(accountant), `AUDIT_VIEW` (auditor) and `POLL_VOTE` (owners). Staff holds no capability today.
+
+**Shadow and enforce modes.** Capabilities listed in `SHADOW_BY_DEFAULT` (`POLL_VOTE`, `GATE_VISITOR_PROCESS`,
+`FINANCE_SELF_VIEW`, `CONCERN_CREATE`, `EVENT_TICKET_PURCHASE`, `FINANCE_RECEIPT_PREPARE`, `FINANCE_POST`) log a denial
+but do not block, so a stricter policy can be replayed on staging first. Tenant isolation is enforced in every mode.
+Switch one action to enforce with `ESTATEHUB_AUTHZ_MODE_<ACTION>=enforce`, a whole prefix with
+`ESTATEHUB_AUTHZ_MODE_<PREFIX>=enforce` (for example `..._FINANCE`), or everything with `ESTATEHUB_AUTHZ_MODE`.
+
+**Role filters (`_apply_portal_filters`).** Row scoping applied after the read scope:
+apartment sees its own `apartment_id`, the concerns it created and the tickets it bought; vendor sees rows for its own
+`vendor_id` and concerns assigned to it; security sees its own `security_id`, receipts it created and concerns assigned
+to it; admin may filter concerns by assignee. Supervisor, accountant, auditor and staff see the whole society, which is
+why the read scope matters for them. `stamp_scope.py` applies the same ownership rule to "printed" and "emailed" stamps.
+
+**Roster and attendance.** A roster row can be created or changed only for a guard of the caller's own society, by an
+admin, master, or a supervisor holding `STAFF_ROSTER_MANAGE`; each change writes `roster.created` or `roster.edited`
+to the audit log, and a shift already used in a payable run cannot be edited. Guards, accountants, supervisors and
+staff clock in and out from their portal or the gate QR (`employee_attendance.py`); the register and the roster feed
+`fn_auto_generate_payables` for guard pay.
+
+**Signatures and maker-checker.** See *Who signs what* above for each record. In short: expenses and receipts follow
+maker-checker (the creator cannot verify their own entry unless the society has no other admin or accountant, and then
+a compliance flag is recorded); expense approval above the bye-law limit needs a resolution reference and at least two
+serving office-bearers confirming with their own password; seals use the society's `SIGNING_QR`, `SIGNING_NOC`,
+`SIGNING_AGREEMENT` or `SIGNING_LEDGER` key. A password confirmation is not a legal e-signature.
+
+**Voting.** Poll votes go through `handle_poll_vote`, which checks `POLL_VOTE` for the caller's own society and
+server-resolved apartment (owners only; shadow mode by default) and casts through `fn_cast_vote`. The ballot is secret:
+the audit log records that a vote was cast (`poll.vote`), never the choice, and a declared poll is sealed with the tally
+only. General Body and Managing Committee resolution tallies are derived from their registers, not typed in.
+
+**Who can do what, by employee role.**
+
+| | Supervisor | Accountant | Auditor | Staff |
+|---|---|---|---|---|
+| Reads | gate, security, roster, concerns, events, channels, apartments, vendors | books, dues, apartments, vendors, security | books, receipts, expenses, financials | concerns, events, ticket items, channels |
+| Writes | roster only | receipts, expenses, cashbook entries, TDS/GST rates (with the treasurer rule) | nothing; runs and stores the eight checks | nothing |
+| Verifies | none | other people's receipts and expenses | none | none |
+| Exports | redacted | redacted | redacted, watermarked | redacted |
+| Login lifetime | until deactivated | until deactivated | until deactivated (expiry is a planned change) | until deactivated |
+
+Known gaps are tracked in the *Supervisor, Accountant, Auditor and Staff Portals: Security and Functional Review*.
+
 ### Single-Page Flow
 
 
@@ -776,7 +860,7 @@ For general society staff.
 
 **Tabs:** Dashboard · Concerns · Events
 
-- See and act on concerns assigned to staff; read events. No financial or enrolment surface.
+- Read concerns, events, event ticket items and channels, and keep own attendance. No write path and no financial or enrolment surface; see *Access control layers*.
 
 ### 4.9 Auditor Portal
 Read-only verification for the statutory/internal auditor.

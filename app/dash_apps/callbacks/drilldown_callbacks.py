@@ -84,6 +84,7 @@ from app.security.audit_context import (
     get_current_user_role,
     get_server_auth,
 )
+from app.security import read_scope
 from app.security.guards import require_session
 from app.services import event_service
 from app.utils.field_config import DEFAULT_CONCERN_TYPE
@@ -132,7 +133,7 @@ def _log_export(entity: str, sid: int, fy, scope: dict) -> None:
                    "capital_account": "statements", "receipts_payments": "statements",
                    "income_expenditure": "statements", "balance_sheet": "statements",
                    "mutuality_summary": "income_tax"}.get(entity, entity)
-    is_adviser = role in ("auditor", "adviser", "accountant")
+    is_adviser = role in read_scope.REDACTED_EXPORT_ROLES
     row_count = 0
     try:
         rows = scope.get("_export_rows")
@@ -2947,6 +2948,9 @@ def register_drilldown_callbacks(app):
 
     def _download_xls_impl(store, auth, _trk):
         entity = ctx.triggered_id.get("entity", "data")
+        if not read_scope.may_read_entity(get_current_user_role(), entity):
+            log.warning("export gate: role=%s denied entity=%s", get_current_user_role(), entity)
+            return no_update
         sid = get_current_society_id()
         filters = nav_state.get_filters(store or {})
         filters["society_id"] = sid
@@ -2959,13 +2963,9 @@ def register_drilldown_callbacks(app):
         try:
             get_current_user_id()
             role = get_current_user_role()
-            is_adviser = role in ("auditor", "adviser", "accountant")
         except Exception:  # noqa: BLE001
-            _uid, is_adviser = None, False
-        if is_adviser:
-            for col in ("owner_name", "name", "holder_name", "contact_name", "email", "mobile", "phone"):
-                if col in df.columns:
-                    df[col] = "REDACTED"
+            role = None
+        df = read_scope.redact_export(df, role)
         output = io.BytesIO()
         with pd.ExcelWriter(output, engine="openpyxl") as writer:
             df.to_excel(writer, sheet_name=entity.title(), index=False)
@@ -3207,6 +3207,15 @@ def _build_filter_options(rows, columns) -> dict:
 def _render_card(
     card_id: str, filters: dict, prefill: dict, store: dict, auth: dict
 ) -> html.Div:
+
+    # ── READ GATE ────────────────────────────────────────────────────────────
+    # _PORTAL_PERMS only shows or hides action buttons; this is the check on what a role may open at all.
+    if not read_scope.may_open_card(get_current_user_role(), card_id, to_plural):
+        log.warning("read gate: role=%s denied card=%s", get_current_user_role(), card_id)
+        return html.Div(
+            "Access denied — your role cannot open this view",
+            style={"color": "#de5c52", "padding": "20px"},
+        )
 
     # ── SOCIETIES LIST ───────────────────────────────────────────────────────
     # Master sees every society (no society_id). Admin is scoped to their OWN
@@ -4529,6 +4538,8 @@ def _save_receipt_v3(db, d, sid):
         "security": ("security",),
         "admin": ("apartment", "vendor", "security", "assets", "deposits", "other"),
         "master": ("apartment", "vendor", "security", "assets", "deposits", "other"),
+        # The society's accountant prepares receipts for every payer type (verification stays maker-checker).
+        "accountant": ("apartment", "vendor", "security", "assets", "deposits", "other"),
     }
     allowed_roles = _ROLE_MAP.get(server_role or "other", ("other",))
     if client_role not in allowed_roles:
@@ -6847,8 +6858,10 @@ def _save_payable_shift_fraction(db, d, pk):
 
 def _save_security_roster(db, d, sid, is_edit, pk):
     # assigned_by is never a form field — it's always the logged-in
-    # admin, stamped generically as d["user_id"] before _save_entity
+    # user, stamped generically as d["user_id"] before _save_entity
     # is called (see "Always stamp user_id from auth" above).
+    from app.security.service_guard import Cap, audit_event, check
+
     security_id = d.get("security_id")
     roster_date = d.get("roster_date")
     shift_type  = d.get("shift_type")
@@ -6857,8 +6870,38 @@ def _save_security_roster(db, d, sid, is_edit, pk):
     if not security_id or not roster_date or not shift_type:
         return False, "Guard, shift date, and shift type are all required", None
 
+    # Supervisors act through the capability matrix; admin and master are already gated by _perms_for.
+    if get_current_user_role() not in ("admin", "master"):
+        if not check(Cap.STAFF_ROSTER_MANAGE, "security_roster", pk, target_society_id=sid).allowed:
+            return False, "You are not allowed to change the roster", None
+
+    # The guard must belong to THIS society. The table's FK only points at security_staff(id), so without
+    # this a forged form could roster another society's guard and feed their pay into this society's payables.
+    try:
+        guard = db._execute(
+            "SELECT id FROM security_staff WHERE id=%s AND society_id=%s",
+            (security_id, sid), fetch_one=True,
+        )
+    except Exception:  # noqa: BLE001
+        return False, "Could not verify the guard. Please try again.", None
+    if not guard:
+        return False, "That guard does not belong to this society", None
+
     if is_edit:
         try:
+            before = db._execute(
+                "SELECT security_id, roster_date, shift_type FROM security_roster WHERE id=%s AND society_id=%s",
+                (pk, sid), fetch_one=True,
+            )
+            if not before:
+                return False, "Roster entry not found", None
+            # A shift already turned into a payable run must not be moved or reassigned after the fact.
+            locked = db._execute(
+                "SELECT 1 FROM payables WHERE roster_id=%s AND society_id=%s LIMIT 1",
+                (pk, sid), fetch_one=True,
+            )
+            if locked:
+                return False, "This shift is already part of a payable run and cannot be changed", None
             db._execute(
                 "UPDATE security_roster SET security_id=%s, roster_date=%s, shift_type=%s "
                 " WHERE id=%s AND society_id=%s",
@@ -6868,6 +6911,10 @@ def _save_security_roster(db, d, sid, is_edit, pk):
             if "duplicate key" in str(e).lower() or "unique" in str(e).lower():
                 return False, "This guard already has a shift assigned on that date", None
             raise
+        audit_event("roster.edited", "security_roster", pk, society_id=sid,
+                    before=dict(before) if before else None,
+                    after={"security_id": security_id, "roster_date": str(roster_date), "shift_type": shift_type},
+                    permission_used=Cap.STAFF_ROSTER_MANAGE)
         return True, "Roster updated", pk
 
     try:
@@ -6881,7 +6928,11 @@ def _save_security_roster(db, d, sid, is_edit, pk):
         if "duplicate key" in str(e).lower() or "unique" in str(e).lower():
             return False, "This guard already has a shift assigned on that date", None
         raise
-    return True, "Shift assigned", (r or {}).get("id")
+    new_id = (r or {}).get("id")
+    audit_event("roster.created", "security_roster", new_id, society_id=sid,
+                after={"security_id": security_id, "roster_date": str(roster_date), "shift_type": shift_type},
+                permission_used=Cap.STAFF_ROSTER_MANAGE)
+    return True, "Shift assigned", new_id
 
 def _team_actor():
     """((actor_id, society_id), None) for an admin holding roles.manage in their OWN society, else (None, message).
