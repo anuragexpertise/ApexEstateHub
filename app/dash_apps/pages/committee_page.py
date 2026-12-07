@@ -2,8 +2,10 @@
 """
 Society governance -> "Managing Committee" tab.
 
-Everyone in the society can see who serves on the committee. Only the society admin sees the forms to appoint and
-end an office-bearer. The society always comes from the server session (the callbacks), never from this layout.
+Everyone in the society can see who serves on the committee. The forms to appoint and end an office-bearer appear only
+in the ADMIN portal and only for the President (committee_service.may_manage; while no President is seated, the
+society's own admin login). The Owner portal never shows them. The society always comes from the server session
+(the callbacks), never from this layout.
 
 An office belongs to a FLAT (committee_offices.apartment_id), so the form is flat-first: pick the flat, and the owner's
 name and the logins that may hold the office follow from it. Eligibility (bye-law 7: a flat in arrears cannot hold
@@ -194,11 +196,12 @@ def withdrawals_section(society_id: int, role: str):
 
 
 def committee_tab(role: str, society_id):
-    """Tab content: the committee for everyone; the forms for the society admin."""
+    """Tab content: the committee for everyone; the appoint / end forms for the President in the Admin portal."""
     if not society_id:
         return [html.Div("Society not resolved.", style=_MUTED)]
-    is_admin = role == "admin"
+    from app.security.audit_context import get_current_user_id
     try:
+        can_manage = cs.may_manage(society_id, get_current_user_id(), role)
         out = [html.Div(id=f"{P}-toast"),
                html.Div(committee_body(society_id), id=f"{P}-body")]
         try:
@@ -207,12 +210,15 @@ def committee_tab(role: str, society_id):
                 out.append(wd)
         except Exception:  # noqa: BLE001, S110
             pass
-        if is_admin:
+        if can_manage:
             out += [appoint_form(society_id), end_form(society_id),
                     html.Div("The administrator's interim secretary / treasurer authority is not changed by these "
                              "appointments.", style=_MUTED)]
+        elif role == "admin":
+            out.append(html.Div("Read-only view. Only the President records appointments.", style=_MUTED))
         else:
-            out.append(html.Div("Read-only view. The society admin records appointments.", style=_MUTED))
+            out.append(html.Div("Read-only view. The President records appointments in the Admin Portal.",
+                                style=_MUTED))
         return out
     except Exception:       # one tab failing to load must not take the whole governance page down with it  # noqa: BLE001
         return [html.Div("The committee could not be loaded just now. Please try again shortly.", style=_MUTED)]

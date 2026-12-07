@@ -1,6 +1,7 @@
 # app/models/user.py
 from flask_login import UserMixin
 
+from app.security.portals import resolve_portal, role_for_portal, seat_holder_portals
 from app.security.roles import resolve_role
 from database.db_manager import db
 
@@ -36,11 +37,15 @@ def active_select() -> str:
 
 
 class User(UserMixin):
-    def __init__(self, user_id, email, role, society_id=None, linked_id=None):
+    def __init__(self, user_id, email, role, society_id=None, linked_id=None, portal=None, portals=None):
         self.id = user_id
         self.email = email
         self.role = role
         self.society_id = society_id
+        # An office-bearer owner has two portals. `portals` lists the ones this login may open (empty for everybody
+        # else) and `portal` is the one this session is in; `role` already follows it ("apartment" / "admin").
+        self.portal = portal
+        self.portals = list(portals or [])
         # apartments.id / vendors.id / security_staff.id for role in
         # ('apartment','vendor','security') — NULL for admin/master.
         # Added alongside get_current_linked_id() in audit_context.py:
@@ -54,7 +59,27 @@ class User(UserMixin):
         self.name = email.split('@')[0].title() # Default name from email
     
     @staticmethod
-    def get(user_id):
+    def _build(result, portal=None):
+        """A User from a users row. `portal` is the portal the session/token asked for ('owner' / 'admin'); it only
+        matters for an owner who holds a committee seat, and Owner is the default (least privilege)."""
+        role = _resolve_role(result['role'], result.get('society_id'), result.get('is_master_admin'))
+        portals = seat_holder_portals(result['role'], result.get('society_id'), result['id'],
+                                      result.get('linked_id'), bool(result.get('is_master_admin')))
+        active = resolve_portal(portals, portal)
+        if active:
+            role = role_for_portal(active)
+        return User(
+            user_id=result['id'],
+            email=result['email'],
+            role=role,
+            society_id=result.get('society_id'),
+            linked_id=result.get('linked_id'),
+            portal=active,
+            portals=portals,
+        )
+
+    @staticmethod
+    def get(user_id, portal=None):
         try:
             result = db._execute(
                 "SELECT id, email, role, society_id, linked_id, is_master_admin" + active_select() +
@@ -64,29 +89,13 @@ class User(UserMixin):
             if result and result.get("active") is False:
                 return None          # disabled login: an open session ends on its next request
             if result:
-                role = _resolve_role(result['role'], result.get('society_id'), result.get('is_master_admin'))
-                # If user has an active committee office, grant admin portal access
-                if result.get('society_id') and role not in ('master', 'admin'):
-                    office = db._execute(
-                        "SELECT 1 FROM committee_offices WHERE society_id = %s AND user_id = %s AND status = 'active' "
-                        "AND term_start <= (NOW() AT TIME ZONE 'Asia/Kolkata')::date "
-                        "AND (term_end IS NULL OR term_end >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date)",
-                        (result['society_id'], result['id']), fetch_one=True)
-                    if office:
-                        role = 'admin'
-                return User(
-                    user_id=result['id'],
-                    email=result['email'],
-                    role=role,
-                    society_id=result.get('society_id'),
-                    linked_id=result.get('linked_id'),
-                )
+                return User._build(result, portal)
         except Exception as e:  # noqa: BLE001
             print(f"Error loading user {user_id}: {e}")
         return None
 
     @staticmethod
-    def find_by_email(email, society_id=None):
+    def find_by_email(email, society_id=None, portal=None):
         try:
             query  = "SELECT id, email, role, society_id, linked_id, is_master_admin FROM users WHERE lower(email) = lower(%s)"
             params = [email]
@@ -95,22 +104,7 @@ class User(UserMixin):
                 params.append(society_id)
             result = db._execute(query, tuple(params), fetch_one=True)
             if result:
-                role = _resolve_role(result['role'], result.get('society_id'), result.get('is_master_admin'))
-                if result.get('society_id') and role not in ('master', 'admin'):
-                    office = db._execute(
-                        "SELECT 1 FROM committee_offices WHERE society_id = %s AND user_id = %s AND status = 'active' "
-                        "AND term_start <= (NOW() AT TIME ZONE 'Asia/Kolkata')::date "
-                        "AND (term_end IS NULL OR term_end >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date)",
-                        (result['society_id'], result['id']), fetch_one=True)
-                    if office:
-                        role = 'admin'
-                return User(
-                    user_id=result['id'],
-                    email=result['email'],
-                    role=role,
-                    society_id=result.get('society_id'),
-                    linked_id=result.get('linked_id'),
-                )
+                return User._build(result, portal)
         except Exception as e:  # noqa: BLE001
             print(f"Error finding user: {e}")
         return None
@@ -167,5 +161,7 @@ class User(UserMixin):
             'society_id': self.society_id,
             'linked_id': self.linked_id,
             'name': self.name,
+            'portal': self.portal,
+            'portals': self.portals,
             'is_master_admin': self.is_master_admin()
         }

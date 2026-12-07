@@ -6940,6 +6940,9 @@ def _save_committee_bearer(db, d, sid, is_edit, pk):
     if err:
         return False, err, None
     uid, sid = actor
+    from app.security.audit_context import get_current_user_role
+    if not cs.may_manage(sid, uid, get_current_user_role()):      # same rule as the Managing Committee tab
+        return False, "Only the President can appoint or end office-bearers, from the Admin Portal.", None
     try:
         if is_edit:
             reason = (d.get("end_reason") or "").strip()

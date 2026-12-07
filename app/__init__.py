@@ -412,7 +412,9 @@ def create_app(config_name: str | None = None) -> Flask:
     @login_manager.user_loader
     def load_user(user_id):
         from app.models.user import User
-        return User.get(int(user_id))
+        from app.security.portals import session_portal
+        # An office-bearer owner has an Owner and an Admin portal; the session remembers which one is open.
+        return User.get(int(user_id), portal=session_portal())
 
     # Blueprints
     try:

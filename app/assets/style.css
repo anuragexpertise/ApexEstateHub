@@ -1382,3 +1382,16 @@ input[type=number]::-webkit-outer-spin-button {
 input[type=number] {
   -moz-appearance: textfield;
 }
+
+
+/* Header portal name of an office-bearer owner: click to switch Admin Portal <-> Owner Portal */
+#hdr-portal-label.hdr-portal-switchable {
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-underline-offset: 4px;
+}
+#hdr-portal-label.hdr-portal-switchable::after {
+    content: " \21C4";
+    font-size: 0.7em;
+    opacity: 0.6;
+}

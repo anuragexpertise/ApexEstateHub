@@ -71,6 +71,7 @@ from app.security.setup_guard import society_setup_incomplete
 _SETUP_EXEMPT_MODULES = frozenset({
     "shell_callbacks",
     "login_callbacks",
+    "portal_callbacks",         # the Owner/Admin portal question comes right after sign-in; it must be answerable even while setup is incomplete
     "account_callbacks",
     "agreement_callbacks",
     "onboarding_callbacks",     # the Onboarding Hub is what a not-yet-active society uses; it authorises each action itself

@@ -18,6 +18,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from app.models.user import active_select
 from app.security.password_policy import validate_password
+from app.security.portals import resolve_portal, role_for_portal, seat_holder_portals
 from app.security.roles import resolve_role
 from app.services import device_service
 from app.utils import as_ist, now_ist
@@ -85,15 +86,24 @@ def _build_auth(row: dict) -> dict | None:
     if not row:
         return None
     role = resolve_role(row["role"], row.get("society_id"), row.get("is_master_admin"))
+    # An owner who holds a committee seat has an Owner and an Admin portal (app/security/portals.py). A new sign-in
+    # starts in the Owner portal; the person picks the Admin portal at the prompt. `role` follows the portal.
+    portals = seat_holder_portals(row["role"], row.get("society_id"), row["id"], row.get("linked_id"),
+                                  bool(row.get("is_master_admin")))
+    portal = resolve_portal(portals, None)
+    if portal:
+        role = role_for_portal(portal)
     return {
         "user_id":           row["id"],
         "email":             row["email"],
         "role":              role,
+        "portal":            portal,
+        "portals":           portals,
         "user_type":         row.get("user_type"),
         "society_id":        row.get("society_id"),
         "linked_id":         row.get("linked_id"),
         "security_id":       row.get("linked_id") if row.get("role") == "security" else None,
-        "apartment_id":      row.get("linked_id") if row.get("role") == "apartment" else None,
+        "apartment_id":      row.get("linked_id") if role == "apartment" else None,
         "vendor_id":         row.get("linked_id") if row.get("role") == "vendor" else None,
         "token":             secrets.token_hex(32),
     }

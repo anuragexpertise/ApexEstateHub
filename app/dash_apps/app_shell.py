@@ -339,6 +339,31 @@ def _sidebar() -> html.Aside:
 
 # ── Header ────────────────────────────────────────────────────────────────────
 
+def _portal_choice_modal() -> dbc.Modal:
+    """Asked once after sign-in of an owner who holds a committee seat: which portal to open."""
+    def _choice(btn_id, icon, title, text, color):
+        return dbc.Button(
+            [html.I(className=f"fas {icon} me-2"), html.Strong(title), html.Div(text, style={"fontSize": "12px", "fontWeight": "400"})],
+            id=btn_id, n_clicks=0, color=color, outline=True,
+            className="w-100 text-start mb-2", style={"padding": "12px 14px"},
+        )
+    return dbc.Modal(
+        [
+            dbc.ModalHeader(dbc.ModalTitle("Which portal do you want to open?"), close_button=False),
+            dbc.ModalBody([
+                html.Div("You hold a seat on the Managing Committee, so your login has two portals.",
+                         className="text-muted", style={"fontSize": "13px", "marginBottom": "12px"}),
+                _choice("portal-choice-owner-btn", "fa-home", "Owner Portal",
+                        "Your flat: your gate pass (QR), dues, polls and votes.", "primary"),
+                _choice("portal-choice-admin-btn", "fa-user-shield", "Admin Portal",
+                        "Society work as an office-bearer. You can switch any time by clicking the portal name in the header.",
+                        "dark"),
+            ]),
+        ],
+        id="portal-choice-modal", is_open=False, centered=True, backdrop="static", keyboard=False,
+    )
+
+
 def _header() -> html.Header:
     return html.Header(
         [
@@ -367,6 +392,9 @@ def _header() -> html.Header:
             html.Div(
                 id="hdr-portal-label",
                 children="",
+                # n_clicks: an office-bearer owner clicks the label to switch Admin Portal <-> Owner Portal
+                # (portal_callbacks.toggle_portal). It does nothing for anyone else.
+                n_clicks=0,
                 style={"fontWeight": "700", "fontSize": "20px",
                        "minWidth": "160px", "textAlign": "center"},
             ),
@@ -1265,6 +1293,7 @@ def shell_layout() -> html.Div:
 
             # ── Login modals ───────────────────────────────────────────────────
             _login_modal(),
+            _portal_choice_modal(),
             _global_card_search_modal(),
 
             # ── App shell ──────────────────────────────────────────────────────

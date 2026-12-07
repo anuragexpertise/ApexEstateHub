@@ -19,6 +19,14 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from app.services import auth_service
 
 
+@pytest.fixture(autouse=True)
+def _no_committee_seat(monkeypatch):
+    """These scenarios are about login mechanics. The in-memory db has no committee_offices table, so say nobody holds a
+    seat (the Owner/Admin portal choice has its own tests in test_portal_choice.py)."""
+    from app.security import portals
+    monkeypatch.setattr(portals, "has_active_office", lambda society_id, user_id: False)
+
+
 def _seed_user(patched_db, email="user@test.com", password="Pass1234", role="apartment",
                society_id=1, user_id=10):
     pw_hash = generate_password_hash(password)

@@ -52,6 +52,8 @@ def test_other_roles_keep_their_keys(no_db):
     own = qr_service.generate_own_qr_code
     assert own("admin", user_id=2, linked_id=None, society_id=1)[1] == "1-ADM-2"
     assert own("admin", user_id=2, linked_id=14, society_id=1)[1] == "1-ADM-2"     # a promoted owner is still keyed on users.id
+    # The same office-bearer in the OWNER portal (session role "apartment") gets the flat's pass, so the gate sees an owner
+    assert own("apartment", user_id=2, linked_id=14, society_id=1)[1] == "1-APT-14"
     assert own("apartment", user_id=30, linked_id=4, society_id=1)[1] == "1-APT-4"
     assert own("vendor", user_id=31, linked_id=5, society_id=1)[1] == "1-VND-5"
     assert own("security", user_id=8, linked_id=3, society_id=1)[1] == "1-SEC-3"

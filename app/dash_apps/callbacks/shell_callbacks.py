@@ -947,6 +947,12 @@ def register_shell_callbacks(app):
             logout_user()
         except Exception:  # noqa: BLE001, S110
             pass
+        try:
+            # logout_user() leaves other session keys behind: the next person on this browser must not inherit the portal.
+            from app.security.portals import forget_portal
+            forget_portal()
+        except Exception:  # noqa: BLE001, S110
+            pass
         return None, "/dashboard/", {"type": "success", "message": "Signed out"}, True
 
     # ── 8. MAIN PAGE ROUTER ───────────────────────────────────────────────────

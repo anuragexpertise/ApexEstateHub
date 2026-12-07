@@ -1,8 +1,9 @@
 # app/dash_apps/callbacks/committee_callbacks.py
 """
-Callbacks for Society governance -> Managing Committee (Admin portal). Admin only; the society is ALWAYS taken from
-the server-side Flask-Login session, never from a browser value, and committee_service re-checks that the actor's
-society matches. Owners get a read-only tab with no callbacks at all.
+Callbacks for Society governance -> Managing Committee (Admin portal). Admin portal only, and only the President
+(committee_service.may_manage); the society is ALWAYS taken from the server-side Flask-Login session, never from a
+browser value, and committee_service re-checks that the actor's society matches. Owners get a read-only tab with no
+callbacks at all.
 """
 import dash_bootstrap_components as dbc
 from dash import Input, Output, State, html, no_update
@@ -27,8 +28,9 @@ def _alert(msg, color):
 
 
 def _ctx():
-    """((society_id, user_id), None) for an authenticated admin who holds `roles.manage` in their OWN society, else
-    (None, alert). Seating an office-bearer confers roles, so it needs the same capability as granting one."""
+    """((society_id, user_id), None) for an authenticated admin-portal session that holds `roles.manage` in their OWN
+    society AND is the President (see committee_service.may_manage), else (None, alert). Seating an office-bearer
+    confers roles, so it needs the same capability as granting one."""
     if get_current_user_role() != "admin":
         return None, _alert("Admin role required.", "danger")
     sid = get_current_society_id()
@@ -36,6 +38,8 @@ def _ctx():
         return None, _alert("Society not resolved.", "danger")
     if blocks(check(Cap.ROLES_MANAGE, "role_assignment", target_society_id=int(sid))):
         return None, _alert("You don't have permission to do that.", "danger")
+    if not cs.may_manage(int(sid), get_current_user_id(), "admin"):
+        return None, _alert("Only the President can appoint or end office-bearers, from the Admin Portal.", "danger")
     return (int(sid), get_current_user_id()), None
 
 

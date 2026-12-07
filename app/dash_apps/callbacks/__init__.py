@@ -26,6 +26,7 @@ def register_callbacks(app):
     CALLBACK_MODULES = [
         "shell_callbacks",            # 1. Shell FIRST
         "login_callbacks",            # 2. Login
+        "portal_callbacks",           # 2b. Owner / Admin portal choice and switch for office-bearers
         "drilldown_callbacks",        # 3. Drilldown
         "patrol_map_callbacks",       
         "card_catalogue_callbacks",   # 4. Card catalogue

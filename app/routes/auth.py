@@ -11,9 +11,14 @@ from flask_login import current_user, login_required, login_user, logout_user
 # define its own JWT_SECRET with a different fallback default, which risked
 # login-minted tokens and @token_required-verified tokens using different
 # signing keys if JWT_SECRET_KEY was ever unset in an environment.
-from app.auth.jwt_handler import JWT_SECRET
-from app.auth.jwt_handler import generate_tokens_for as generate_tokens
+#
+# BUG FIX: this used to import generate_tokens_for AS generate_tokens and then call
+# generate_tokens(user_obj). generate_tokens_for takes (user_id, email, role, society_id), so every call here
+# raised TypeError (login and refresh answered 500 after the session was already created). generate_tokens(user)
+# is the User-taking wrapper and is what these routes need.
+from app.auth.jwt_handler import JWT_SECRET, _portal_kw, generate_tokens, token_required
 from app.models.user import User
+from app.security import portals as portal_choice
 from app.security.roles import portal_home
 from app.utils.rate_limit import rate_ok
 from database.db_manager import db
@@ -38,6 +43,9 @@ def login():
     pattern    = data.get('pattern')
     society_id = data.get('society_id')
     method     = data.get('method', 'password')
+    # An owner who holds a committee seat may ask for the Admin portal ("portal": "admin"); everybody else, and
+    # anyone who does not ask, opens the Owner portal. The request is re-checked against the committee table.
+    wanted_portal = data.get('portal')
     # PIN / pattern only work from a trusted device: the token comes in the JSON body (native clients) or from the
     # httpOnly "eh_device" cookie (browsers). It is issued after a PASSWORD login with "remember_device": true.
     device_token = data.get('device_token') or None
@@ -84,12 +92,22 @@ def login():
         if society_plan_expired(user_dict.get('society_id')):
             return jsonify({'success': False, 'message': PLAN_EXPIRED_MESSAGE}), 403
 
+    portals = user_dict.get('portals') or []
+    portal = portal_choice.resolve_portal(portals, wanted_portal)
+    role = portal_choice.role_for_portal(portal) if portal else user_dict['role']
+    if portal:
+        portal_choice.remember_portal(portal)
+    else:
+        portal_choice.forget_portal()
+
     user_obj = User(
         user_id=user_dict['user_id'],
         email=user_dict['email'],
-        role=user_dict['role'],
+        role=role,
         society_id=user_dict.get('society_id'),
         linked_id=user_dict.get('linked_id'),
+        portal=portal,
+        portals=portals,
     )
     login_user(user_obj, remember=data.get('remember', False))
 
@@ -108,6 +126,8 @@ def login():
         'refresh_token': refresh_token,
         'user':          user_obj.to_dict(),
         'redirect':      _redirect_url(user_obj.role, user_obj.society_id),
+        'portal':        portal,
+        'portals':       portals,
     }
     if issued_device_token:
         body['device_token'] = issued_device_token     # for clients that cannot keep the cookie; shown once
@@ -132,7 +152,7 @@ def refresh_token():
         return jsonify({'success': False, 'message': 'Invalid refresh token'}), 401
 
     try:
-        user = User.get(payload['user_id'])
+        user = User.get(payload['user_id'], **_portal_kw(payload))
     except Exception:
         # DB/network failure looking up the user — distinct from "bad token"
         import logging
@@ -151,6 +171,30 @@ def refresh_token():
     # unflagged society-less admin to master in the token.
     access_token, _rt, _ajti, _rjti = generate_tokens(user)
     return jsonify({'success': True, 'access_token': access_token})
+
+
+# ── Owner / Admin portal switch (office-bearers) ───────────────────────────────────────────────────────────
+
+@auth_bp.route('/portal', methods=['POST'])
+@token_required
+def switch_portal(acting_user):
+    """Move an office-bearer between the Owner and Admin portals. Returns a fresh token pair that carries the choice.
+
+    Admin is granted only while a committee seat is held today (checked inside portals.switch_portal)."""
+    wanted = (request.get_json(silent=True) or {}).get('portal')
+    user, err = portal_choice.switch_portal(acting_user.id, wanted)
+    if err:
+        return jsonify({'success': False, 'message': err}), 403
+    access_token, refresh_token, _ajti, _rjti = generate_tokens(user)
+    return jsonify({
+        'success':       True,
+        'access_token':  access_token,
+        'refresh_token': refresh_token,
+        'user':          user.to_dict(),
+        'portal':        user.portal,
+        'portals':       user.portals,
+        'redirect':      _redirect_url(user.role, user.society_id),
+    })
 
 
 # ── Logout ────────────────────────────────────────────────────

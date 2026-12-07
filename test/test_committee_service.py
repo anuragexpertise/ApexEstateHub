@@ -255,7 +255,10 @@ def test_a_flat_of_another_society_is_not_visible(svc):
 
 
 @live
-def test_the_tab_shows_forms_to_the_admin_and_only_the_committee_to_owners():
+def test_the_tab_shows_forms_to_the_admin_and_only_the_committee_to_owners(monkeypatch):
+    # The forms are for the PRESIDENT in the Admin portal (may_manage); the Owner portal never gets them.
+    monkeypatch.setattr(cs, "may_manage", lambda sid, uid, role: role == "admin")
+
     def ids(node, found=None):
         found = set() if found is None else found
         nid = getattr(node, "id", None)
@@ -300,6 +303,7 @@ def cbs(svc, monkeypatch):
     monkeypatch.setattr(cc, "get_current_user_role", lambda: ident["role"])
     monkeypatch.setattr(cc, "get_current_society_id", lambda: ident["sid"])
     ident["allowed"] = True
+    monkeypatch.setattr(cs, "may_manage", lambda sid, uid, role: True)   # the President rule has its own tests (test_portal_choice)
     monkeypatch.setattr(cc, "check", lambda *a, **k: ident)         # the decision object is opaque to the callbacks
     monkeypatch.setattr(cc, "blocks", lambda decision: not decision["allowed"])
     app.ident = ident

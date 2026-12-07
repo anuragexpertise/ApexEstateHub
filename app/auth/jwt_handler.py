@@ -35,7 +35,13 @@ JWT_ACCESS_TOKEN_EXPIRES = int(os.getenv('JWT_ACCESS_TOKEN_EXPIRES', 3600))  # 1
 JWT_REFRESH_TOKEN_EXPIRES = int(os.getenv('JWT_REFRESH_TOKEN_EXPIRES', 2592000))  # 30 days  # noqa: PLW1508
 
 
-def generate_tokens_for(user_id, email, role, society_id=None):
+def _portal_kw(payload) -> dict:
+    """{'portal': ...} when the token carries the Owner/Admin portal of an office-bearer, else nothing."""
+    portal = (payload or {}).get('portal')
+    return {'portal': portal} if portal else {}
+
+
+def generate_tokens_for(user_id, email, role, society_id=None, portal=None):
     """
     Core token generator — everything else (generate_tokens(user) below,
     and app/routes/auth.py's login/refresh routes) wraps this so there is
@@ -67,6 +73,12 @@ def generate_tokens_for(user_id, email, role, society_id=None):
         'exp': now + JWT_REFRESH_TOKEN_EXPIRES
     }
 
+    # Owner / Admin portal of an office-bearer. Like every claim it is only a REQUEST: User.get() re-checks it against
+    # the committee table, so an expired seat cannot keep the Admin portal open through a long-lived token.
+    if portal:
+        access_payload['portal'] = portal
+        refresh_payload['portal'] = portal
+
     access_token = jwt.encode(access_payload, JWT_SECRET, algorithm='HS256')
     refresh_token = jwt.encode(refresh_payload, JWT_SECRET, algorithm='HS256')
 
@@ -75,7 +87,8 @@ def generate_tokens_for(user_id, email, role, society_id=None):
 
 def generate_tokens(user):
     """Generate access and refresh tokens for a User model instance."""
-    return generate_tokens_for(user.id, user.email, user.role, user.society_id)
+    return generate_tokens_for(user.id, user.email, user.role, user.society_id,
+                               portal=getattr(user, 'portal', None))
 
 def verify_token(token):
     """Verify a JWT's signature and expiry and return its payload.
@@ -115,7 +128,7 @@ def authenticate_bearer(token, expected_type='access'):
     user_id = payload.get('user_id')
     if not user_id:
         return None, 'Invalid token'
-    user = User.get(user_id)
+    user = User.get(user_id, **_portal_kw(payload))
     if user is None:
         return None, 'User not found'
     return user, None
@@ -133,7 +146,7 @@ def refresh_access_token(refresh_token):
     jti = payload.get('jti')
     if jti and is_blacklisted(jti):
         return None, 'Token revoked'
-    user = User.get(payload.get('user_id'))
+    user = User.get(payload.get('user_id'), **_portal_kw(payload))
     if not user:
         return None, 'User not found'
 

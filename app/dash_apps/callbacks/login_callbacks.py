@@ -42,6 +42,7 @@ def _login_response(user: dict, remember_device: bool = False, via_device: bool 
             user.get("email", ""),
             role,
             society_id,
+            portal=user.get("portal"),
         )
         user["access_token"] = access_token
         user["refresh_token"] = refresh_token
@@ -66,15 +67,22 @@ def _establish_server_session(user: dict) -> None:
 
         from app.models.user import User
 
+        from app.security import portals as portal_choice
+
         uid = user.get("user_id") or user.get("id")
         if not uid:
             return
+        # An office-bearer owner signs in to the Owner portal and is then asked which portal to open
+        # (portal_callbacks.choose_portal). The session remembers the portal; anyone else has none.
+        portal_choice.remember_portal(user.get("portal"))
         login_user(User(
             user_id=uid,
             email=user.get("email", ""),
             role=user.get("role", "admin"),
             society_id=user.get("society_id"),
             linked_id=user.get("linked_id"),
+            portal=user.get("portal"),
+            portals=user.get("portals"),
         ), remember=True)
     except Exception as exc:  # noqa: BLE001
         print(f"⚠️  Could not establish server-side session for user_id={user.get('user_id')}: {exc}")
@@ -87,6 +95,10 @@ def _build_auth_store(user: dict) -> dict:
         "role":          user.get("role", "admin"),
         "society_id":    user.get("society_id"),
         "linked_id":     user.get("linked_id"),
+        # Owner / Admin portal of an office-bearer. portal_prompt keeps the "which portal?" question open until answered.
+        "portals":       user.get("portals") or [],
+        "portal":        user.get("portal"),
+        "portal_prompt": bool(user.get("portals")),
         "security_id":   user.get("security_id") or (
                               user.get("linked_id") if user.get("role") == "security" else None),
         "apartment_id":  user.get("apartment_id") or (

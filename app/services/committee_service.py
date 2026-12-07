@@ -74,6 +74,37 @@ def _date(value) -> date | None:
     return None
 
 
+def serving_office_codes(society_id, user_id, on: date | None = None) -> list[str]:
+    """The office codes this login holds today (term started, not ended, status active)."""
+    on = on or today_ist()
+    rows = _rows(
+        "SELECT office_code FROM committee_offices WHERE society_id = %s AND user_id = %s AND status = 'active' "
+        "AND term_start <= %s AND (term_end IS NULL OR term_end >= %s)", (society_id, user_id, on, on))
+    return [r["office_code"] for r in rows]
+
+
+def president_seated(society_id, on: date | None = None) -> bool:
+    on = on or today_ist()
+    return bool(_row(
+        "SELECT 1 AS x FROM committee_offices WHERE society_id = %s AND office_code = 'president' AND status = 'active' "
+        "AND term_start <= %s AND (term_end IS NULL OR term_end >= %s) LIMIT 1", (society_id, on, on)))
+
+
+def may_manage(society_id, user_id, role) -> bool:
+    """May this session appoint, change or end office-bearers?
+
+    Only in the ADMIN portal (session role 'admin'; the Owner portal never shows or runs these forms), and only the
+    PRESIDENT. One exception keeps the society from locking itself out: while NO President is seated, the society's
+    own admin login (an admin who holds no seat) may seat one. Another office-bearer cannot use that gap.
+    """
+    if role != "admin" or not user_id or not society_id:
+        return False
+    held = serving_office_codes(society_id, user_id)
+    if "president" in held:
+        return True
+    return not held and not president_seated(society_id)
+
+
 def _invalidate_permission_cache() -> None:
     try:
         from app.security import policy
