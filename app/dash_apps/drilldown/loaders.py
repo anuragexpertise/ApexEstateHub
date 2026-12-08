@@ -1257,6 +1257,8 @@ def _build_list_sql(entity: str, filters: dict, page: int = 1,
 
     # ── RECEIPTS ────────────────────────────────────────────────────────
     if entity == "receipts":
+        if filters.get("portal_role") in ("apartment", "vendor", "security"):
+            eid = None   # own-scope: an entity_id held in the browser must not widen what this portal sees
         p_eid   = eid or apt_id or ven_id or sec_id
         p_etype = (
             "apartment" if apt_id else "vendor" if ven_id else "security" if sec_id else None
@@ -1293,7 +1295,7 @@ def _build_list_sql(entity: str, filters: dict, page: int = 1,
             return (
                 (f"SELECT * FROM fn_receipts_list(%s,%s,NULL,NULL) {where} "
                 f"ORDER BY receipt_date DESC LIMIT %s OFFSET %s"),
-                tuple(base_params + [sec_uid] + date_params + [page_size, offset]),
+                tuple([sid, s, sec_uid] + date_params + [page_size, offset]),
             )
         if status:
             all_rows_sql = (
@@ -1895,6 +1897,8 @@ def load_list(
 
         # ── RECEIPTS ────────────────────────────────────────────────────────
         if entity == "receipts":
+            if filters.get("portal_role") in ("apartment", "vendor", "security"):
+                eid = None   # own-scope: an entity_id held in the browser must not widen what this portal sees
             p_eid   = eid or apt_id or ven_id or sec_id
             p_etype = (
                 "apartment" if apt_id else "vendor" if ven_id else "security" if sec_id else None
@@ -1945,7 +1949,7 @@ def load_list(
                 rows = db._execute(
                     f"SELECT * FROM fn_receipts_list(%s,%s,NULL,NULL) {where} "
                     f"ORDER BY receipt_date DESC LIMIT %s OFFSET %s",
-                    base_params + params + [page_size, offset], fetch_all=True,
+                    [sid, s] + params + [page_size, offset], fetch_all=True,
                 ) or []
 
                 cnt = db._execute(
@@ -3306,6 +3310,9 @@ def pay_apartment_dues_fifo(
         if not r:
             return False, "No result from payment function", {}
         result = dict(r)
+        if result.get("transaction_id") is None and result.get("receipt_id"):
+            return True, ("Raised for verification by the treasurer, secretary or joint secretary "
+                          "(a payment for your own flat is not posted until one of them verifies it)"), result
         unalloc = D(result.get("unallocated") or 0)
         msg = f"Rs.{D(result.get('allocated',0)):,.2f} applied"
         if unalloc > 0:

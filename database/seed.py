@@ -2499,7 +2499,7 @@ def seed_receipts_and_salary(cur, conn, society_id: int, admin_uid: int,
         cur.execute(
             "SELECT * FROM fn_save_receipt(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
             (society_id, 4130, "Visitor Parking Fee (gate collection)", 300.00,
-             None, "other", "cash", "2026-07-16", security_user_id, None, "NEFT0716PARK", None),
+             apt1_id, "other", "cash", "2026-07-16", security_user_id, None, "NEFT0716PARK", "Visitor: R. Sharma"),
         )
         conn.commit()
         print("  ✓ Receipt (security, UNCONFIRMED/pending): Visitor Parking Fee ₹300")

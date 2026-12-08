@@ -274,6 +274,43 @@ def _require_admin(auth: dict | None) -> bool:
     Callers should use this before executing admin-only actions."""
     return _is_admin(auth)
 
+
+def _officer_may_verify(receipt_id: int) -> bool:
+    """True when the caller is the treasurer, secretary or joint secretary and the receipt is one of the
+    'officer' receipts (raised by or for an office-bearer's own flat). The SQL (fn_receipt_verifier_error)
+    makes the final decision, including separation of duties; this only lets the request reach it."""
+    try:
+        sid, uid = get_current_society_id(), get_current_user_id()
+        if not (sid and uid):
+            return False
+        row = db._execute(
+            "SELECT 1 AS ok FROM receipts r WHERE r.id = %s AND r.society_id = %s AND r.status = 'pending' "
+            "AND r.verifier_policy = 'officer' AND EXISTS (SELECT 1 FROM fn_office_for_user(%s, %s, CURRENT_DATE, "
+            "ARRAY['treasurer','secretary','joint_secretary']))",
+            (receipt_id, sid, sid, uid), fetch_one=True)
+        return bool(row)
+    except Exception:  # noqa: BLE001
+        log.exception("officer verify check failed (receipt %s)", receipt_id)
+        return False
+
+
+def _caller_may_see_receipt(receipt_id, sid) -> bool:
+    """Own-scope for the three portals that only ever see their own money: an owner sees receipts of their flat, a
+    vendor their own, a guard the ones they raised. Admin, accountant, auditor and master see the society's."""
+    role = get_current_user_role()
+    if role not in ("apartment", "vendor", "security"):
+        return True
+    try:
+        row = db._execute("SELECT entity_id, role, created_by, user_id FROM receipts WHERE id = %s AND society_id = %s",
+                          (int(receipt_id), sid), fetch_one=True)
+    except Exception:  # noqa: BLE001
+        return False
+    if not row:
+        return False
+    if role == "security":
+        return get_current_user_id() in (row.get("created_by"), row.get("user_id"))
+    return row.get("role") == role and row.get("entity_id") == get_current_linked_id()
+
 # ═══════════════════════════════════════════════════════════════════════════
 # REGISTER ALL DRILLDOWN CALLBACKS (ENHANCED)
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1440,8 +1477,8 @@ def register_drilldown_callbacks(app):
                 hide_kpis = True
             # ── Verify receipt — 
             elif action == "verify_receipt":
-                if not _require_admin(auth):
-                    toast = {"_toast": {"type": "error", "message": "Only society admin can confirm"}}
+                if not (_require_admin(auth) or _officer_may_verify(int(pk))):
+                    toast = {"_toast": {"type": "error", "message": "Only the society admin, or the treasurer, secretary or joint secretary for an office-bearer's flat, can confirm"}}
                     return store, content, bc, {"display": "none"}, toast
                 user_id = get_current_user_id()
                 _receipt_post_gate(int(pk))
@@ -2094,8 +2131,8 @@ def register_drilldown_callbacks(app):
         # admin, breaking e.g. a vendor buying their own pass).
         _SPECIAL_ENTITY_ROLES = {
             "pay_due": {"admin", "apartment"}, "pay_dues": {"admin", "apartment"},
-            "pay_due_bg": {"admin", "apartment"},
-            "verify_receivable_amt": {"admin"},
+            "pay_due_bg": {"admin", "apartment"}, "pay_due_selective": {"admin", "apartment"},
+            "verify_receivable_amt": {"admin"}, "reject_receivable_amt": {"admin"},
             "asset_dispose": {"admin"}, "asset_dispose_new": {"admin"},
             "deposit": {"admin"}, "deposit_new": {"admin"},
             "deposit_dispose": {"admin"}, "deposit_dispose_new": {"admin"},
@@ -2271,6 +2308,11 @@ def register_drilldown_callbacks(app):
         if merged['caller_role'] == "apartment" and entity_singular == "receipt":
             merged["entity_id"] = get_current_linked_id()
             merged["role"] = "apartment"
+        if merged['caller_role'] == "vendor" and entity_singular == "receipt":
+            merged["entity_id"] = get_current_linked_id()
+            merged["role"] = "vendor"
+        if merged['caller_role'] == "apartment" and entity_singular == "pay_due_selective":
+            merged["entity_id"] = get_current_linked_id()
 
         # Owner-initiated event ticket purchases must always be billed to
         # the buyer's own account — never trust apt_user_id coming back from
@@ -3853,6 +3895,8 @@ def _render_card(
             receipt_id = prefill.get("receipt_id") or prefill.get("id")
             sid_val    = filters.get("society_id")
             receipt = {}
+            if receipt_id and sid_val and not _caller_may_see_receipt(receipt_id, sid_val):
+                return html.Div("You can only open your own receipts.", style={"color": "#de5c52", "padding": "20px"})
             if receipt_id and sid_val:
                 # Reuse fn_receipts_list's existing name-resolution (entity_name,
                 # account_name, etc.) instead of duplicating that join here —
@@ -4536,7 +4580,9 @@ def _save_receipt_v3(db, d, sid):
     _ROLE_MAP = {
         "apartment": ("apartment",),
         "vendor": ("vendor",),
-        "security": ("security",),
+        # A guard collects at the gate: from a flat, a vendor, or a visitor (role "other" with the flat visited as the
+        # entity). fn_save_receipt re-checks the entity and the visitor's name in SQL.
+        "security": ("apartment", "vendor", "other"),
         "admin": ("apartment", "vendor", "security", "assets", "deposits", "other"),
         "master": ("apartment", "vendor", "security", "assets", "deposits", "other"),
         # The society's accountant prepares receipts for every payer type (verification stays maker-checker).
@@ -5028,7 +5074,7 @@ def _save_pay_dues(db, d, sid):
             rep = db._execute(
                 "SELECT * FROM fn_report_apartment_payment_fifo(%s,%s,%s,%s,%s,%s)",
                 (apt_id, amt, mode, confirmed_by, particulars,
-                 d.get("transaction_id") or None),
+                 d.get("transaction_id") or d.get("cheque_no") or None),
                 fetch_one=True,
             ) or {}
         except Exception as e:  # noqa: BLE001
@@ -5247,17 +5293,19 @@ def _save_reject_receivable_amt(db, d, sid):
     try: penalty = D(penalty) if penalty else 0
     except: penalty = 0  # noqa: E722
     
-    confirmed_by = d.get("user_id")
-    try: confirmed_by = int(confirmed_by) if confirmed_by else None
-    except: confirmed_by = None  # noqa: E722
-    
+    # Attribution from the server session, never the form payload; fn_reject_apartment_self_payment re-checks the verifier.
+    confirmed_by = get_current_user_id()
+    if not confirmed_by:
+        return False, "No authenticated user — log in again.", None
+    reason = (d.get("reason") or d.get("penalty_reason") or "").strip() or None
+
     is_uuid = "-" in str(p_id)
     p_type = 'bill_group' if is_uuid else 'receipt'
     
     try:
         res = db._execute(
-            "SELECT fn_reject_apartment_self_payment(%s, %s, %s, %s) as msg",
-            (p_type, str(p_id), confirmed_by, penalty), fetch_one=True
+            "SELECT fn_reject_apartment_self_payment(%s, %s, %s, %s, %s) as msg",
+            (p_type, str(p_id), confirmed_by, penalty, reason), fetch_one=True
         )
         msg = res["msg"] if res else "Unknown error"
         if msg.startswith("Success"): return True, msg, None
@@ -7095,6 +7143,7 @@ def _validate_transaction_account(db, acc_id, society_id, transaction_type, role
 def _apply_portal_filters(filters: dict, auth: dict) -> dict:
     role = get_current_user_role()
     f = dict(filters)
+    f["portal_role"] = role   # server-set (overwrites anything the browser sent); the receipts loader keys on it
     if role == "admin":
         adm_user_id = get_current_user_id()
         if adm_user_id and filters.get("assigned_status"):

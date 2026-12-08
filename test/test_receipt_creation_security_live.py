@@ -29,7 +29,7 @@ def conn():
         password=os.getenv("PGPASSWORD"), sslmode=os.getenv("PGSSLMODE", "prefer"),
     )
     cur = c.cursor()
-    cur.execute("SELECT to_regprocedure('fn_save_receipt') IS NOT NULL")
+    cur.execute("SELECT to_regproc('fn_save_receipt') IS NOT NULL")
     if not cur.fetchone()[0]:
         c.close()
         pytest.skip("fn_save_receipt is not installed in this database")

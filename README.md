@@ -1861,18 +1861,33 @@ kpi_apartments_dues (DRILLDOWN_MAP → list_apartments, filter: has_dues=True)
 ### Path 2 — Security Portal: Manual Receipt → Pending → Admin Verify → FIFO
 
 ```
-Security creates receipt (receipts → New)
-  → _save_receipt_v3 detects caller_role="security"
-    → fn_save_receipt (status='pending', no transaction yet)
+Guard creates receipt (receipts → New): payer role = apartment | vendor | other (visitor),
+                                        entity_id = the flat (or vendor) the payment is from / the flat visited
+  → _save_receipt_v3: creator / society / role come from the session; a guard may use only apartment, vendor, other
+    → fn_save_receipt (status='pending', no transaction yet; receipts.provisional_no 'PR-YYMM-nnnnnn' issued at once)
+       · guard rules in SQL: payer entity required; a visitor (role 'other') needs the visitor's name in source_reference
+         and a flat that exists in this society
+       · cash ceiling (s.186 / s.269ST) is kept per payer — per name for a visitor
 
-Admin: list_receipts → profile_receipt_entry
+Admin or accountant: list_receipts → profile_receipt_entry
   → [Verify & Post] button (profile_actions.py: action_id="verify_receipt", roles=["admin"])
-    → loaders.verify_receipt → fn_verify_receipt
+    → loaders.verify_receipt → fn_verify_receipt  (verifier rule: fn_receipt_verifier_error)
       → INSERT into transactions + UPDATE receipts SET status='confirmed'
       → BEFORE UPDATE trigger issues SHA256 receipt_number
+
+End of shift: fn_guard_cash_handover_submit(guard, date, declared_cash) compares the declared cash with the cash receipts
+the guard raised that day ('submitted' if equal, 'disputed' if not); an admin / accountant accepts it with
+fn_guard_cash_handover_accept. v_pending_receipts_aged lists receipts still waiting for verification.
 ```
 
-> Security portal cannot create `partial` receipts — blocked in `_save_receipt_v3`.
+> A guard's list shows only the receipts that guard raised (the receipts loader ignores any entity_id held in the browser for the
+> owner, vendor and guard portals), and Print Receipt opens only the caller's own receipts for those three portals.
+
+**Who may verify (`receipts.verifier_policy`).** `standard` (the default): an active admin or accountant of the receipt's
+society; not the creator unless nobody else could (then a `SELF_VERIFIED_RECEIPT` compliance flag is raised).
+`officer`: used when the receipt is raised by an admin or office-bearer for their own flat. It is verified by the treasurer,
+secretary or joint secretary, never by its creator; a receipt raised by the treasurer goes to the secretary or joint
+secretary. If no such officer is seated, the standard rule applies. See `fn_receipt_verifier_error`.
 
 ### Path 3 — Admin: KPI → Receivables List → Profile → Pay Due
 
@@ -1893,7 +1908,7 @@ kpi_receipts_month (DRILLDOWN_MAP → list_receipts)
   → [New] button → form_receipt_new
     → Admin fills amount, account, particulars, mode, date
       → _save_receipt_v3 (caller_role="admin")
-        → fn_save_receipt (posts immediately to transactions, status='confirmed')
+        → fn_save_receipt (status='pending'; nothing is posted until someone else verifies it — Path 2)
 ```
 
 ### Path 5 — Admin: Apartment Profile → Pay Dues (direct)
@@ -1903,6 +1918,28 @@ Any path to profile_apartment
   → [Pay Dues] button
     → same as Path 1 from the profile step onwards
 ```
+
+> An admin or office-bearer paying **their own flat's** dues is not posted directly: `fn_pay_apartment_dues_fifo` raises a
+> `pending`, `verifier_policy='officer'` receipt, which the treasurer, secretary or joint secretary confirms.
+
+### Path 6 — Owner: Pay Dues (self-report) → Admin confirms
+
+```
+Owner portal → Pay Dues (form_pay_dues_new)
+  → _save_pay_dues / _save_pay_due_bg / _save_pay_due_selective  (apartment is the session's linked flat)
+    → fn_report_apartment_payment_fifo | fn_self_report_receivable_by_bill_group | fn_report_apartment_payment_selective
+       · a non-cash payment needs its UTR / cheque number; a bank reference can back one live receipt in a society
+         (uq_receipts_txn_ref); an identical pending cash report is refused
+       · the owner's amount is also capped (pending dues + 12 months advance) and by the society's receipt ceiling
+Admin / accountant: Verify & Post
+  → loaders.verify_receipt → fn_confirm_apartment_self_payment(_selective)  (same verifier rule as Path 2)
+  or Reject → fn_reject_apartment_self_payment (a penalty needs a reason and cannot exceed the amount claimed)
+```
+
+The Pay Dues screen shows a UPI QR generated from the society's handle when `societies.upi_vpa` is set (an admin or
+accountant sets it with `fn_set_society_upi(society_id, user_id, 'name@bank', 'Payee name')`), with the handle printed beside
+it; if no handle is saved it falls back to the uploaded `societies.payment_qr` image. The owner pays in their own UPI app and
+then reports the payment with its UTR; nothing is posted until an admin confirms. There is no payment gateway.
 
 ---
 

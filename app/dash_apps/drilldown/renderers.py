@@ -3789,19 +3789,39 @@ def _account_is_credit(acc_id, society_id) -> bool:
 
 def render_payment_qr_widget(society_id, label: str = "Scan to pay the society") -> html.Div | None:
     """
-    Renders the society's payment_qr image (societies.payment_qr), right-
-    flex-floated, for use on any form that collects money credited to the
-    society (New Receipt, Pay Dues, Buy Pass, Event-with-income-account,
-    etc). Returns None (renders nothing) if the society hasn't uploaded a
-    QR code yet.
+    Renders the society's payment QR, right-flex-floated, for use on any form
+    that collects money credited to the society (New Receipt, Pay Dues, Buy
+    Pass, Event-with-income-account, etc).
+
+    When the society has saved its UPI handle (societies.upi_vpa) the QR is
+    generated from it and the handle is printed beside it, so it always matches
+    what the admin saved. Otherwise the uploaded image (societies.payment_qr)
+    is shown. Returns None (renders nothing) if the society has neither.
     """
     if not society_id:
         return None
     try:
         row = db._execute(
-            "SELECT payment_qr FROM societies WHERE id = %s",
+            "SELECT payment_qr, upi_vpa, upi_payee_name FROM societies WHERE id = %s",
             (society_id,), fetch_one=True,
         )
+        vpa = (row or {}).get("upi_vpa")
+        if vpa:
+            from app.services import upi_qr
+            payee = (row or {}).get("upi_payee_name") or ""
+            qr_url = upi_qr.qr_png_data_uri(upi_qr.build_upi_uri(vpa, payee))
+            return html.Div([
+                html.Div(label, style={"fontSize": "12px", "fontWeight": "700", "color": "#15304f",
+                                       "textAlign": "center", "marginBottom": "8px"}),
+                html.Img(src=qr_url, alt="UPI payment QR",
+                         style={"display": "block", "margin": "0 auto 6px", "width": "180px",
+                                "borderRadius": "10px", "border": "1px solid #e2e8f0", "background": "#fff"}),
+                html.Div(vpa, style={"fontSize": "12px", "fontWeight": "600", "textAlign": "center",
+                                     "color": "#15304f", "wordBreak": "break-all"}),
+                html.Div(payee, style={"fontSize": "11px", "textAlign": "center", "color": "#7d8ea3"}) if payee else None,
+                html.Div("After paying, report the payment here with its UTR so the society can confirm it.",
+                         style={"fontSize": "11px", "textAlign": "center", "color": "#7d8ea3", "marginTop": "6px"}),
+            ], style={"flex": "0 0 auto", "maxWidth": "220px", "float": "right"})
         qr_path = (row or {}).get("payment_qr")
         if not qr_path:
             return None
