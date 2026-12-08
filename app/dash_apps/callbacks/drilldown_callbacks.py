@@ -1936,6 +1936,8 @@ def register_drilldown_callbacks(app):
                 "receipts": "form_receipt_new",
                 "expenses": "form_expense_new",
                 "cashbook": "form_receipt_new",
+                "master_society": "form_master_society_new",
+                "master_societies": "form_master_society_new",
             }
             target = _new_map.get(entity, f"form_{to_singular(entity)}_new")
 
@@ -1946,6 +1948,7 @@ def register_drilldown_callbacks(app):
                     "security": "list_security",
                     "attendance": "list_attendance",
                     "apt_charge": "list_apt_charges",
+                    "master_society": "list_master_societies",
                 }
                 base_card = _list_map.get(entity, f"list_{entity}s")
                 base_label = entity.replace('_', ' ').title() + "s"
@@ -2000,12 +2003,13 @@ def register_drilldown_callbacks(app):
                         prefill["role"] = etype
                         break
 
-            store = nav_state.navigate_to(
-                store,
-                target,
-                f"New {to_singular(entity).replace('_', ' ').title()}",
-                prefill=prefill,
-            )
+                _singular = "master_society" if entity in ("master_society", "master_societies") else to_singular(entity)
+                store = nav_state.navigate_to(
+                    store,
+                    target,
+                    f"New {_singular.replace('_', ' ').title()}",
+                    prefill=prefill,
+                )
             hide_kpis = True
 
         else:
