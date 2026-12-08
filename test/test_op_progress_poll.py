@@ -45,3 +45,40 @@ def test_each_registration_step_is_a_distinct_increasing_percent():
 
 def test_poll_cadence_and_give_up_window_agree():
     assert opc.POLL_MS * opc.MAX_MISSES >= 5000              # the modal waits >=5s for a row that never comes
+
+
+# ── the table check must not need CREATE privilege ────────────────────────────────────────────────────────────
+class _GuardedDB:
+    """A database login like estatehub_app: it can read and write op_progress but any DDL is refused."""
+
+    def __init__(self, table_exists):
+        self.table_exists, self.sql = table_exists, []
+
+    def _execute(self, sql, params=None, fetch_one=False, **kw):
+        s = " ".join(sql.split())
+        self.sql.append(s)
+        if s.startswith("CREATE TABLE"):
+            if self.table_exists:
+                raise RuntimeError("permission denied for schema public")
+            self.table_exists = True
+            return None
+        if "to_regclass" in s:
+            return {"present": self.table_exists}
+        return None
+
+
+def test_restricted_login_does_not_run_ddl_when_the_table_exists(monkeypatch):
+    fake = _GuardedDB(table_exists=True)
+    monkeypatch.setattr(op_progress, "db", fake)
+    monkeypatch.setattr(op_progress, "_ensured", False)
+    op_progress._ensure_table()                              # used to raise, which switched tracking off
+    assert not any(q.startswith("CREATE TABLE") for q in fake.sql)
+    assert op_progress._ensured is True
+
+
+def test_owner_login_still_creates_a_missing_table(monkeypatch):
+    fake = _GuardedDB(table_exists=False)
+    monkeypatch.setattr(op_progress, "db", fake)
+    monkeypatch.setattr(op_progress, "_ensured", False)
+    op_progress._ensure_table()
+    assert any(q.startswith("CREATE TABLE") for q in fake.sql)

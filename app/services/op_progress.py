@@ -54,7 +54,13 @@ def _ensure_table() -> None:
     global _ensured  # noqa: PLW0603
     if _ensured:
         return
-    db._execute(_DDL)
+    # Look before creating: the application's restricted database login (estatehub_app, see database/app_role.py) has
+    # no CREATE on the schema, so even CREATE TABLE IF NOT EXISTS is refused for it, and tracking was silently
+    # switched off: the bar sat at "Starting" and never moved. The table normally exists already (estatehub.sql and
+    # the upsert script create it), so only an owner-level login ever needs to run the DDL.
+    row = db._execute("SELECT to_regclass('public.op_progress') IS NOT NULL AS present", fetch_one=True)
+    if not (row and row.get("present")):
+        db._execute(_DDL)
     _ensured = True
 
 
