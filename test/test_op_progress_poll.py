@@ -12,7 +12,7 @@ def _row(status="running", step=0, total=5, message="Starting"):
 def test_running_row_moves_the_bar_and_shows_the_step_message():
     out = opc.poll_outputs(_row(step=2, message="Creating the society"), {"miss": 3})
     assert out[0] == 40 and out[1] == "40%" and out[2] == "Creating the society"
-    assert out[3] is no_update and out[4] is no_update      # modal stays open, poll keeps running
+    assert out[3] is no_update and out[4] is False          # modal stays open; disabled=False re-arms the next poll
     assert out[6] == {"miss": 0}                             # a real row resets the miss counter
 
 
@@ -82,3 +82,17 @@ def test_owner_login_still_creates_a_missing_table(monkeypatch):
     monkeypatch.setattr(op_progress, "_ensured", False)
     op_progress._ensure_table()
     assert any(q.startswith("CREATE TABLE") for q in fake.sql)
+
+
+def test_every_poll_that_continues_rearms_the_interval():
+    # Single-flight polling: each tick stops the Interval, so a poll that does not say disabled=False would end the polling.
+    assert opc.poll_outputs(_row(step=1), {})[4] is False
+    assert opc.poll_outputs(_row("done", step=5), {})[4] is True
+    assert opc.poll_outputs(_row("failed"), {})[4] is True
+
+
+def test_poll_is_driven_by_op_tick_not_the_interval_directly():
+    import inspect
+    src = inspect.getsource(opc.register_op_progress_callbacks)
+    assert 'Input("op-tick", "data")' in src
+    assert 'Input("op-poll", "n_intervals"),\n        State("op-token-store"' not in src

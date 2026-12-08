@@ -27,6 +27,8 @@ def bar_label(pct: int) -> str:
 def poll_outputs(row, state):
     """What the poll callback returns for a tracker row, in the order of its seven Outputs:
     bar value, bar label, message, modal open, poll disabled, token store, state store.
+    ``poll disabled`` is False while the run goes on: that is what re-arms the Interval for the next poll (see the
+    single-flight note on ``poll_progress``), True when it is over.
 
     A finished run fills the bar, writes the final label and message (it used to keep the opening "Starting" text at
     100%) and closes the modal; a failed run just closes it, because the page shows the reason in a toast."""
@@ -37,7 +39,7 @@ def poll_outputs(row, state):
     if status == "failed":
         return no_update, no_update, no_update, False, True, {"token": op_progress.new_token()}, {"miss": 0}
     pct = max(op_progress.percent(row), 5)
-    return pct, bar_label(pct), row.get("message") or "", no_update, no_update, no_update, {"miss": 0}
+    return pct, bar_label(pct), row.get("message") or "", no_update, False, no_update, {"miss": 0}
 
 
 def register_op_progress_callbacks(app):
@@ -98,6 +100,43 @@ def register_op_progress_callbacks(app):
         prevent_initial_call=True,
     )
 
+    # ── progress: single-flight polling ─────────────────────────────────────────────────────────────────────────
+    # A plain Interval fires every 400 ms whether or not the last poll has come back. Over a remote database (Neon: a
+    # poll is several round trips, so often longer than 400 ms) requests pile up, and the Dash renderer discards the
+    # response of any callback that has been requested again since: nothing was ever applied, the bar sat at "Starting"
+    # and the modal never closed while the server did poll after poll. So each tick stops the Interval and hands over to
+    # the poll callback (through op-tick); that callback's response re-arms the Interval, so the gap between polls is
+    # 400 ms after the previous answer, never less. The 8 s watchdog re-arms it if a response is lost (network error,
+    # expired session) while the modal is still open.
+    app.clientside_callback(
+        """
+        function(n) {
+            if (!n) { return [window.dash_clientside.no_update, window.dash_clientside.no_update]; }
+            if (window.__ehOpGuard) { clearTimeout(window.__ehOpGuard); }
+            window.__ehOpGuard = setTimeout(function () {
+                var b = document.getElementById('op-rearm-btn'); if (b) { b.click(); }
+            }, 8000);
+            return [true, n];
+        }
+        """,
+        Output("op-poll", "disabled", allow_duplicate=True),
+        Output("op-tick", "data"),
+        Input("op-poll", "n_intervals"),
+        prevent_initial_call=True,
+    )
+    app.clientside_callback(
+        """
+        function(n, isOpen) {
+            if (!n || !isOpen) { return window.dash_clientside.no_update; }
+            return false;
+        }
+        """,
+        Output("op-poll", "disabled", allow_duplicate=True),
+        Input("op-rearm-btn", "n_clicks"),
+        State("op-modal", "is_open"),
+        prevent_initial_call=True,
+    )
+
     # ── progress: poll the row and move the bar ─────────────────────────────────────────────────────────────────
     @app.callback(
         Output("op-bar", "value", allow_duplicate=True),
@@ -107,7 +146,7 @@ def register_op_progress_callbacks(app):
         Output("op-poll", "disabled", allow_duplicate=True),
         Output("op-token-store", "data", allow_duplicate=True),
         Output("op-state", "data", allow_duplicate=True),
-        Input("op-poll", "n_intervals"),
+        Input("op-tick", "data"),
         State("op-token-store", "data"),
         State("op-state", "data"),
         prevent_initial_call=True,
@@ -122,5 +161,5 @@ def register_op_progress_callbacks(app):
             if miss > MAX_MISSES:
                 # The action was refused before it began (wrong file, no permission): nothing will ever report.
                 return no_update, no_update, no_update, False, True, no_update, {"miss": 0}
-            return no_update, no_update, no_update, no_update, no_update, no_update, {"miss": miss}
+            return no_update, no_update, no_update, no_update, False, no_update, {"miss": miss}
         return poll_outputs(row, state)

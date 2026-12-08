@@ -1358,6 +1358,10 @@ def shell_layout() -> html.Div:
             dcc.Store(id="op-token-store", storage_type="memory", data=None),
             dcc.Store(id="op-state", storage_type="memory", data={"miss": 0}),
             dcc.Interval(id="op-poll", interval=400, n_intervals=0, disabled=True),
+            # One poll in flight at a time: each tick stops the Interval and writes op-tick, the poll callback listens to
+            # op-tick and re-arms the Interval from its response. op-rearm-btn is the watchdog's (hidden) hand.
+            dcc.Store(id="op-tick", storage_type="memory", data=None),
+            html.Button(id="op-rearm-btn", n_clicks=0, style={"display": "none"}, tabIndex=-1),
             dbc.Modal([
                 dbc.ModalBody([
                     html.Div(id="op-title", style={"fontWeight": "700", "fontSize": "16px", "marginBottom": "10px"}),
