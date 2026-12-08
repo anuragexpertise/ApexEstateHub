@@ -2307,7 +2307,7 @@ def register_drilldown_callbacks(app):
                 create_society_checked,
                 payload_from_master_form,
             )
-            _trk = op_progress.begin(op_token, "society_register", "Registering the society", steps_total=4, society_id=None)
+            _trk = op_progress.begin(op_token, "society_register", "Registering the society", steps_total=5, society_id=None)
             try:
                 # The registration certificate is REQUIRED at creation. Annex E blocks sealing the Agreement without it and
                 # the admin has no screen to upload it later, so a society created without one would be stuck for good.
@@ -2318,12 +2318,13 @@ def register_drilldown_callbacks(app):
                 cert = next((d for d in (_rcs or []) if isinstance(d, dict) and d.get("contents")), None)
                 if not cert:
                     raise SocietyCreateError("Upload the registration certificate before creating the society.")
+                _trk.step(1, "Checking the registration certificate")
                 cert_raw = decode_upload(cert["contents"])
                 if not cert_raw:
                     raise SocietyCreateError("The registration certificate could not be read. Please upload it again.")
                 cert_name = cert.get("filename") or "registration_certificate.pdf"
                 _stored_cert, cert_sha = store_registration_certificate(cert_name, cert_raw)  # validates type/size/magic
-                _trk.step(1, "Creating the society, its chart of accounts and defaults")
+                _trk.step(2, "Creating the society, its chart of accounts and the administrator login")
                 _payload = payload_from_master_form(merged, get_current_user_id())
                 _payload["reg_cert_hash"] = cert_sha
                 _payload["reg_cert_file"] = cert_name
@@ -2333,7 +2334,7 @@ def register_drilldown_callbacks(app):
                     return (store, no_update, no_update, 
                             {"type": "error", "message": "Failed to create society."}, 
                             no_update)
-                _trk.step(2, "Society created. Filing the registration certificate")
+                _trk.step(3, "Society created. Filing the registration certificate")
 
                 # The certificate's hash and file name are already on the society row (see above), which is what Annex E
                 # needs. This adds the onboarding_evidence row so the certificate also shows in the evidence register and
@@ -2352,7 +2353,7 @@ def register_drilldown_callbacks(app):
                                      "evidence register. Tell the platform operator.")
 
                 # Success: redirect to the master societies list ("total societies")
-                _trk.step(3, "Opening the societies list")
+                _trk.step(4, "Opening the societies list")
                 store = nav_state.navigate_to(store, "list_master_societies", "All Societies")
                 hide_kpis = len(store.get("stack", [])) > 1
                 content, bc, db_err = _render_current(store, auth)

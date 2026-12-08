@@ -1,0 +1,47 @@
+"""The progress modal's poll result: what the bar, label and message show at each stage of a tracked action."""
+from dash import no_update
+
+from app.dash_apps.callbacks import op_progress_callbacks as opc
+from app.services import op_progress
+
+
+def _row(status="running", step=0, total=5, message="Starting"):
+    return {"status": status, "step": step, "steps_total": total, "message": message}
+
+
+def test_running_row_moves_the_bar_and_shows_the_step_message():
+    out = opc.poll_outputs(_row(step=2, message="Creating the society"), {"miss": 3})
+    assert out[0] == 40 and out[1] == "40%" and out[2] == "Creating the society"
+    assert out[3] is no_update and out[4] is no_update      # modal stays open, poll keeps running
+    assert out[6] == {"miss": 0}                             # a real row resets the miss counter
+
+
+def test_narrow_bar_has_no_clipped_label():
+    out = opc.poll_outputs(_row(step=0), {})
+    assert out[0] == 5 and out[1] == ""                      # 5% is too narrow to hold text
+
+
+def test_done_fills_the_bar_labels_it_and_closes_the_modal():
+    out = opc.poll_outputs(_row("done", step=5, message="Society registered"), {})
+    assert out[0] == 100 and out[1] == "100%" and out[2] == "Society registered"
+    assert out[3] is False and out[4] is True
+    assert out[5]["token"] and out[5]["token"] != "x"        # fresh token for the next action
+
+
+def test_done_without_message_still_says_done():
+    assert opc.poll_outputs(_row("done", message=None), {})[2] == "Done"
+
+
+def test_failed_closes_quietly_and_keeps_the_toast_as_the_reason():
+    out = opc.poll_outputs(_row("failed", step=1, message="Failed"), {})
+    assert out[:3] == (no_update, no_update, no_update)
+    assert out[3] is False and out[4] is True and out[5]["token"]
+
+
+def test_each_registration_step_is_a_distinct_increasing_percent():
+    pcts = [op_progress.percent(_row(step=n)) for n in range(0, 5)]
+    assert pcts == sorted(set(pcts)) and pcts[-1] < 100     # 100 is reserved for done
+
+
+def test_poll_cadence_and_give_up_window_agree():
+    assert opc.POLL_MS * opc.MAX_MISSES >= 5000              # the modal waits >=5s for a row that never comes

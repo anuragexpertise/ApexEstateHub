@@ -15,7 +15,29 @@ from dash import Input, Output, State, no_update
 from app.security.guards import require_session
 from app.services import op_progress
 
-MAX_MISSES = 8      # polls (~0.7s each) with no row yet before the modal gives up: the action was refused before it began
+POLL_MS = 400       # keep in step with the dcc.Interval in app_shell.py
+MAX_MISSES = 14     # polls (~5.6s) with no row yet before the modal gives up: the action was refused before it began
+MIN_LABEL_PCT = 15  # below this the bar is too narrow to hold text, so the label would be clipped ("Starti")
+
+
+def bar_label(pct: int) -> str:
+    return f"{pct}%" if pct >= MIN_LABEL_PCT else ""
+
+
+def poll_outputs(row, state):
+    """What the poll callback returns for a tracker row, in the order of its seven Outputs:
+    bar value, bar label, message, modal open, poll disabled, token store, state store.
+
+    A finished run fills the bar, writes the final label and message (it used to keep the opening "Starting" text at
+    100%) and closes the modal; a failed run just closes it, because the page shows the reason in a toast."""
+    status = row.get("status")
+    if status == "done":
+        return 100, bar_label(100), row.get("message") or "Done", False, True, \
+            {"token": op_progress.new_token()}, {"miss": 0}
+    if status == "failed":
+        return no_update, no_update, no_update, False, True, {"token": op_progress.new_token()}, {"miss": 0}
+    pct = max(op_progress.percent(row), 5)
+    return pct, bar_label(pct), row.get("message") or "", no_update, no_update, no_update, {"miss": 0}
 
 
 def register_op_progress_callbacks(app):
@@ -62,7 +84,7 @@ def register_op_progress_callbacks(app):
             var title = window.__ehOpTitle;
             if (!n || !title) { return [NU, NU, NU, NU, NU, NU, NU]; }
             window.__ehOpTitle = null;
-            return [true, false, title, 5, 'Starting', '', {miss: 0}];
+            return [true, false, title, 5, '', 'Starting\u2026', {miss: 0}];
         }
         """,
         Output("op-modal", "is_open"),
@@ -101,8 +123,4 @@ def register_op_progress_callbacks(app):
                 # The action was refused before it began (wrong file, no permission): nothing will ever report.
                 return no_update, no_update, no_update, False, True, no_update, {"miss": 0}
             return no_update, no_update, no_update, no_update, no_update, no_update, {"miss": miss}
-        if row["status"] in ("done", "failed"):
-            return 100 if row["status"] == "done" else no_update, no_update, no_update, False, True, \
-                {"token": op_progress.new_token()}, {"miss": 0}
-        pct = max(op_progress.percent(row), 5)
-        return pct, f"{pct}%", row.get("message") or "", no_update, no_update, no_update, {"miss": 0}
+        return poll_outputs(row, state)

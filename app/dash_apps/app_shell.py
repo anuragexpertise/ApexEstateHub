@@ -1357,11 +1357,11 @@ def shell_layout() -> html.Div:
             html.Button(id="op-open-btn", n_clicks=0, style={"display": "none"}, tabIndex=-1),
             dcc.Store(id="op-token-store", storage_type="memory", data=None),
             dcc.Store(id="op-state", storage_type="memory", data={"miss": 0}),
-            dcc.Interval(id="op-poll", interval=700, n_intervals=0, disabled=True),
+            dcc.Interval(id="op-poll", interval=400, n_intervals=0, disabled=True),
             dbc.Modal([
                 dbc.ModalBody([
                     html.Div(id="op-title", style={"fontWeight": "700", "fontSize": "16px", "marginBottom": "10px"}),
-                    dbc.Progress(id="op-bar", value=5, striped=True, animated=True, label="Starting",
+                    dbc.Progress(id="op-bar", value=5, striped=True, animated=True, label="",
                                  style={"height": "22px"}),
                     html.Div(id="op-msg", style={"fontSize": "12.5px", "color": "#6b7280", "marginTop": "8px"}),
                 ]),
