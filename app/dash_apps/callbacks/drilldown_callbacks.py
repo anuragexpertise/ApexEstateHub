@@ -2003,13 +2003,14 @@ def register_drilldown_callbacks(app):
                         prefill["role"] = etype
                         break
 
-                _singular = "master_society" if entity in ("master_society", "master_societies") else to_singular(entity)
-                store = nav_state.navigate_to(
-                    store,
-                    target,
-                    f"New {_singular.replace('_', ' ').title()}",
-                    prefill=prefill,
-                )
+            # Outside the receipt/expense block above: every New button must navigate, not only those.
+            _singular = "master_society" if entity in ("master_society", "master_societies") else to_singular(entity)
+            store = nav_state.navigate_to(
+                store,
+                target,
+                f"New {_singular.replace('_', ' ').title()}",
+                prefill=prefill,
+            )
             hide_kpis = True
 
         else:
