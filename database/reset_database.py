@@ -40,6 +40,7 @@ from dotenv import load_dotenv, dotenv_values
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_config import connection_params, describe_target  # noqa: E402
+from app_role import apply as apply_app_role  # noqa: E402
 
 
 # ------------------------------------------------------------------
@@ -375,6 +376,10 @@ def main():
             return
 
         execute_sql_file(conn, sql_file)
+
+        print("\nApplying estatehub_app grants...")
+        apply_app_role(conn)
+        print("✓ estatehub_app grants applied.")
 
         run_legal_reference_install()       # every install, whether or not the demo society is seeded
 
