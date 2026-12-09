@@ -1028,7 +1028,10 @@ def job_view(sid: int, job_id: str):
     return html.Div([
         dcc.Store(id={"type": f"{P}-jobid", "sid": sid}, data=job_id),
         dcc.Interval(id={"type": f"{P}-jobpoll", "sid": sid}, interval=1500, n_intervals=0),
-        html.Div(dbc.Progress(value=5, striped=True, animated=True, label="Starting", style={"height": "20px"}),
+        # Single-flight polling (see onb_job_poll): a tick stops the Interval, the poll's reply re-arms it.
+        dcc.Store(id={"type": f"{P}-jobtick", "sid": sid}, data=None),
+        html.Button(id={"type": f"{P}-jobrearm", "sid": sid}, n_clicks=0, style={"display": "none"}, tabIndex=-1),
+        html.Div(dbc.Progress(value=5, striped=True, animated=True, label="", style={"height": "20px"}),
                  id={"type": f"{P}-jobbar", "sid": sid}),
     ])
 

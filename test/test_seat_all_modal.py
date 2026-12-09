@@ -59,3 +59,20 @@ def test_seating_reports_a_step_per_office(monkeypatch):
     from app.services import onboarding_service as ob
     src = inspect.getsource(ob.seat_founding_committee)
     assert "progress=None" in src and "_step(1," in src and "_step(2 + CORE_OFFICES.index(office)" in src
+
+
+def test_signature_job_poll_is_single_flight():
+    """job_view's poll listens to jobtick (not the Interval), with a tick, a bar-cancel and a rearm callback, and the page carries the helpers."""
+    dash = pytest.importorskip("dash")
+    dbc = pytest.importorskip("dash_bootstrap_components")
+    from app.dash_apps.callbacks.onboarding_callbacks import register_onboarding_callbacks
+    from app.dash_apps.pages import onboarding_page as op
+    app = dash.Dash(__name__, suppress_callback_exceptions=True, external_stylesheets=[dbc.themes.BOOTSTRAP])
+    app.layout = html.Div(op.job_view(2, "x"))
+    register_onboarding_callbacks(app)
+    poll = next(v for k, v in app.callback_map.items() if "jobbar" in k and "children" in k)
+    assert [i["property"] for i in poll["inputs"]] == ["data"] and "onb-jobtick" in str(poll["inputs"][0]["id"])
+    flat = str(app.callback_map)
+    assert "onb-jobrearm" in flat and "onb-jobpoll" in flat
+    ids = str(app.layout)
+    assert "onb-jobtick" in ids and "onb-jobrearm" in ids

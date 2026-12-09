@@ -887,7 +887,7 @@ def register_onboarding_callbacks(app):
     @app.callback(
         Output({"type": f"{P}-jobbar", "sid": MATCH}, "children"),
         Output({"type": f"{P}-jobpoll", "sid": MATCH}, "disabled"),
-        Input({"type": f"{P}-jobpoll", "sid": MATCH}, "n_intervals"),
+        Input({"type": f"{P}-jobtick", "sid": MATCH}, "data"),
         State({"type": f"{P}-jobid", "sid": MATCH}, "data"),
         prevent_initial_call=True,
     )
@@ -920,8 +920,63 @@ def register_onboarding_callbacks(app):
         if job["status"] == "failed":
             return [dbc.Alert(str(job.get("error") or "The activation failed."), color="danger", className="py-2"),
                     dbc.Button("Retry activation", id={"type": f"{P}-retry", "sid": sid}, color="warning", size="sm", n_clicks=0)], True
-        pct = op.JOB_PERCENT.get(int(job.get("step") or 0), 5)
-        return dbc.Progress(value=pct, striped=True, animated=True, label=f"{pct}%", style={"height": "20px"}), False
+        pct = max(op.JOB_PERCENT.get(int(job.get("step") or 0), 5), 5)
+        msg = job.get("message")
+        bar = dbc.Progress(value=pct, striped=True, animated=True, label=bar_label(pct), style={"height": "20px"})
+        # disabled=False re-arms the Interval for the next poll (single-flight, see the tick callback below)
+        return ([bar, html.Div(msg, style={"fontSize": "12px", "marginTop": "4px"})] if msg else bar), False
+
+    # Each tick stops this job's Interval and passes to onb_job_poll (via jobtick); the reply re-arms it. A plain Interval
+    # fires every 1.5 s whatever happened to the last poll; on a slow database the polls overlapped and the Dash renderer
+    # discarded every reply, so the bar sat still. The watchdog re-arms after 10 s if no reply changed the bar (lost reply,
+    # expired session); any reply that reaches the bar cancels it (the bar callback below), so a finished job stays stopped.
+    app.clientside_callback(
+        """
+        function(n) {
+            var NU = window.dash_clientside.no_update;
+            var tr = window.dash_clientside.callback_context.triggered;
+            var t = null;
+            try { t = JSON.parse(tr[0].prop_id.slice(0, tr[0].prop_id.lastIndexOf('.'))); } catch (e) { t = null; }
+            if (!n || !t) { return [NU, NU]; }
+            window.__ehJobGuard = window.__ehJobGuard || {};
+            if (window.__ehJobGuard[t.sid]) { clearTimeout(window.__ehJobGuard[t.sid]); }
+            window.__ehJobGuard[t.sid] = setTimeout(function () {
+                var b = document.getElementById(JSON.stringify({sid: t.sid, type: "%(rearm)s"}));
+                if (b) { b.click(); }
+            }, 10000);
+            return [true, n];
+        }
+        """ % {"rearm": f"{P}-jobrearm"},
+        Output({"type": f"{P}-jobpoll", "sid": MATCH}, "disabled", allow_duplicate=True),
+        Output({"type": f"{P}-jobtick", "sid": MATCH}, "data"),
+        Input({"type": f"{P}-jobpoll", "sid": MATCH}, "n_intervals"),
+        prevent_initial_call=True,
+    )
+    app.clientside_callback(
+        """
+        function(children) {
+            var tr = window.dash_clientside.callback_context.triggered;
+            var t = null;
+            try { t = JSON.parse(tr[0].prop_id.slice(0, tr[0].prop_id.lastIndexOf('.'))); } catch (e) { t = null; }
+            if (t && window.__ehJobGuard && window.__ehJobGuard[t.sid]) { clearTimeout(window.__ehJobGuard[t.sid]); }
+            return window.dash_clientside.no_update;
+        }
+        """,
+        Output({"type": f"{P}-jobrearm", "sid": MATCH}, "title"),
+        Input({"type": f"{P}-jobbar", "sid": MATCH}, "children"),
+        prevent_initial_call=True,
+    )
+    app.clientside_callback(
+        """
+        function(n) {
+            if (!n) { return window.dash_clientside.no_update; }
+            return false;
+        }
+        """,
+        Output({"type": f"{P}-jobpoll", "sid": MATCH}, "disabled", allow_duplicate=True),
+        Input({"type": f"{P}-jobrearm", "sid": MATCH}, "n_clicks"),
+        prevent_initial_call=True,
+    )
 
     app.clientside_callback(
         """function(data){
