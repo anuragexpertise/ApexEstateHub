@@ -153,13 +153,16 @@ def _seat_all_panel(seated: dict):
         dbc.Modal([
             dbc.ModalHeader(dbc.ModalTitle("Seating founding committee")),
             dbc.ModalBody([
-                dbc.Progress(id=f"{P}-seat-bar", value=5, striped=True, animated=True, label="Starting", style={"height": "20px"}),
+                dbc.Progress(id=f"{P}-seat-bar", value=5, striped=True, animated=True, label="", style={"height": "20px"}),
                 html.Div(id=f"{P}-seat-msg", style={"fontSize": "12px", "marginTop": "6px"}),
             ]),
             dbc.ModalFooter(dbc.Button("Close", id=f"{P}-seat-close", color="secondary", size="sm", n_clicks=0)),
         ], id=f"{P}-seat-modal", is_open=False, centered=True, backdrop="static"),
         dcc.Store(id=f"{P}-seat-jobid", data=None),
         dcc.Interval(id=f"{P}-seat-poll", interval=1500, n_intervals=0, disabled=True),
+        # Single-flight polling, as in the shell progress bar: a tick stops the Interval and the poll's reply re-arms it.
+        dcc.Store(id=f"{P}-seat-tick", data=None),
+        html.Button(id=f"{P}-seat-rearm", n_clicks=0, style={"display": "none"}, tabIndex=-1),
     ], className="py-2"), className="mb-2")
 
 

@@ -16,6 +16,7 @@ import dash_bootstrap_components as dbc
 from dash import ALL, MATCH, Input, Output, State, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
+from app.dash_apps.callbacks.op_progress_callbacks import bar_label
 from app.dash_apps.pages import onboarding_page as op
 from app.security.audit_context import (
     get_current_society_id,
@@ -153,10 +154,12 @@ def register_onboarding_callbacks(app):
             try:
                 msg = ob.seat_founding_committee(kw["uid"], kw["sid"], kw["rows"], kw["minutes_name"],
                                                   kw["minutes_bytes"], kw["sig_files"], kw["passwords"],
-                                                  workbook_sha256=kw["workbook_sha256"])
+                                                  workbook_sha256=kw["workbook_sha256"], progress=progress)
             except ob.PartialSeating as exc:
                 msg = str(exc)
             if kw["xlsx_name"]:
+                if progress:
+                    progress(5, "Filing the Election Results workbook and minutes")
                 try:
                     from app.services import paired_intake as pi
                     pi.file_election_pair(kw["sid"], kw["uid"], kw["xlsx_name"], kw["raw"], kw["minutes_name"], kw["minutes_bytes"])
@@ -178,7 +181,7 @@ def register_onboarding_callbacks(app):
         Output(f"{P}-toast", "children", allow_duplicate=True),
         Output(f"{P}-marker", "data", allow_duplicate=True),
         Output(f"{P}-seat-jobid", "data", allow_duplicate=True),
-        Input(f"{P}-seat-poll", "n_intervals"),
+        Input(f"{P}-seat-tick", "data"),
         State(f"{P}-seat-jobid", "data"),
         prevent_initial_call=True,
     )
@@ -200,7 +203,42 @@ def register_onboarding_callbacks(app):
         if job["status"] == "failed":
             return no_update, no_update, no_update, False, True, no_update, _alert(job.get("error") or "Seating failed.", False), no_update, None
         pct = max(op.JOB_PERCENT.get(int(job.get("step") or 0), 5), 5)
-        return pct, f"{pct}%", job.get("message") or "Working...", no_update, no_update, no_update, no_update, no_update, no_update
+        # disabled=False re-arms the Interval for the next poll (single-flight, see the tick callback below)
+        return pct, bar_label(pct), job.get("message") or "Working...", no_update, False, no_update, no_update, no_update, no_update
+
+    # Each tick stops the Interval and passes to the poll callback (via seat-tick); its reply re-arms it. A plain Interval
+    # fires every 1.5 s whatever happened to the last poll; on a slow database the polls overlapped and the Dash renderer
+    # discarded every reply (it drops a reply once the callback has been requested again), so the bar never moved.
+    # The 10 s watchdog re-arms it if a reply is lost while the modal is still open.
+    app.clientside_callback(
+        """
+        function(n) {
+            var NU = window.dash_clientside.no_update;
+            if (!n) { return [NU, NU]; }
+            if (window.__ehSeatGuard) { clearTimeout(window.__ehSeatGuard); }
+            window.__ehSeatGuard = setTimeout(function () {
+                var b = document.getElementById('%(rearm)s'); if (b) { b.click(); }
+            }, 10000);
+            return [true, n];
+        }
+        """ % {"rearm": f"{P}-seat-rearm"},
+        Output(f"{P}-seat-poll", "disabled", allow_duplicate=True),
+        Output(f"{P}-seat-tick", "data"),
+        Input(f"{P}-seat-poll", "n_intervals"),
+        prevent_initial_call=True,
+    )
+    app.clientside_callback(
+        """
+        function(n, isOpen) {
+            if (!n || !isOpen) { return window.dash_clientside.no_update; }
+            return false;
+        }
+        """,
+        Output(f"{P}-seat-poll", "disabled", allow_duplicate=True),
+        Input(f"{P}-seat-rearm", "n_clicks"),
+        State(f"{P}-seat-modal", "is_open"),
+        prevent_initial_call=True,
+    )
 
     @app.callback(
         Output(f"{P}-all-chosen", "children"),

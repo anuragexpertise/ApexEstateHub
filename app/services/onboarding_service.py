@@ -539,7 +539,7 @@ def _login_exists(society_id: int, flat: str, email: str) -> bool:
 
 def seat_founding_committee(actor_id: int, society_id: int, rows: list[dict], minutes_name: str | None,
                             minutes_bytes: bytes | None, signatures: dict | None, passwords: dict | None,
-                            workbook_sha256: str | None = None) -> str:
+                            workbook_sha256: str | None = None, progress=None) -> str:
     """Apply Election Results.xlsx: seat the President, Secretary and Treasurer in one action and name the grievance officer.
 
     `rows` are the parsed sheet rows (validate_election_rows decides if they are acceptable). `signatures` maps
@@ -552,6 +552,14 @@ def seat_founding_committee(actor_id: int, society_id: int, rows: list[dict], mi
     applies. Raises OnboardingError (PartialSeating once some offices are seated) with a message safe to show."""
     from app.security.password_policy import validate_password
 
+    def _step(n: int, text: str) -> None:       # progress(step, message) from onboarding_jobs; never lets reporting break the work
+        if progress:
+            try:
+                progress(n, text)
+            except Exception:  # noqa: BLE001, S110
+                pass
+
+    _step(1, "Checking the workbook, the minutes and the signatures")
     if state_of(society_id) not in ("registered", "committee seated"):
         raise OnboardingError("The founding committee can only be seated before the Setup Wizard is submitted.")
     data, errors = validate_election_rows(rows)
@@ -596,6 +604,7 @@ def seat_founding_committee(actor_id: int, society_id: int, rows: list[dict], mi
     for office in todo:
         rec = data[office]
         sig_name, sig_bytes = signatures[office]
+        _step(2 + CORE_OFFICES.index(office), f"Seating {rec['name']} as {OFFICE_LABEL[office]}")
         try:
             seat_founding_officer(actor_id, society_id, office, rec["flat"], rec["name"], rec["email"], rec["phone"],
                                   passwords.get(office) or "", rec["ref"], minutes_name, minutes_bytes,

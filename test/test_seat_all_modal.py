@@ -33,3 +33,29 @@ def test_seat_all_callbacks_register():
     assert any("seat-jobid" in c for c in ids), f"seat-jobid output not found in {ids}"
     assert any("seat-modal" in c for c in ids), f"seat-modal output not found in {ids}"
     assert any("seat-poll" in c for c in ids), f"seat-poll output not found in {ids}"
+
+
+def test_seat_poll_is_single_flight_and_rearms():
+    """The poll listens to seat-tick (not the Interval) and a continuing poll answers disabled=False to re-arm the Interval."""
+    dash = pytest.importorskip("dash")
+    dbc = pytest.importorskip("dash_bootstrap_components")
+    from app.dash_apps.callbacks.onboarding_callbacks import register_onboarding_callbacks
+    from app.dash_apps.pages import onboarding_page as op
+    app = dash.Dash(__name__, suppress_callback_exceptions=True, external_stylesheets=[dbc.themes.BOOTSTRAP])
+    app.layout = html.Div(op._seat_all_panel({}))
+    register_onboarding_callbacks(app)
+    spec = {k: v for k, v in app.callback_map.items()}
+    poll = next(v for k, v in spec.items() if "seat-bar.value" in k)
+    ins = [f"{i['id']}.{i['property']}" for i in poll["inputs"]]
+    assert ins == ["onb-seat-tick.data"], ins
+    ticks = [k for k in spec if "onb-seat-tick.data" in k and "seat-bar" not in k]
+    assert ticks, "the clientside tick callback must exist"
+    assert any("onb-seat-rearm" in str(v["inputs"]) for v in spec.values())
+
+
+def test_seating_reports_a_step_per_office(monkeypatch):
+    """seat_founding_committee tells the job what it is doing, so the bar moves instead of sitting at 'Working...'."""
+    import inspect
+    from app.services import onboarding_service as ob
+    src = inspect.getsource(ob.seat_founding_committee)
+    assert "progress=None" in src and "_step(1," in src and "_step(2 + CORE_OFFICES.index(office)" in src
