@@ -58,6 +58,9 @@ INTAKES = {
     "pending_receivables": Intake(key="pending_receivables", label="Pending Receivables",
                                   purpose="pending_receivables", pdf_label="Arrears statement",
                                   xlsx_filename="Pending Receivables.xlsx", stage="brought_forward"),
+    "history": Intake(key="history", label="Historical Import Statement",
+                      purpose="bank_statement", pdf_label="Signed bank statement",
+                      xlsx_filename="Historical Statement.xlsx", stage="brought_forward"),
 }
 
 

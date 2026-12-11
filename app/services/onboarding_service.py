@@ -953,6 +953,26 @@ def validate_step(step_key: str, draft: dict, society_id: int) -> list[str]:
         recs = step.get("receivables") or []
         if recs:
             errors.extend(pr.validation_errors(recs, pr.sdr_total(rows), known_flats=known_flat_numbers(society_id)))
+        # Historical Upload date rule (Historical Upload.md D1). Enforced whenever the wizard sends
+        # confirm_move_calc_start (always, after the Historical Import panel landed); direct legacy
+        # callers that never declare a control date keep the old behaviour.
+        if "confirm_move_calc_start" in step or step.get("history_to_date"):
+            _calc_row = _row("SELECT calc_start_date FROM societies WHERE id=%s", (society_id,)) or {}
+            _calc = _iso_day(_calc_row.get("calc_start_date"))
+            _bf_on = _iso_day(step.get("as_on_date"))
+            _ctl_date = _iso_day(step.get("history_to_date"))
+            if _calc and _ctl_date and _ctl_date <= _calc:
+                errors.append("The historical control date must be after the calculation start date.")
+            if _calc and _bf_on and _bf_on < _calc and not step.get("confirm_move_calc_start"):
+                errors.append(
+                    f"The Brought Forward date ({_bf_on}) is before the calculation start date ({_calc}): "
+                    "tick the confirmation on the Historical Import panel to move the calculation "
+                    "start back to the Brought Forward date, or correct one of the dates.")
+            if _calc and _ctl_date and _ctl_date > _calc and _bf_on and _bf_on != _calc:
+                errors.append(
+                    f"With a historical period declared, the Brought Forward opening balances must be "
+                    f"as at the calculation start date ({_calc}); the audited closing date belongs in "
+                    "the Historical Import panel's control date.")
 
     return errors
 
@@ -1940,6 +1960,37 @@ def _annex_c(society_id: int, decl: dict | None) -> tuple[dict, dict]:
                "ca_review": inputs.get("ca_review_ref") or "none obtained", "ca_reviewed": bool(inputs.get("ca_review_ref")),
                "year_to_date_carry_ins": "not captured at setup; the CA to confirm TDS, GST and s.44AB carry-ins"}
     c3 = bf_controls.three_controls(t, arrears_total)
+    # Historical Upload (Historical Upload.md): when the draft declares a control date after
+    # calc_start_date, the gap must be covered by staged bank/cash statement batches. The three
+    # history controls are blocking here and re-checked in SQL at activation; with no declared
+    # gap they pass trivially and legacy flows are untouched. Lazy import: history_import_service
+    # imports this module at its top.
+    _calc_row = _row("SELECT calc_start_date FROM societies WHERE id=%s", (society_id,)) or {}
+    _calc_start = _calc_row.get("calc_start_date")
+    _control_date = draft_bf.get("history_to_date")
+    _hist_required = bool(_calc_start and _control_date and str(_control_date)[:10] > str(_calc_start)[:10])
+    _hist_batches = []
+    if _hist_required:
+        from app.services import history_import_service as _hist
+        _hist_controls = _hist.controls_for(
+            society_id, _iso_day(_calc_start), _iso_day(_control_date), bf.get("rows") or [])
+        _hist_batches = [{"batch_id": str(b.get("batch_id")), "bank_acc_id": b.get("bank_acc_id"),
+                          "source": b.get("source"), "period_from": str(b.get("period_from")),
+                          "period_to": str(b.get("period_to")), "row_count": b.get("row_count"),
+                          "file_sha256": b.get("file_sha256"), "status": b.get("status")}
+                         for b in _hist.list_batches(society_id)
+                         if b.get("status") in ("staged", "reviewed", "posted")]
+    else:
+        _hist_controls = bf_controls.history_controls(
+            required=False, coverage=None, tie_outs=[], unreviewed_count=0)
+    content["history"] = {
+        "required": _hist_required,
+        "calc_start_date": str(_calc_start)[:10] if _calc_start else None,
+        "control_date": str(_control_date)[:10] if _control_date else None,
+        "batches": _hist_batches,
+        "disclaimer": ("EstateHub is not responsible for the accuracy of historical entries before "
+                       "the Brought Forward control date; the society is responsible for them."),
+    }
     controls = {
         "balanced": c3["balanced"],
         "accounts_known": _ctl(not bad, "Every account belongs to this society." if not bad else "Unknown account id(s): " + ", ".join(bad)),
@@ -1948,7 +1999,10 @@ def _annex_c(society_id: int, decl: dict | None) -> tuple[dict, dict]:
         "audited_statements": _ctl(True, "Last audited statements are attached by SHA-256." if audited else
                                    "No audited statements attached; the opening position is labelled unaudited.", False),
         "ca_review": _ctl(True, "A CA has reviewed this annex." if inputs.get("ca_review_ref") else
-                          "No CA review obtained: every statement is labelled 'opening position unreviewed' until one is.", False),
+                           "No CA review obtained: every statement is labelled 'opening position unreviewed' until one is.", False),
+        "history_coverage": _hist_controls["history_coverage"],
+        "history_tie_out": _hist_controls["history_tie_out"],
+        "history_reviewed": _hist_controls["history_reviewed"],
     }
     return content, controls
 
@@ -1963,6 +2017,8 @@ CONTROL_FIX = {
     ("B", "rates_pending_ca"): "TAN & TDS Rates",
     ("C", "balanced"): "Brought Forward", ("C", "accounts_known"): "Brought Forward", ("C", "funds_backed"): "Brought Forward",
     ("C", "arrears_tie"): "Brought Forward",
+    ("C", "history_coverage"): "Brought Forward", ("C", "history_tie_out"): "Brought Forward",
+    ("C", "history_reviewed"): "Brought Forward",
     ("D", "grievance_officer"): "committee", ("D", "grievance_contact"): "committee", ("D", "stepup_set"): "Administrator",
     ("E", "registration_certificate"): "committee", ("E", "index_complete"): "committee",
 }

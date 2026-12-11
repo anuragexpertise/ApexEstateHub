@@ -1560,6 +1560,41 @@ CREATE TABLE bank_statement_lines (
     -- money had actually landed in — the money landed correctly, but the
     -- statement it was matched against was the wrong document.
     bank_acc_id INT,
+    -- Historical Upload (pre-activation import): the counter account the admin assigns to this
+    -- line (review grid / template column), the review state machine, and the activation-posting
+    -- markers. counter_acc_id uses the same composite-FK reason as bank_acc_id above: a line can
+    -- never point at another society's account. Defaults keep every pre-existing row and writer
+    -- (bank_reconcile_callbacks inserts without these columns) working unchanged.
+    counter_acc_id INT,
+    review_status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (
+        review_status IN (
+            'pending',
+            'auto_matched',
+            'fuzzy_candidate',
+            'accepted',
+            'assigned',
+            'rejected'
+        )
+    ),
+    source VARCHAR(10) NOT NULL DEFAULT 'bank' CHECK (source IN ('bank', 'cash')),
+    onboarding_history BOOLEAN NOT NULL DEFAULT FALSE,
+    entry_type VARCHAR(10) NOT NULL DEFAULT 'journal' CHECK (
+        entry_type IN ('journal', 'receipt', 'expense')
+    ),
+    entity_role VARCHAR(10) CHECK (
+        entity_role IN (
+            'apartment',
+            'vendor',
+            'security',
+            'assets',
+            'deposits',
+            'other'
+        )
+    ),
+    entity_id INT,
+    entity_ref VARCHAR(100),
+    line_hash VARCHAR(64),
+    posted_journal_id INT,
     uploaded_by INT REFERENCES users (id),
     uploaded_at TIMESTAMP NOT NULL DEFAULT NOW(),
     CHECK (
@@ -1568,8 +1603,46 @@ CREATE TABLE bank_statement_lines (
     -- The bank account a line belongs to can never be another society's
     -- account. A single-column FK on bank_acc_id alone would permit exactly
     -- that, because accounts.id is only unique per society.
-    CONSTRAINT fk_bank_lines_account FOREIGN KEY (society_id, bank_acc_id) REFERENCES accounts (society_id, id) ON DELETE SET NULL
+    CONSTRAINT fk_bank_lines_account FOREIGN KEY (society_id, bank_acc_id) REFERENCES accounts (society_id, id) ON DELETE SET NULL,
+    CONSTRAINT fk_bank_lines_counter FOREIGN KEY (society_id, counter_acc_id) REFERENCES accounts (society_id, id) ON DELETE SET NULL
 );
+
+-- ── ONBOARDING HISTORY BATCHES — one row per staged historical statement upload ──
+-- A batch is one xlsx (paired with its signed PDF in onboarding_evidence) covering one bank/cash
+-- account over [period_from, period_to]. Lines stage into bank_statement_lines with
+-- onboarding_history=TRUE and batch_id pointing here; nothing posts to the ledger until
+-- fn_activate_society() posts the reviewed lines inside the activation transaction.
+CREATE TABLE onboarding_history_batches (
+    id SERIAL PRIMARY KEY,
+    society_id INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    batch_id UUID NOT NULL UNIQUE,
+    bank_acc_id INT NOT NULL,
+    source VARCHAR(10) NOT NULL DEFAULT 'bank' CHECK (source IN ('bank', 'cash')),
+    period_from DATE NOT NULL,
+    period_to DATE NOT NULL,
+    opening_balance NUMERIC(14, 2) NOT NULL,
+    closing_balance NUMERIC(14, 2) NOT NULL,
+    row_count INT NOT NULL DEFAULT 0,
+    file_sha256 VARCHAR(64),
+    evidence_id INT,
+    status VARCHAR(20) NOT NULL DEFAULT 'staged' CHECK (
+        status IN (
+            'staged',
+            'reviewed',
+            'posted',
+            'superseded',
+            'rejected'
+        )
+    ),
+    uploaded_by INT REFERENCES users (id),
+    uploaded_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT fk_history_batch_account FOREIGN KEY (society_id, bank_acc_id) REFERENCES accounts (society_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_history_batch_period CHECK (period_to >= period_from)
+);
+
+CREATE INDEX idx_history_batches_society ON onboarding_history_batches (society_id, bank_acc_id, period_from);
+CREATE INDEX idx_bank_lines_history ON bank_statement_lines (society_id, onboarding_history, review_status)
+WHERE onboarding_history;
 
 -- ── RECEIPTS — manual credits, deemed paid on creation ────────
 CREATE TABLE receipts (
@@ -16580,6 +16653,172 @@ $$;
 -- Any failure rolls back everything; until then the society is not active and
 -- cannot post receipts, expenses or journals (trg_onboarding_guard).
 -- ════════════════════════════════════════════════════════════════════════════════
+-- ── HISTORICAL UPLOAD: coverage / tie-out / posting for pre-activation imports ──
+-- Staged lines live in bank_statement_lines (onboarding_history=TRUE) grouped by
+-- onboarding_history_batches. Nothing here posts to the ledger except
+-- fn_post_historical_journals, which fn_activate_society calls inside the activation
+-- transaction AFTER the onboarding_state flip (the ledger guard refuses earlier).
+
+-- Per-account tie-out over the active (non-superseded) staged batches of one society:
+-- opening (first batch) + sum(credit - debit of non-rejected lines) vs closing (last batch).
+CREATE OR REPLACE FUNCTION fn_history_tie_out(p_society_id INT)
+RETURNS TABLE(bank_acc_id INT, opening NUMERIC, movements NUMERIC, closing NUMERIC, difference NUMERIC)
+LANGUAGE sql STABLE AS $$
+    WITH active AS (
+        SELECT DISTINCT ON (b.bank_acc_id) b.bank_acc_id, b.opening_balance AS first_opening
+          FROM onboarding_history_batches b
+         WHERE b.society_id = p_society_id AND b.status IN ('staged', 'reviewed', 'posted')
+         ORDER BY b.bank_acc_id, b.period_from, b.id
+    ), lastb AS (
+        SELECT DISTINCT ON (b.bank_acc_id) b.bank_acc_id, b.closing_balance AS last_closing
+          FROM onboarding_history_batches b
+         WHERE b.society_id = p_society_id AND b.status IN ('staged', 'reviewed', 'posted')
+         ORDER BY b.bank_acc_id, b.period_from DESC, b.id DESC
+    ), mv AS (
+        SELECT l.bank_acc_id,
+               COALESCE(SUM(COALESCE(l.credit, 0) - COALESCE(l.debit, 0)), 0) AS net
+          FROM bank_statement_lines l
+          JOIN onboarding_history_batches b
+            ON b.batch_id = l.batch_id AND b.society_id = l.society_id
+         WHERE l.society_id = p_society_id AND l.onboarding_history
+           AND b.status IN ('staged', 'reviewed', 'posted')
+           AND l.review_status <> 'rejected'
+         GROUP BY l.bank_acc_id
+    )
+    SELECT a.bank_acc_id, a.first_opening, COALESCE(m.net, 0), l.last_closing,
+           a.first_opening + COALESCE(m.net, 0) - l.last_closing AS difference
+      FROM active a
+      JOIN lastb l ON l.bank_acc_id = a.bank_acc_id
+      LEFT JOIN mv m ON m.bank_acc_id = a.bank_acc_id;
+$$;
+
+-- TRUE when [p_from, p_to) is fully covered by staged batches for every required bank/cash
+-- account, every line is reviewed/assigned, and every account ties out exactly. Required
+-- accounts: bank-tab accounts carrying an opening BF balance in FY(p_from), the society's
+-- primary bank account, and any account that has staged batches.
+CREATE OR REPLACE FUNCTION fn_history_gap_clear(p_society_id INT, p_from DATE, p_to DATE)
+RETURNS BOOLEAN LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    r       RECORD;
+    v_fy    INT := EXTRACT(YEAR FROM p_from)::INT - CASE WHEN EXTRACT(MONTH FROM p_from) < 4 THEN 1 ELSE 0 END;
+    v_cur   DATE;
+    v_batch RECORD;
+    v_open  NUMERIC;
+    v_net   NUMERIC;
+BEGIN
+    IF p_to <= p_from THEN RETURN TRUE; END IF;
+    FOR r IN
+        SELECT DISTINCT acc.id AS acc_id
+          FROM accounts acc
+          LEFT JOIN brought_forward bf
+            ON bf.society_id = acc.society_id AND bf.acc_id = acc.id AND bf.financial_year = v_fy
+         WHERE acc.society_id = p_society_id
+           AND (acc.tab_name IN ('BkAc', 'SBI', 'ICICI', 'CiH')
+                OR acc.id = (SELECT primary_bank_account_id FROM societies WHERE id = p_society_id))
+           AND (COALESCE(bf.bf_amount, 0) > 0
+                OR acc.id = (SELECT primary_bank_account_id FROM societies WHERE id = p_society_id)
+                OR EXISTS (SELECT 1 FROM onboarding_history_batches b
+                            WHERE b.society_id = p_society_id AND b.bank_acc_id = acc.id
+                              AND b.status IN ('staged', 'reviewed', 'posted')))
+    LOOP
+        -- Unreviewed or counter-less live lines block the gate.
+        IF EXISTS (SELECT 1 FROM bank_statement_lines l
+                    JOIN onboarding_history_batches b ON b.batch_id = l.batch_id AND b.society_id = l.society_id
+                   WHERE l.society_id = p_society_id AND l.onboarding_history
+                     AND b.status IN ('staged', 'reviewed')
+                     AND l.bank_acc_id = r.acc_id
+                     AND (l.review_status IN ('pending', 'fuzzy_candidate')
+                          OR (l.counter_acc_id IS NULL AND l.review_status <> 'rejected' AND l.review_status <> 'auto_matched'))) THEN
+            RETURN FALSE;
+        END IF;
+        -- Batch periods must chain without holes from p_from to p_to - 1.
+        v_cur := p_from;
+        FOR v_batch IN
+            SELECT * FROM onboarding_history_batches
+             WHERE society_id = p_society_id AND bank_acc_id = r.acc_id
+               AND status IN ('staged', 'reviewed', 'posted')
+             ORDER BY period_from, id
+        LOOP
+            IF v_batch.period_from > v_cur THEN RETURN FALSE; END IF;
+            IF v_batch.period_to >= v_cur THEN v_cur := v_batch.period_to + 1; END IF;
+        END LOOP;
+        IF v_cur < p_to THEN RETURN FALSE; END IF;
+    END LOOP;
+    -- Exact tie-out per account (Python bf_controls enforces the same rule at Annex C).
+    FOR r IN SELECT * FROM fn_history_tie_out(p_society_id) LOOP
+        IF r.difference <> 0 THEN RETURN FALSE; END IF;
+    END LOOP;
+    RETURN TRUE;
+END;
+$$;
+
+-- Post every reviewed, unposted historical line of this society as one balanced journal
+-- (bank/cash account against its assigned counter account), strictly in txn_date, id order
+-- so the ledger hash chain stays chronological. Claim pattern: posted_journal_id IS NULL
+-- under FOR UPDATE, so a re-run can never post a line twice. Call ONLY inside the activation
+-- transaction after the state flip (the onboarding guard would refuse earlier).
+CREATE OR REPLACE FUNCTION fn_post_historical_journals(p_society_id INT, p_actor_id INT)
+RETURNS INT LANGUAGE plpgsql AS $$
+DECLARE
+    v_line  RECORD;
+    v_jid   INT;
+    v_mode  VARCHAR(10);
+    v_amt   NUMERIC;
+    v_count INT := 0;
+BEGIN
+    FOR v_line IN
+        SELECT l.id, l.txn_date, l.description, l.debit, l.credit, l.bank_acc_id,
+               l.counter_acc_id, l.source, l.entity_role, l.entity_id
+          FROM bank_statement_lines l
+          JOIN onboarding_history_batches b ON b.batch_id = l.batch_id AND b.society_id = l.society_id
+         WHERE l.society_id = p_society_id AND l.onboarding_history
+           AND b.status IN ('staged', 'reviewed')
+           AND l.review_status IN ('accepted', 'assigned', 'auto_matched')
+           AND l.posted_journal_id IS NULL
+         ORDER BY l.txn_date, l.id
+           FOR UPDATE OF l
+    LOOP
+        IF v_line.counter_acc_id IS NULL OR v_line.bank_acc_id IS NULL THEN
+            RAISE EXCEPTION 'Historical line % has no counter account assigned; activation rolled back.', v_line.id
+                USING ERRCODE = 'check_violation';
+        END IF;
+        v_jid  := NEXTVAL('seq_transaction_number');
+        v_mode := CASE WHEN v_line.source = 'cash' THEN 'cash' ELSE 'bank' END;
+        v_amt  := COALESCE(v_line.debit, v_line.credit);
+        IF v_line.credit IS NOT NULL THEN
+            -- Money in: Dr bank/cash, Cr counter.
+            INSERT INTO transactions (society_id, entry_side, trx_date, acc_id, entity_id, role,
+                                      acc_particulars, amount, mode, status, created_by,
+                                      bank_reconciled, bank_line_id, source_table, source_id, journal_id)
+            VALUES (p_society_id, 'Dr', v_line.txn_date, v_line.bank_acc_id, NULL, 'other',
+                    LEFT(COALESCE(v_line.description, 'Historical import'), 200), v_amt, v_mode, 'paid', p_actor_id,
+                    FALSE, v_line.id, 'bank_statement_lines', v_line.id, v_jid),
+                   (p_society_id, 'Cr', v_line.txn_date, v_line.counter_acc_id, v_line.entity_id,
+                    COALESCE(v_line.entity_role, 'other'),
+                    LEFT(COALESCE(v_line.description, 'Historical import'), 200), v_amt, v_mode, 'paid', p_actor_id,
+                    FALSE, v_line.id, 'bank_statement_lines', v_line.id, v_jid);
+        ELSE
+            -- Money out: Dr counter, Cr bank/cash.
+            INSERT INTO transactions (society_id, entry_side, trx_date, acc_id, entity_id, role,
+                                      acc_particulars, amount, mode, status, created_by,
+                                      bank_reconciled, bank_line_id, source_table, source_id, journal_id)
+            VALUES (p_society_id, 'Dr', v_line.txn_date, v_line.counter_acc_id, v_line.entity_id,
+                    COALESCE(v_line.entity_role, 'other'),
+                    LEFT(COALESCE(v_line.description, 'Historical import'), 200), v_amt, v_mode, 'paid', p_actor_id,
+                    FALSE, v_line.id, 'bank_statement_lines', v_line.id, v_jid),
+                   (p_society_id, 'Cr', v_line.txn_date, v_line.bank_acc_id, NULL, 'other',
+                    LEFT(COALESCE(v_line.description, 'Historical import'), 200), v_amt, v_mode, 'paid', p_actor_id,
+                    FALSE, v_line.id, 'bank_statement_lines', v_line.id, v_jid);
+        END IF;
+        UPDATE bank_statement_lines SET posted_journal_id = v_jid WHERE id = v_line.id;
+        v_count := v_count + 1;
+    END LOOP;
+    UPDATE onboarding_history_batches SET status = 'posted'
+     WHERE society_id = p_society_id AND status IN ('staged', 'reviewed');
+    RETURN v_count;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION fn_activate_society(p_society_id INT, p_actor_id INT)
 RETURNS TEXT LANGUAGE plpgsql AS $$
     DECLARE
@@ -16598,9 +16837,15 @@ RETURNS TEXT LANGUAGE plpgsql AS $$
     v_msg          TEXT := '';
     v_rec_acc      INT;
     v_apt_id       INT;
+    v_calc_start   DATE;
+    v_control_date DATE;
+    v_hist_posted  INT := 0;
+    v_seed_fy      INT;
+    v_seed_last_fy INT;
     r              RECORD;
     b              RECORD;
     ob             RECORD;
+    hb             RECORD;
 BEGIN
     -- 1) The society must exist and be in 'setup draft' (the wizard draft is saved, nothing is posted yet).
     SELECT onboarding_state INTO v_state FROM societies WHERE id = p_society_id FOR UPDATE;
@@ -16648,6 +16893,17 @@ BEGIN
      WHERE society_id = p_society_id AND annex_code = 'C' AND status = 'sealed';
     v_fy    := COALESCE((v_annex_c->>'financial_year')::INT, EXTRACT(YEAR FROM CURRENT_DATE)::INT);
     v_as_at := COALESCE(NULLIF(v_annex_c->>'as_at_date', '')::DATE, CURRENT_DATE);
+
+    -- 3.5) Historical Upload re-check (defence in depth; the Annex C controls already gate sealing):
+    -- when Annex C declares a control date after calc_start_date, the staged batches must cover
+    -- [calc_start_date, control_date) and tie out exactly, or activation is refused here.
+    SELECT calc_start_date INTO v_calc_start FROM societies WHERE id = p_society_id;
+    v_control_date := NULLIF(v_annex_c->'history'->>'control_date', '')::DATE;
+    IF v_control_date IS NOT NULL AND v_calc_start IS NOT NULL AND v_control_date > v_calc_start
+       AND NOT fn_history_gap_clear(p_society_id, v_calc_start, v_control_date) THEN
+        RAISE EXCEPTION 'Historical import is incomplete for % to %: every bank/cash account needs staged batches covering the full period, all lines reviewed with a counter account, and an exact tie-out. Activation rolled back.',
+            v_calc_start, v_control_date USING ERRCODE = 'check_violation';
+    END IF;
 
     -- 4) Bye-law 7 re-check: none of the three office-bearers may be in arrears, whether on receivables already on the
     --    books or on the arrears declared in Annex C (receivables do not exist yet at this point).
@@ -16756,9 +17012,75 @@ BEGIN
                          onboarding_phase = COALESCE(onboarding_phase, 'enrollment')
      WHERE id = p_society_id;
     UPDATE onboarding_declarations SET status = 'posted' WHERE society_id = p_society_id;
+
+    -- 6.5) Historical Upload posting: the state is now 'active' inside this same transaction, so
+    -- the ledger guard passes. Post every reviewed staged line as a balanced journal in
+    -- chronological order, then seed brought_forward for each fully-covered later FY
+    -- (closing of FYn becomes the opening of FYn+1), and assert the ledger bank/cash balance
+    -- at the control date equals the signed statement closing per account. Any failure here
+    -- raises and rolls the WHOLE activation back.
+    IF v_control_date IS NOT NULL AND v_calc_start IS NOT NULL AND v_control_date > v_calc_start THEN
+        v_hist_posted := fn_post_historical_journals(p_society_id, p_actor_id);
+        v_seed_last_fy := EXTRACT(YEAR FROM (v_control_date - 1))::INT
+                          - CASE WHEN EXTRACT(MONTH FROM (v_control_date - 1))::INT < 4 THEN 1 ELSE 0 END
+                          + CASE WHEN EXTRACT(MONTH FROM v_control_date) = 4
+                                  AND EXTRACT(DAY FROM v_control_date) = 1 THEN 1 ELSE 0 END;
+        FOR v_seed_fy IN SELECT gs FROM generate_series(v_fy + 1, v_seed_last_fy) gs LOOP
+            FOR r IN
+                SELECT a.id AS acc_id, a.drcr_account AS side,
+                       COALESCE((SELECT CASE WHEN bf.drcr_bf = a.drcr_account THEN bf.bf_amount
+                                             ELSE -bf.bf_amount END
+                                   FROM brought_forward bf
+                                  WHERE bf.society_id = p_society_id AND bf.acc_id = a.id
+                                    AND bf.financial_year = v_seed_fy - 1), 0)
+                     + COALESCE((SELECT CASE WHEN a.drcr_account = 'Cr'
+                                             THEN SUM(CASE WHEN t.entry_side = 'Cr' THEN t.amount ELSE -t.amount END)
+                                             ELSE SUM(CASE WHEN t.entry_side = 'Dr' THEN t.amount ELSE -t.amount END) END
+                                   FROM transactions t
+                                  WHERE t.society_id = p_society_id AND t.acc_id = a.id AND t.status = 'paid'
+                                    AND t.trx_date >= make_date(v_seed_fy - 1, 4, 1)
+                                    AND t.trx_date <= make_date(v_seed_fy, 3, 31)), 0) AS closing
+                  FROM accounts a
+                 WHERE a.society_id = p_society_id
+            LOOP
+                IF r.closing <> 0 THEN
+                    INSERT INTO brought_forward (society_id, financial_year, acc_id, drcr_bf, bf_amount, remarks, is_auto_calculated)
+                    VALUES (p_society_id, v_seed_fy, r.acc_id,
+                            CASE WHEN r.closing >= 0 THEN r.side ELSE CASE r.side WHEN 'Dr' THEN 'Cr' ELSE 'Dr' END END,
+                            ABS(r.closing), 'Seeded at activation from historical import', FALSE)
+                    ON CONFLICT (society_id, financial_year, acc_id)
+                    DO UPDATE SET drcr_bf = EXCLUDED.drcr_bf, bf_amount = EXCLUDED.bf_amount,
+                                  remarks = EXCLUDED.remarks, updated_at = NOW(), is_auto_calculated = FALSE;
+                END IF;
+            END LOOP;
+        END LOOP;
+        FOR hb IN SELECT * FROM fn_history_tie_out(p_society_id) LOOP
+            -- Ledger balance = seeded BF opening at v_fy (in the account's own direction)
+            -- plus the posted history movements before the control date; it must equal the
+            -- last batch's statement closing exactly.
+            IF COALESCE((SELECT CASE WHEN bf.drcr_bf = a.drcr_account THEN bf.bf_amount ELSE -bf.bf_amount END
+                           FROM brought_forward bf
+                           JOIN accounts a ON a.id = bf.acc_id AND a.society_id = bf.society_id
+                          WHERE bf.society_id = p_society_id AND bf.acc_id = hb.bank_acc_id
+                            AND bf.financial_year = v_fy), 0)
+               + COALESCE((SELECT CASE WHEN a.drcr_account = 'Cr'
+                                       THEN SUM(CASE WHEN t.entry_side = 'Cr' THEN t.amount ELSE -t.amount END)
+                                       ELSE SUM(CASE WHEN t.entry_side = 'Dr' THEN t.amount ELSE -t.amount END) END
+                             FROM transactions t
+                             JOIN accounts a ON a.id = t.acc_id AND a.society_id = t.society_id
+                            WHERE t.society_id = p_society_id AND t.acc_id = hb.bank_acc_id
+                              AND t.status = 'paid' AND t.source_table = 'bank_statement_lines'
+                              AND t.trx_date < v_control_date), 0) <> hb.closing THEN
+                RAISE EXCEPTION 'Historical tie-out failed at activation for bank account %: ledger balance at % does not equal the statement closing Rs %. Activation rolled back.',
+                    hb.bank_acc_id, v_control_date, hb.closing USING ERRCODE = 'check_violation';
+            END IF;
+        END LOOP;
+    END IF;
+
     INSERT INTO audit_events (society_id, actor_id, action, resource_type, resource_id, after_value, source)
     VALUES (p_society_id, p_actor_id, 'SOCIETY_ACTIVATED', 'society', p_society_id::TEXT,
             jsonb_build_object('agreement_id', v_agreement_id, 'opening_rows', v_rows,
+                               'historical_journals', v_hist_posted,
                                'opening_total', v_dr, 'as_at', v_as_at, 'financial_year', v_fy), 'app');
 
     -- 7) First ledger anchor, taken at activation when the chain already has lines.

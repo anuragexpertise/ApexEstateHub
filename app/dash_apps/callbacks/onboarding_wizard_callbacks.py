@@ -304,6 +304,8 @@ def _raw_step_values(step_key, form):
         grid = form.get("sw-bf-arrears-grid") or []
         receivables = [r for r in grid if str(r.get("flat_number") or "").strip()]
         v = {"fy": form.get("sw-bf-fy"), "as_on_date": _iso(form.get("sw-bf-as-on")),
+             "history_to_date": _iso(form.get("sw-hist-to-date")),
+             "confirm_move_calc_start": bool(form.get("sw-hist-confirm")),
              "rows": _bf_rows(form), "receivables": receivables}
     return v
 
@@ -528,6 +530,211 @@ def register_onboarding_wizard_callbacks(app):
         body, mk = op.hub_body(role, sid, uid), op.marker(sid)
         return _alert(msg, True), f"Workbook: {xlsx_n or 'not chosen'}    Statement: {pdf_n or 'not chosen'}", body, mk
 
+    # ── Historical Import (Historical Upload.md): template, staging, review grid ──────────
+    def _hist_grid_rows(sid):
+        from app.services import history_import_service as hist
+        rows = []
+        for r in hist.list_lines(sid):
+            if r.get("batch_status") in ("superseded", "rejected"):
+                continue
+            rows.append({
+                "id": r["id"],
+                "txn_date": str(r["txn_date"])[:10],
+                "description": r.get("description") or "",
+                "debit": float(r["debit"]) if r.get("debit") is not None else None,
+                "credit": float(r["credit"]) if r.get("credit") is not None else None,
+                "counter_acc_id": r.get("counter_acc_id"),
+                "review_status": r.get("review_status"),
+                "entry_type": r.get("entry_type"),
+                "entity_ref": r.get("entity_ref") or "",
+                "source": r.get("source"),
+            })
+        return rows
+
+    def _hist_batches_html(sid):
+        from app.services import history_import_service as hist
+        batches = hist.list_batches(sid)
+        if not batches:
+            return html.Small("No historical batches staged yet.", className="text-muted")
+        lines = []
+        for b in batches:
+            lines.append(html.Div(
+                f"Account #{b['bank_acc_id']} ({b['source']}) {str(b['period_from'])[:10]}.."
+                f"{str(b['period_to'])[:10]} — {b['row_count']} line(s), {b['status']}",
+                className="text-danger" if b["status"] in ("superseded", "rejected") else ""))
+        return html.Div(lines)
+
+    def _hist_rule_html(sid, bf_as_on_val, control_val):
+        from app.services import history_import_service as hist
+        calc, bf_on, draft_ctl = hist.gap_dates(sid)
+        control = hist._iso_day(control_val) or draft_ctl or hist._iso_day(bf_as_on_val) or bf_on
+        rule = hist.date_rule(calc, hist._iso_day(bf_as_on_val) or bf_on, control)
+        if not rule["required"]:
+            return _alert("No historical gap: with these dates no Historical Import is needed; "
+                          "opening balances alone are carried forward.", True)
+        return _alert(
+            f"Historical period required: transactions from {rule['calc_start_date']} to "
+            f"{rule['control_date']} (exclusive) must be staged and tied out before the annexes "
+            "can be sealed. Opening balances are taken as at the calculation start date.", False)
+
+    @app.callback(
+        Output("sw-hist-tpl-dl", "data"),
+        Input("sw-hist-tpl", "n_clicks"),
+        State("sw-hist-bank-acc", "value"),
+        State("sw-hist-to-date", "date"),
+        State("sw-bf-as-on", "date"),
+        prevent_initial_call=True,
+    )
+    @require_session
+    def sw_hist_template(n, bank_acc_val, hist_to, bf_as_on):
+        from app.services import history_import_service as hist
+        from app.services.xlsx_templates import build_history_statement_template
+        from database.db_manager import db as _db
+        s = _session()
+        if not n or not s or not s[0]:
+            return no_update
+        sid = s[0]
+        try:
+            bank_acc_id = int(bank_acc_val) if bank_acc_val else None
+        except (TypeError, ValueError):
+            return no_update
+        accounts = _db._execute(
+            "SELECT id, name, drcr_account, tab_name, is_active FROM accounts WHERE society_id=%s ORDER BY id",
+            (sid,), fetch_all=True) or []
+        cash_acc = next((a for a in accounts if a.get("tab_name") == "CiH"), None)
+        calc, _bf_on, draft_ctl = hist.gap_dates(sid)
+        control = hist._iso_day(hist_to) or draft_ctl or hist._iso_day(bf_as_on)
+        from datetime import timedelta as _td
+        period_to = (control - _td(days=1)).isoformat() if control else None
+        opening = None
+        draft = ob.load_draft(sid)
+        for r in (draft.get("brought_forward") or {}).get("rows") or []:
+            if r.get("acc_id") == bank_acc_id:
+                opening = float(Decimal(str(r.get("bf_amount") or 0)))
+                break
+        return dcc.send_bytes(
+            build_history_statement_template(
+                accounts, bank_acc_id=bank_acc_id,
+                period_from=calc.isoformat() if calc else None, period_to=period_to,
+                opening_balance=opening, cash_acc_id=cash_acc["id"] if cash_acc else None),
+            "Historical Statement.xlsx")
+
+    @app.callback(
+        Output("sw-hist-status", "children"),
+        Output("sw-hist-files", "children"),
+        Output("sw-hist-batches", "children"),
+        Output("sw-hist-grid", "data"),
+        Output("sw-hist-errors", "data"),
+        Output(f"{P}-body", "children", allow_duplicate=True),
+        Output(f"{P}-marker", "data", allow_duplicate=True),
+        Input("sw-hist-file", "n_clicks"),
+        State("sw-hist-xlsx", "contents"), State("sw-hist-xlsx", "filename"),
+        State("sw-hist-pdf", "contents"), State("sw-hist-pdf", "filename"),
+        State("sw-hist-to-date", "date"),
+        prevent_initial_call=True,
+    )
+    @require_session
+    def sw_hist_file(n, xlsx_c, xlsx_n, pdf_c, pdf_n, hist_to):
+        from app.services import history_import_service as hist
+        s = _session()
+        if not n or not s or not s[0]:
+            return (no_update,) * 7
+        sid, uid, role = s
+        if role != "admin":
+            return _alert("Only the administrator can stage historical statements.", False), no_update, no_update, no_update, no_update, no_update, no_update
+        xlsx, pdf = _decode(xlsx_c), _decode(pdf_c)
+        if not xlsx or not pdf:
+            return _alert("Choose both the filled Historical Statement (.xlsx) and the signed bank statement (.pdf).", False), no_update, no_update, no_update, [], no_update, no_update
+        try:
+            msg = hist.stage_upload(sid, uid, xlsx_n or "", xlsx, pdf_n or "", pdf,
+                                    control_date=hist._iso_day(hist_to))
+        except ob.OnboardingError as exc:
+            text = str(exc)
+            errs = [ln.lstrip("- ").strip() for ln in text.splitlines() if ln.strip() and not ln.startswith("The workbook was rejected")]
+            body, mk = op.hub_body(role, sid, uid), op.marker(sid)
+            return _alert(text, False), f"Workbook: {xlsx_n or 'not chosen'}", _hist_batches_html(sid), _hist_grid_rows(sid), errs or [text], body, mk
+        body, mk = op.hub_body(role, sid, uid), op.marker(sid)
+        return (_alert(msg, True), f"Workbook: {xlsx_n or 'not chosen'}    Statement: {pdf_n or 'not chosen'}",
+                _hist_batches_html(sid), _hist_grid_rows(sid), [], body, mk)
+
+    @app.callback(
+        Output("sw-hist-rule", "children"),
+        Output("sw-hist-batches", "children", allow_duplicate=True),
+        Output("sw-hist-grid", "data", allow_duplicate=True),
+        Input("sw-bf-as-on", "date"),
+        Input("sw-hist-to-date", "date"),
+    )
+    @require_session
+    def sw_hist_refresh(bf_as_on, hist_to):
+        s = _session()
+        if not s or not s[0]:
+            return no_update, no_update, no_update
+        sid = s[0]
+        try:
+            return _hist_rule_html(sid, bf_as_on, hist_to), _hist_batches_html(sid), _hist_grid_rows(sid)
+        except Exception:  # noqa: BLE001 - staging tables may not exist on an unmigrated database
+            return no_update, no_update, no_update
+
+    @app.callback(
+        Output("sw-hist-status", "children", allow_duplicate=True),
+        Output("sw-hist-grid", "data", allow_duplicate=True),
+        Output("sw-hist-batches", "children", allow_duplicate=True),
+        Input("sw-hist-assign", "n_clicks"),
+        Input("sw-hist-accept", "n_clicks"),
+        Input("sw-hist-reject", "n_clicks"),
+        State("sw-hist-grid", "data"),
+        State("sw-hist-grid", "selected_rows"),
+        prevent_initial_call=True,
+    )
+    @require_session
+    def sw_hist_review(n_assign, n_accept, n_reject, grid_data, selected):
+        from app.services import history_import_service as hist
+        s = _session()
+        if not s or not s[0]:
+            return no_update, no_update, no_update
+        sid, uid, role = s
+        if role != "admin":
+            return _alert("Only the administrator can review historical lines.", False), no_update, no_update
+        trig = ctx.triggered_id
+        selected = set(selected or [])
+        rows = list(grid_data or [])
+        try:
+            if trig == "sw-hist-assign":
+                updates = [{"id": r["id"], "action": "assign", "counter_acc_id": r.get("counter_acc_id")}
+                           for r in rows if r.get("counter_acc_id") not in (None, "")
+                           and r.get("review_status") not in ("rejected", "assigned", "accepted", "auto_matched")]
+                done = hist.review_lines(sid, uid, updates)
+                msg = f"Saved counter accounts for {done} line(s)."
+            elif trig == "sw-hist-accept":
+                updates = [{"id": rows[i]["id"], "action": "accept",
+                            "counter_acc_id": rows[i].get("counter_acc_id")}
+                           for i in sorted(selected) if 0 <= i < len(rows)]
+                done = hist.review_lines(sid, uid, updates)
+                msg = f"Accepted {done} line(s) after review."
+            elif trig == "sw-hist-reject":
+                updates = [{"id": rows[i]["id"], "action": "reject"}
+                           for i in sorted(selected) if 0 <= i < len(rows)]
+                done = hist.review_lines(sid, uid, updates)
+                msg = f"Rejected {done} line(s); they will not post."
+            else:
+                return no_update, no_update, no_update
+        except ob.OnboardingError as exc:
+            return _alert(str(exc), False), _hist_grid_rows(sid), _hist_batches_html(sid)
+        return _alert(msg, True), _hist_grid_rows(sid), _hist_batches_html(sid)
+
+    @app.callback(
+        Output("sw-hist-err-dl", "data"),
+        Input("sw-hist-err", "n_clicks"),
+        State("sw-hist-errors", "data"),
+        prevent_initial_call=True,
+    )
+    @require_session
+    def sw_hist_err_dl(n, errors):
+        from app.services import history_import_service as hist
+        if not n:
+            return no_update
+        return dcc.send_bytes(hist.error_report_bytes(list(errors or [])), "Historical Errors.xlsx")
+
     # ── nav + per-step save ──────────────────────────────────────────────────────
     _rail_inputs = [Input({"type": "onb-rail", "key": cat}, "n_clicks") for cat in CATEGORIES]
 
@@ -561,6 +768,7 @@ def register_onboarding_wizard_callbacks(app):
         State("sw-society-gstin", "value"), State("sw-cgst", "value"), State("sw-sgst", "value"),
         State("sw-ven-1day", "value"), State("sw-ven-7day", "value"), State("sw-ven-1mth", "value"),
         State("sw-calc-start-date", "date"), State("sw-bf-fy", "value"), State("sw-bf-as-on", "date"),
+        State("sw-hist-to-date", "date"), State("sw-hist-confirm", "value"),
         State("sw-qr-secret-confirm", "value"),
         State("sw-central-employees", "value"), State("sw-central-security-agency", "value"),
         State({"type": "tds-section", "index": ALL}, "value"), State({"type": "tds-discriminator", "index": ALL}, "value"),

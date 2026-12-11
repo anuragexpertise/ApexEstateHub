@@ -318,3 +318,137 @@ def build_bf_statement_template(accounts: list[dict], fy: int, as_on: str | None
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+# ── Historical Upload statement template (Historical Upload.md, Phase 2) ─────────────────────
+
+HISTORY_TEMPLATE_VERSION = "1"
+
+HISTORY_TXN_HEADERS = [
+    "txn_date", "description", "debit", "credit", "reference_no", "balance",
+    "counter_acc_id", "entry_type", "entity_role", "entity_ref",
+]
+
+HISTORY_DISCLAIMER = (
+    "EstateHub records exactly what is uploaded here. The society is responsible for the "
+    "accuracy and completeness of historical entries for the period before the Brought "
+    "Forward control date; EstateHub is not responsible for errors in that historical data."
+)
+
+
+def build_history_statement_template(accounts: list[dict], *, bank_acc_id=None, period_from=None,
+                                     period_to=None, opening_balance=None, closing_balance=None,
+                                     cash_acc_id=None, cash_opening_balance=None,
+                                     cash_closing_balance=None) -> bytes:
+    """Historical statement xlsx for ONE bank account over one period.
+
+    Sheets: Header (key/value: template_version, bank_acc_id, period_from, period_to inclusive,
+    opening/closing balances, plus the cash-in-hand equivalents), Transactions and Cash (the
+    same columns: txn_date, description, debit, credit, reference_no, balance, counter_acc_id,
+    entry_type, entity_role, entity_ref), Accounts (the society chart the counter_acc_id values
+    must come from; greyed/locked), Instructions (rules + the historical-data disclaimer).
+    One sample row per transaction sheet is pre-filled with a description starting "SAMPLE";
+    the parser skips those rows. entry_type/entity_role carry the Phase-2 receipt/expense
+    intent; the counter account is mandatory at posting whatever the type."""
+    wb = Workbook()
+
+    header = wb.active
+    header.title = "Header"
+    header.append(["field", "value"])
+    for c in (1, 2):
+        header.cell(row=1, column=c).font = Font(bold=True)
+    locked_fill = PatternFill(start_color="F2F2F2", end_color="F2F2F2", fill_type="solid")
+    header_rows = [
+        ("template_version", HISTORY_TEMPLATE_VERSION),
+        ("bank_acc_id", bank_acc_id),
+        ("period_from", period_from),
+        ("period_to", period_to),
+        ("opening_balance", opening_balance),
+        ("closing_balance", closing_balance),
+        ("cash_acc_id", cash_acc_id),
+        ("cash_opening_balance", cash_opening_balance),
+        ("cash_closing_balance", cash_closing_balance),
+    ]
+    for r, (key, val) in enumerate(header_rows, start=2):
+        header.cell(row=r, column=1, value=key).protection = Protection(locked=True)
+        header.cell(row=r, column=1).fill = locked_fill
+        header.cell(row=r, column=2, value=("" if val is None else val))
+    header.freeze_panes = "A2"
+
+    def _txn_sheet(title, sample_desc):
+        ws = wb.create_sheet(title)
+        ws.append(HISTORY_TXN_HEADERS)
+        for c in range(1, len(HISTORY_TXN_HEADERS) + 1):
+            ws.cell(row=1, column=c).font = Font(bold=True)
+        ws.cell(row=2, column=1, value=period_from or "2025-10-01")
+        ws.cell(row=2, column=2, value=sample_desc)
+        ws.cell(row=2, column=4, value=1000)
+        ws.cell(row=2, column=8, value="journal")
+        ws.cell(row=2, column=9, value="other")
+        ws.freeze_panes = "A2"
+        return ws
+
+    for title, sample in (("Transactions", "SAMPLE - DELETE THIS ROW: bank charge"),
+                          ("Cash", "SAMPLE - DELETE THIS ROW: cash paid for stationery")):
+        ws = _txn_sheet(title, sample)
+        dv_amt = DataValidation(type="decimal", operator="greaterThanOrEqual", formula1="0", allow_blank=True)
+        dv_amt.add("C2:C2001")
+        dv_amt.add("D2:D2001")
+        ws.add_data_validation(dv_amt)
+        dv_acc = DataValidation(type="whole", operator="greaterThanOrEqual", formula1="1", allow_blank=True)
+        dv_acc.add("G2:G2001")
+        ws.add_data_validation(dv_acc)
+        dv_type = DataValidation(type="list", formula1='"journal,receipt,expense"', allow_blank=True)
+        dv_type.add("H2:H2001")
+        ws.add_data_validation(dv_type)
+        dv_role = DataValidation(type="list", formula1='"apartment,vendor,security,assets,deposits,other"',
+                                 allow_blank=True)
+        dv_role.add("I2:I2001")
+        ws.add_data_validation(dv_role)
+
+    acc_ws = wb.create_sheet("Accounts")
+    acc_ws.append(["account_id", "account_name", "side", "tab_name"])
+    for c in range(1, 5):
+        acc_ws.cell(row=1, column=c).font = Font(bold=True)
+    # Accounts come in the paired_intake "eligible" shape (account_id/account_name/side) or the raw
+    # accounts-table shape (id/name/drcr_account/tab_name); accept both so callers need no adapter.
+    for r, acc in enumerate(accounts or [], start=2):
+        vals = [
+            acc.get("account_id", acc.get("id")),
+            acc.get("account_name", acc.get("name")),
+            acc.get("side", acc.get("drcr_account")),
+            acc.get("tab_name", ""),
+        ]
+        for c, v in enumerate(vals, start=1):
+            cell = acc_ws.cell(row=r, column=c, value=v)
+            cell.protection = Protection(locked=True)
+            cell.fill = locked_fill
+    acc_ws.freeze_panes = "A2"
+
+    ins = wb.create_sheet("Instructions")
+    ins.append(["Historical Upload - instructions"])
+    ins.cell(row=1, column=1).font = Font(bold=True)
+    lines = [
+        "1. Fill the Header sheet: bank_acc_id (from the Accounts sheet), period_from / period_to "
+        "(YYYY-MM-DD, period_to inclusive), opening_balance and closing_balance of that account.",
+        "2. One row per bank movement on Transactions; one row per cash movement on Cash. "
+        "Fill exactly ONE of debit / credit per row (the other must stay blank).",
+        "3. counter_acc_id is required on every row: the chart account on the other side of the "
+        "entry (expense/income/etc. for a bank line). Rows without one must be assigned in the review grid.",
+        "4. entry_type is journal unless the line is a member receipt (receipt) or a payment to a "
+        "vendor/party (expense); then fill entity_role and entity_ref (flat number for an apartment, "
+        "vendor name for a vendor).",
+        "5. Dates must lie inside [period_from, period_to]. At most 2,000 rows per sheet per file; "
+        "upload several files for longer periods. Upload this file together with the signed bank "
+        "statement PDF for the same period.",
+        "6. Rows whose description starts with SAMPLE are ignored by the uploader.",
+        "",
+        HISTORY_DISCLAIMER,
+        f"Template version {HISTORY_TEMPLATE_VERSION}. Do not rename the sheets or the header fields.",
+    ]
+    for r, text in enumerate(lines, start=2):
+        ins.cell(row=r, column=1, value=text)
+    ins.sheet_properties.pageSetUpPr = None
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

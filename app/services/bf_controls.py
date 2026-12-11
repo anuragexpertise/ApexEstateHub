@@ -95,3 +95,74 @@ def creditors_tie(split_total, sundry_creditors):
         reason = (f"Creditors split total Rs {split_total} does not tie to Sundry Creditors "
                   f"Rs {sundry_creditors}: the MSE/other split does not reconcile to the ledger.")
     return _ctl(passed, reason, blocking=True)
+
+
+# ── Historical Upload controls (Historical Upload.md, Phase 5) ──────────────────────────────
+# Pure helpers over STAGED batches/lines; history_import_service feeds them DB rows and
+# onboarding_service folds the verdicts into Annex C as blocking controls. The same three
+# rules are re-checked in SQL by fn_history_gap_clear at activation.
+
+def history_coverage(batches, required_acc_ids, period_from, period_to_excl):
+    """Do the active batches chain-cover [period_from, period_to_excl) for every required
+    account? batches: [{"bank_acc_id", "period_from", "period_to"}] (period_to inclusive).
+    Returns {"ok": bool, "gaps": [str]} — one gap string per uncovered account/segment."""
+    from datetime import timedelta
+
+    gaps = []
+    by_acc = {}
+    for b in batches or []:
+        by_acc.setdefault(int(b["bank_acc_id"]), []).append(b)
+    for acc_id in required_acc_ids or []:
+        cur = period_from
+        for b in sorted(by_acc.get(int(acc_id), []),
+                        key=lambda x: (x["period_from"],)):
+            if b["period_from"] > cur:
+                gaps.append(f"Account {acc_id}: no staged statement covers {cur} to before {b['period_from']}.")
+                cur = b["period_from"]
+            nxt = b["period_to"] + timedelta(days=1)
+            if nxt > cur:
+                cur = nxt
+        if cur < period_to_excl:
+            gaps.append(f"Account {acc_id}: staged statements end at {cur - timedelta(days=1) if cur > period_from else 'nothing'}; "
+                        f"coverage to {period_to_excl} is missing.")
+    return {"ok": not gaps, "gaps": gaps}
+
+
+def account_tie_out(opening, rows, closing):
+    """opening + sum(credit - debit over rows) == closing, exactly. Returns
+    (passed, computed_closing, difference) with difference = computed - closing."""
+    computed = money(opening)
+    for r in rows or []:
+        computed += money(r.get("credit")) - money(r.get("debit"))
+    target = money(closing)
+    return computed == target, computed, computed - target
+
+
+def history_controls(*, required, coverage, tie_outs, unreviewed_count):
+    """The three Annex C history controls. tie_outs: [{"acc_id", "difference"}].
+    When no historical gap exists (control date == calc_start) all three pass trivially,
+    so societies that never open the Historical Import panel are unaffected."""
+    if not required:
+        why = "No historical gap: Brought Forward date equals the calculation start date."
+        return {"history_coverage": _ctl(True, why),
+                "history_tie_out": _ctl(True, why),
+                "history_reviewed": _ctl(True, why)}
+    gaps = (coverage or {}).get("gaps") or []
+    cov_ok = bool((coverage or {}).get("ok"))
+    bad = [t for t in (tie_outs or []) if money(t.get("difference")) != 0]
+    return {
+        "history_coverage": _ctl(
+            cov_ok,
+            "Staged statements cover the full historical period for every bank/cash account."
+            if cov_ok else "Historical coverage gaps: " + "; ".join(gaps[:4])),
+        "history_tie_out": _ctl(
+            not bad,
+            "Opening balance plus staged movements ties to the statement closing for every account."
+            if not bad else "Tie-out differences: " + "; ".join(
+                f"account {t.get('acc_id')} off by Rs {money(t.get('difference'))}" for t in bad[:4])),
+        "history_reviewed": _ctl(
+            int(unreviewed_count or 0) == 0,
+            "Every staged historical line is reviewed and has a counter account."
+            if not int(unreviewed_count or 0) else
+            f"{unreviewed_count} staged historical line(s) still need review or a counter account."),
+    }

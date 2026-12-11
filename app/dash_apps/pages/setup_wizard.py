@@ -1506,6 +1506,22 @@ def _bf_controls_panel(amounts, receivables, sid):
         html.Div(f"funds_backed: {'OK' if c3['funds_backed']['passed'] else 'FAIL'} — {c3['funds_backed']['reason']}"),
         html.Div(f"arrears_tie: {'OK' if c3['arrears_tie']['passed'] else 'FAIL'} — {c3['arrears_tie']['reason']}"),
     ]
+    # Historical Upload controls (shown only when a historical gap is declared).
+    try:
+        from app.services import history_import_service as _hist
+        if _hist.enabled() and sid:
+            _calc, _bf_on, _ctl_date = _hist.gap_dates(sid)
+            if _hist.date_rule(_calc, _bf_on, _ctl_date)["required"]:
+                _bf_rows = [{"acc_id": k, "bf_amount": str(v)}
+                            for k, v in (amounts or {}).items() if v]
+                _hc = _hist.controls_for(sid, _calc, _ctl_date, _bf_rows)
+                for _key in ("history_coverage", "history_tie_out", "history_reviewed"):
+                    _c = _hc[_key]
+                    kids.append(html.Div(
+                        f"{_key}: {'OK' if _c['passed'] else 'FAIL'} — {_c['reason']}",
+                        className="" if _c["passed"] else "text-danger"))
+    except Exception:  # noqa: BLE001 - the panel must never break the BF step render
+        pass
     if bad_flats:
         kids.append(html.Div("Unknown flat(s): " + ", ".join(bad_flats), className="text-danger"))
     return html.Div(kids, className="small")
@@ -2304,6 +2320,101 @@ def render_category_content(category, society_id=None, state=None, constitution=
                 _collect_accs(c, out)
 
         _bf_up_style = {"padding": "5px 8px", "border": "1px dashed #b8c2cf", "borderRadius": "6px", "display": "inline-block", "marginRight": "8px"}
+        # ── Historical Import panel (Historical Upload.md): staged bank/cash history for the gap
+        # between calc_start_date and the Brought Forward control date. Rendered only when the
+        # feature is enabled; the Annex C gate (bf_controls) still applies without it.
+        _hist_panel = html.Div()
+        try:
+            from app.services import history_import_service as _hist_svc
+            if _hist_svc.enabled():
+                _hist_calc = None
+                _hist_bank_opts, _hist_bank_val = [], None
+                if is_current and society_id:
+                    try:
+                        _full_draft = _ob_bf.load_draft(society_id)
+                        _hist_calc = ((_full_draft.get("accounts") or {}).get("calc_start"))
+                    except Exception:  # noqa: BLE001
+                        _hist_calc = None
+                    try:
+                        _brows = db._execute(
+                            "SELECT id, name FROM accounts WHERE society_id=%s AND tab_name = ANY(%s) ORDER BY name",
+                            (society_id, list(_hist_svc.BANK_TABS)), fetch_all=True) or []
+                        _hist_bank_opts = [{"label": f"{r['name']} (#{r['id']})", "value": str(r["id"])} for r in _brows]
+                        _prow = db._execute("SELECT primary_bank_account_id AS pid FROM societies WHERE id=%s",
+                                            (society_id,), fetch_one=True) or {}
+                        _hist_bank_val = str(_prow.get("pid") or "") or (
+                            _hist_bank_opts[0]["value"] if _hist_bank_opts else None)
+                    except Exception:  # noqa: BLE001
+                        _hist_bank_opts, _hist_bank_val = [], None
+                _hist_control_init = _bf_draft.get("history_to_date") or _bf_as_on
+                _hist_panel = dbc.Card(dbc.CardBody([
+                    html.H6("Historical Import (bank/cash statement history)", className="mt-2 mb-2 text-primary"),
+                    html.P(
+                        "Use this only when the calculation start date is earlier than the Brought "
+                        "Forward control date below (for example, records from 1 October 2025 with an "
+                        "audited closing position at the control date). Upload one filled template per "
+                        "bank account and period, with the signed statement PDF. Lines are staged and "
+                        "reviewed here; they post to the ledger only when the Agreement is activated. "
+                        + _hist_svc.DISCLAIMER,
+                        className="text-muted small mb-2"),
+                    html.Div(id="sw-hist-rule", className="small mb-2"),
+                    html.Small(f"Calculation start date (Accounts step): {_hist_calc or 'not set yet'}", className="text-muted d-block mb-2"),
+                    dbc.Row([
+                        dbc.Col([_label("Historical control date (audited closing position)"),
+                                 html.Div(dcc.DatePickerSingle(id="sw-hist-to-date", date=str(_hist_control_init), display_format="YYYY-MM-DD"))], md=4),
+                        dbc.Col([_label("Bank / cash account for the template"),
+                                 dbc.Select(id="sw-hist-bank-acc", options=_hist_bank_opts, value=_hist_bank_val)], md=4),
+                        dbc.Col(dbc.Button("Download 'Historical Statement' template", id="sw-hist-tpl", color="secondary", size="sm", outline=True, n_clicks=0, className="mt-4"), md="auto"),
+                    ], className="g-2 mb-2 align-items-center"),
+                    dbc.Checkbox(id="sw-hist-confirm", label=(
+                        "I confirm the calculation start date should move back to the Brought Forward "
+                        "date (the BF date is earlier than the calculation start date)"), value=False, className="mb-2"),
+                    dbc.Row([
+                        dbc.Col(dcc.Upload(id="sw-hist-xlsx", accept=".xlsx", multiple=False, style=_bf_up_style,
+                                           children=html.Span("Choose the filled Historical Statement (.xlsx)", style={"fontSize": "12px", "textDecoration": "underline", "cursor": "pointer"})), md=4),
+                        dbc.Col(dcc.Upload(id="sw-hist-pdf", accept=".pdf", multiple=False, style=_bf_up_style,
+                                           children=html.Span("Choose the signed bank statement (.pdf)", style={"fontSize": "12px", "textDecoration": "underline", "cursor": "pointer"})), md=4),
+                        dbc.Col(dbc.Button("Stage Historical Statement", id="sw-hist-file", color="primary", size="sm", n_clicks=0), md=2),
+                    ], className="g-2 mt-1 align-items-center"),
+                    html.Div(id="sw-hist-files", style={"fontSize": "12px", "color": "#667", "marginTop": "4px"}),
+                    html.Div(id="sw-hist-status", style={"fontSize": "12.5px", "marginTop": "4px"}),
+                    dbc.Button("Download row error report (.xlsx)", id="sw-hist-err", color="secondary", size="sm", outline=True, n_clicks=0, className="mt-1"),
+                    dcc.Download(id="sw-hist-tpl-dl"),
+                    dcc.Download(id="sw-hist-err-dl"),
+                    dcc.Store(id="sw-hist-errors", data=[]),
+                    html.H6("Staged batches", className="mt-3 mb-1 text-primary"),
+                    html.Div(id="sw-hist-batches", className="small"),
+                    html.H6("Review staged lines", className="mt-3 mb-1 text-primary"),
+                    html.P("Fill counter_acc_id for lines that have none, then Save. Select a row and "
+                           "Accept (fuzzy possible-duplicate) or Reject (exclude from posting).",
+                           className="text-muted small mb-1"),
+                    dash_table.DataTable(
+                        id="sw-hist-grid",
+                        columns=[
+                            {"id": "id", "name": "id", "type": "numeric", "editable": False},
+                            {"id": "txn_date", "name": "date", "editable": False},
+                            {"id": "description", "name": "description", "editable": False},
+                            {"id": "debit", "name": "debit", "type": "numeric", "editable": False},
+                            {"id": "credit", "name": "credit", "type": "numeric", "editable": False},
+                            {"id": "counter_acc_id", "name": "counter_acc_id", "type": "numeric", "editable": True},
+                            {"id": "review_status", "name": "status", "editable": False},
+                            {"id": "entry_type", "name": "type", "editable": False},
+                            {"id": "entity_ref", "name": "entity_ref", "editable": False},
+                            {"id": "source", "name": "source", "editable": False},
+                        ],
+                        data=[], editable=True, row_deletable=False, page_size=25,
+                        row_selectable="multi",
+                        style_cell={"fontSize": "12px", "padding": "4px 6px"},
+                        style_header={"fontWeight": "700"},
+                    ),
+                    dbc.Row([
+                        dbc.Col(dbc.Button("Save counter accounts", id="sw-hist-assign", color="primary", size="sm", n_clicks=0), md="auto"),
+                        dbc.Col(dbc.Button("Accept selected", id="sw-hist-accept", color="secondary", size="sm", outline=True, n_clicks=0), md="auto"),
+                        dbc.Col(dbc.Button("Reject selected", id="sw-hist-reject", color="danger", size="sm", outline=True, n_clicks=0), md="auto"),
+                    ], className="g-2 mt-2 align-items-center"),
+                ], className="py-2"), className="mb-3", style={"border": "1px solid #d7deea", "background": "#f8faff"})
+        except Exception:  # noqa: BLE001 - never break the BF step render for the optional panel
+            _hist_panel = html.Div()
         inputs = [
             _render_banner("Brought Forward", "Enter brought forward (opening balance) amounts for accounts. You may start mid-year using an As-on date (not necessarily the start of the financial year)."),
             # R1: Financial year / As-on date pickers
@@ -2363,6 +2474,8 @@ def render_category_content(category, society_id=None, state=None, constitution=
             html.Div(id="sw-bf-pr-files", style={"fontSize": "12px", "color": "#667", "marginTop": "4px"}),
             html.Div(id="sw-bf-pr-status", style={"fontSize": "12.5px", "marginTop": "4px"}),
             dcc.Download(id="sw-bf-pr-tpl-dl"),
+            # R4b: Historical Import panel (staged pre-control-date history; posts at activation)
+            _hist_panel,
             # R5: Annex C controls panel (computed server-side at render from saved data, refreshed by sw_bf_rollup)
             html.Div(id="sw-bf-controls", className="mt-3",
                      children=_bf_controls_panel(_bf_amounts, _bf_receivables, society_id)),
