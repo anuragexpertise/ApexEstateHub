@@ -220,6 +220,13 @@ STATE_REGIME = {
     "MH": "MH_COOP_1965",
 }
 
+# (state, constitution) -> regime for the pairs that have their own pack. Checked before STATE_REGIME so that a
+# society that picked "Registered Society" in UP sees the Societies Registration Act, not the Apartment Act.
+STATE_CONSTITUTION_REGIME = {
+    ("UP", "AOA"): "UP_AOA_2010",
+    ("UP", "REG_SOCIETY"): "UP_REG_SOC",
+}
+
 # Table order for the grouped render (anything else keeps display_order).
 INSTRUMENT_TYPE_ORDER = ["Act", "Central Act", "Rules", "Central Rules",
                          "Bye-laws", "Notification"]
@@ -299,7 +306,7 @@ def scheme_for(state_code=None, constitution=None):
             return row["code"]
         return "GENERIC"
     except Exception:  # noqa: BLE001
-        return "UP_AOA_2010" if (code, const) == ("UP", "AOA") else "GENERIC"
+        return STATE_CONSTITUTION_REGIME.get((code, const), "GENERIC")
 
 
 def regime_reserve_pct(regime_code):
@@ -353,9 +360,12 @@ def regime_selection(state_code, constitution):
             "constitution_label": label}
 
 
-def regime_for_society(society_id=None, state_code=None):
+def regime_for_society(society_id=None, state_code=None, constitution=None):
     """
     Legal regime governing this society.
+
+    `constitution` (the wizard's Constitution dropdown) refines the State choice where a pack exists for the pair
+    (STATE_CONSTITUTION_REGIME); otherwise the State-only mapping below applies.
 
     An explicitly chosen state_code (the Setup Wizard's State dropdown, which
     is only persisted on submit) wins; otherwise society_legal_regime is used,
@@ -363,7 +373,9 @@ def regime_for_society(society_id=None, state_code=None):
     through the wizard, so the UP default covers that case.
     """
     if state_code:
-        return STATE_REGIME.get(normalize_state(state_code), DEFAULT_REGIME)
+        st = normalize_state(state_code)
+        paired = STATE_CONSTITUTION_REGIME.get((st, (constitution or "").upper()))
+        return paired or STATE_REGIME.get(st, DEFAULT_REGIME)
     if not society_id:
         return DEFAULT_REGIME
     try:
@@ -374,8 +386,10 @@ def regime_for_society(society_id=None, state_code=None):
         )
         if row and row.get("regime_code"):
             return row["regime_code"]
-        row = db._execute("SELECT state FROM societies WHERE id=%s", (society_id,), fetch_one=True)
-        return STATE_REGIME.get(normalize_state((row or {}).get("state")), DEFAULT_REGIME)
+        row = db._execute("SELECT state, constitution FROM societies WHERE id=%s", (society_id,), fetch_one=True)
+        st = normalize_state((row or {}).get("state"))
+        paired = STATE_CONSTITUTION_REGIME.get((st, ((row or {}).get("constitution") or "").upper()))
+        return paired or STATE_REGIME.get(st, DEFAULT_REGIME)
     except Exception:  # noqa: BLE001
         return DEFAULT_REGIME
 
@@ -461,10 +475,10 @@ def instrument_applies(instrument: dict, answers: dict) -> tuple[bool, str | Non
     return False, f"not triggered: you answered “No” to {trigger.replace('_', ' ')}"
 
 
-def instruments_for_society(society_id=None, state_code=None):
+def instruments_for_society(society_id=None, state_code=None, constitution=None):
     """(regime_code, instrument rows) for one society (or for a state the
     admin has just picked in the wizard but not yet saved)."""
-    regime = regime_for_society(society_id, state_code)
+    regime = regime_for_society(society_id, state_code, constitution)
     return regime, instruments_for_regime(regime)
 
 

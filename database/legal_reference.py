@@ -37,7 +37,7 @@ RESEARCHED_ON = "2026-11-14"
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# UP_AOA_2010 and GENERIC come from the scheme packs (schemes/*.toml); CENTRAL is inserted by estatehub.sql.
+# UP_AOA_2010, UP_REG_SOC and GENERIC come from the scheme packs (schemes/*.toml); CENTRAL is inserted by estatehub.sql.
 # Only schemes without a pack yet are listed here.
 # (code, state_code, name, primary_law, rules_version, model_bye_laws_version, effective_from, effective_to,
 #  status, source_reference, constitution)
@@ -312,6 +312,51 @@ INSTRUMENTS = [
             'https://www.up-rera.in/pdf/58288Amendmentregulationupto12th.pdf.'
         ),
         'candidate_checked_on': '2026-11-14',
+    },
+    {
+        'regime_code': 'UP_REG_SOC',
+        'instrument_type': 'Act',
+        'title': 'Societies Registration Act, 1860 (as amended in Uttar Pradesh)',
+        'enactment_year': 1860,
+        'issuing_authority': 'Government of India; amended by Government of Uttar Pradesh',
+        'applicability': 'Societies registered in Uttar Pradesh, including resident welfare associations (RWAs) that chose registration as a society',
+        'key_provisions': (
+            'Registration and renewal (s.3-A, every 5 years); annual governing-body list within 14 days of the AGM (s.4); change of rules or address within 30 days (s.4-A); member register kept current (s.4-B, s.15); name change by two-thirds of members (s.12-A); cancellation by the Registrar, appeal within 1 month (s.12-D); disqualifications (s.16-A); audit by a Chartered Accountant (s.23); inspection (s.24); election disputes (s.25); fines up to Rs 2,000 (s.27). It prescribes no maintenance-recovery, utility cut-off or statutory fund rules.'
+        ),
+        'source_reference': 'Societies Registration Act, 1860 (Act 21 of 1860); UP Act 52 of 1975 and later UP amendments. Renewal period confirmed by the owner at 5 years; commentary differs, have an advocate confirm.',
+        'display_order': 10,
+        'status': 'active',
+        'applies_when': 'always',
+    },
+    {
+        'regime_code': 'UP_REG_SOC',
+        'instrument_type': 'Rules',
+        'title': 'Uttar Pradesh Societies Registration Rules, 1976',
+        'enactment_year': 1976,
+        'issuing_authority': 'Government of Uttar Pradesh',
+        'applicability': 'Procedure under the 1860 Act in Uttar Pradesh: forms, fees, filing of lists, renewal and inspection',
+        'key_provisions': (
+            'Prescribes the forms and procedure for filing the annual list, rule changes, renewal and inspection under the UP-amended 1860 Act. Text not yet read by this project: confirm the form numbers and fees with the Registrar.'
+        ),
+        'source_reference': 'UP Societies Registration Rules, 1976 (text to be confirmed with the Registrar, Firms, Societies and Chits)',
+        'display_order': 20,
+        'status': 'active',
+        'applies_when': 'always',
+    },
+    {
+        'regime_code': 'UP_REG_SOC',
+        'instrument_type': 'Act',
+        'title': 'Uttar Pradesh Apartment (Promotion of Construction, Ownership and Maintenance) Act, 2010',
+        'enactment_year': 2010,
+        'issuing_authority': 'Government of Uttar Pradesh',
+        'applicability': 'May ALSO apply to a building with 4 or more apartments even when the owners run a registered society',
+        'key_provisions': (
+            'Information only. If the building is covered, the Apartment Act (s.14 association and Model Bye-Laws, s.18 common expenses, s.20 charge on the apartment, s.22 utility cut-off) can bind the owners regardless of the society rules. Choose the AOA constitution if the association is the s.14 association; ask your advocate when unsure.'
+        ),
+        'source_reference': 'UP Act 16 of 2010 (see the UP_AOA_2010 regime)',
+        'display_order': 30,
+        'status': 'active',
+        'applies_when': 'info',
     },
     {
         'regime_code': 'CENTRAL',

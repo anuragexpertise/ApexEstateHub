@@ -1,0 +1,897 @@
+# UP_REG_SOC - Uttar Pradesh society registered under the Societies Registration Act, 1860 (typically an RWA).
+#
+# The 1860 Act (with its UP amendments) governs how a society is registered, kept on the register and audited. It
+# does NOT prescribe maintenance-charge recovery, utility cut-off, a transfer fee, a corpus or a statutory fund
+# the way the UP Apartment Act 2010 does for an AOA, so none of the UP_AOA_2010 statutory parameters (s.20, s.22,
+# tenant liability, billing basis) appear here. A registered society cannot give itself those powers by its own
+# rules; it can only adopt policy rules (cash limits, entrance fee, voting, audit ...) as a contract among members.
+# The society-policy parameters below are starting values copied from the UP_AOA_2010 Model Bye-Laws and are all
+# engine_default / policy: the society decides them by General Body resolution.
+# The statutory parameters at the end are the 1860 Act's compliance deadlines. They are `implemented = false`
+# (shown and tracked, no engine function reads them yet) and `provisional` until an advocate checks them against
+# the UP Societies Registration Rules, 1976. A building with 4+ apartments may ALSO fall under the Apartment Act
+# 2010: ask your advocate which regime governs.
+
+[scheme]
+code = "UP_REG_SOC"
+state_code = "UP"
+constitution = "REG_SOCIETY"
+name = "Uttar Pradesh Registered Society (RWA)"
+primary_law = "Societies Registration Act, 1860 as amended in Uttar Pradesh"
+rules_version = "Uttar Pradesh Societies Registration Rules, 1976"
+effective_from = 1975-01-01
+status = "active"
+source_reference = "Societies Registration Act 1860 as amended by UP Act 52 of 1975 and later; UP Societies Registration Rules 1976"
+
+[[parameter]]
+key = "arrears_disqualify_days"
+label = "Bye-law 7 arrears bar after (days)"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "days"
+value = 60
+min = 1
+max = 365
+vary_min = 1
+vary_max = 60
+layers = [2]
+tighten = "lower"
+enforcement = "policy"
+feeds = ["fn_get_standing", "fn_bye_law7_eligibility", "fn_common_expense_arrears_asof"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 7: arrears of more than 60 days bar voting / standing for the Board"""
+description = """A society may only shorten the 60 days (General Body policy); lengthening would loosen the Model Bye-Law."""
+
+[[parameter]]
+key = "nodues_deemed_days"
+label = "No Dues deemed granted after (days)"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "days"
+value = 15
+min = 1
+max = 90
+vary_min = 1
+vary_max = 15
+layers = [2]
+tighten = "lower"
+enforcement = "policy"
+feeds = ["fn_nodues_certificate_status"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 39: No Dues Certificate deemed granted if not refused within 15 days"""
+
+[[parameter]]
+key = "cash_payment_cheque_threshold"
+label = "Cash payments above this breach (INR)"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "num"
+unit = "INR"
+value = 2500
+min = 1
+max = 10000000
+vary_min = 1
+vary_max = 2500
+layers = [2, 3]
+tighten = "lower"
+enforcement = "policy"
+feeds = ["fn_check_cash_payment_limit"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, financial provisions (bye-laws 46-52): payments above this by cheque (Secretary + one Board member). Pre-dates UPI/NEFT; this engine treats only mode=cash as the breach"""
+
+[[parameter]]
+key = "petty_cash_limit"
+label = "Petty cash ceiling (INR)"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "num"
+unit = "INR"
+value = 20000
+min = 1
+max = 10000000
+vary_min = 1
+vary_max = 20000
+layers = [2, 3]
+tighten = "lower"
+enforcement = "policy"
+feeds = ["fn_petty_cash_check"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, financial provisions (bye-laws 46-52): petty cash ceiling"""
+
+[[parameter]]
+key = "statement_publish_due_month"
+label = "Bye-law 49 publish deadline - month"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "month"
+value = 7
+min = 1
+max = 12
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_statutory_calendar"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 49: audited statement published by 31 July"""
+
+[[parameter]]
+key = "statement_publish_due_day"
+label = "Bye-law 49 publish deadline - day"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "day"
+value = 31
+min = 1
+max = 31
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_statutory_calendar"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 49"""
+
+[[parameter]]
+key = "authority_copy_due_month"
+label = "Bye-law 49 authority copy - month"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "month"
+value = 8
+min = 1
+max = 12
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_statutory_calendar"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 49: copy to the competent authority by 15 August"""
+
+[[parameter]]
+key = "authority_copy_due_day"
+label = "Bye-law 49 authority copy - day"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "day"
+value = 15
+min = 1
+max = 31
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_statutory_calendar"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 49"""
+
+[[parameter]]
+key = "owner_summary_days"
+label = "Bye-law 49 owner summary within (days)"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "days"
+value = 15
+min = 1
+max = 90
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_statutory_calendar"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 49: summary to every owner within 15 days of publication"""
+
+[[parameter]]
+key = "cash_limit_default_mode"
+label = "Cash-limit enforcement default (engine policy)"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "text"
+value_text = "block"
+choices = ["warn", "block"]
+layers = [2, 3]
+tighten = "higher"
+enforcement = "policy"
+feeds = ["fn_cash_limit_mode"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy, not statute: warn = record a compliance flag; block = refuse the posting. Override per society in societies.cash_limit_mode"""
+
+[[parameter]]
+key = "owner_loan_blocks_nodues"
+label = "Outstanding owner loan blocks issuing No Dues (1 = yes)"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "0/1"
+value = 1
+min = 0
+max = 1
+layers = [2]
+tighten = "higher"
+enforcement = "policy"
+feeds = ["fn_get_standing", "fn_nodues_issue_check"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy (not statute): a loan outstanding from the association is a due to it, so the No Dues Certificate is not issued until it is recovered; the Board may instead record a refusal"""
+
+[[parameter]]
+key = "reserve_appropriation_pct"
+label = "Reserve Fund share of net surplus at FY close (%)"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "num"
+unit = "%"
+value = 25
+min = 0
+max = 100
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_fy_close_preview", "fn_fy_close_reserve_appropriation"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy (not statute): share of net surplus moved to the Reserve Fund at FY close. Neither the UP Apartment Act 2010 nor the 2011 Model Bye-Laws fix a percentage (common profits are only said to form the nucleus of the reserve funds); 25% follows the co-operative-society convention. Set it by General Body resolution"""
+
+[[parameter]]
+key = "poll_quorum_pct"
+label = "Poll quorum: owners voting (% of owners)"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "num"
+unit = "% of owners"
+value = 30
+min = 1
+max = 100
+vary_min = 30
+vary_max = 100
+layers = [2]
+tighten = "higher"
+enforcement = "policy"
+feeds = ["fn_create_poll", "fn_declare_results"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 9: the presence in person of 30 percent of owners is a quorum (a head-count of owners, not of votes)"""
+description = """Applied to weighted polls only. A society may raise it, never lower it. Bye-law 9 speaks of owners present IN PERSON, so an online poll reaching this figure still does not make a General Body quorum."""
+
+[[parameter]]
+key = "poll_majority_pct"
+label = "Poll majority: share of the votes (%)"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "num"
+unit = "% of votes"
+value = 51
+min = 1
+max = 100
+vary_min = 51
+vary_max = 100
+layers = [2]
+tighten = "higher"
+enforcement = "policy"
+feeds = ["fn_create_poll"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 2(e): 'majority' of owners means owners holding 51 per cent of the votes; bye-law 8 weights each vote by the owner's percentage in the Declaration (Act s.12(1)(f): percentage 'for all purposes, including voting')"""
+description = """Applied to weighted polls only (polls.vote_basis = undivided_interest). A society may raise it, never lower it."""
+
+[[parameter]]
+key = "poll_majority_of"
+label = "Weighted-poll majority is measured against"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "text"
+value_text = "all_votes"
+choices = ["votes_cast", "all_votes"]
+layers = [2]
+tighten = "higher"
+enforcement = "policy"
+feeds = ["fn_declare_results"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy, not statute: bye-law 2(e) defines a majority as owners holding 51% of THE votes (read here as all eligible votes, so abstentions count against a motion), while bye-law 10 speaks of a majority of owners CASTING votes. The stricter reading is the default; choose votes_cast only on advice"""
+
+[[parameter]]
+key = "owner_loan_resolution_mode"
+label = "Owner-loan consent must be a recorded resolution"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "text"
+value_text = "linked"
+choices = ["text", "linked"]
+layers = [2]
+tighten = "higher"
+enforcement = "policy"
+feeds = ["fn_disburse_owner_loan"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy, not statute: bye-law 3(1)(f) allows a short-term loan to an owner 'with the consent of the apartment owners' in an emergent necessity. linked = the loan must cite a passed Approve Owner Loan resolution of a General Body meeting with quorum; text = any resolution reference is accepted (the old behaviour)"""
+
+[[parameter]]
+key = "owner_loan_max_term_days"
+label = "Owner loan: longest repayment term (days)"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "days"
+value = 365
+min = 1
+max = 3650
+layers = [2]
+tighten = "lower"
+enforcement = "policy"
+feeds = ["fn_disburse_owner_loan"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy, not statute: the bye-law says only 'short-term' and fixes no number of days. Applied when owner_loan_resolution_mode = linked, where a repayment date is mandatory"""
+
+[[parameter]]
+key = "entrance_fee"
+label = "Bye-law 4 entrance fee (INR)"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "INR"
+value = 1000
+min = 0
+max = 100000
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_entrance_fee_due"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 4: entrance fee of ₹1,000 per owner on admission"""
+
+[[parameter]]
+key = "share_face_value"
+label = "Bye-law 5 share face value (INR)"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "INR"
+value = 100
+min = 1
+max = 1000
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_share_capital_due"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 5: one share per owner, face value set by General Body"""
+
+[[parameter]]
+key = "cashbook_daily_signature"
+label = "Bye-law 23(f) daily cashbook signature required"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "0/1"
+value = 1
+min = 0
+max = 1
+layers = [2, 3]
+tighten = "higher"
+enforcement = "policy"
+feeds = ["fn_cashbook_signature_check"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 23(f): daily cashbook to be signed by the Secretary and one Board member"""
+
+[[parameter]]
+key = "investment_allowed_types"
+label = "Bye-law 45 permitted investment types"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "text"
+value_text = "coop_bank,trust_securities,approved_bank"
+choices = ["coop_bank,trust_securities,approved_bank", "coop_bank,trust_securities", "coop_bank_only"]
+layers = [2]
+tighten = "lower"
+enforcement = "policy"
+feeds = ["fn_investment_check"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 45: investments only in co-operative banks, Trust Act securities, or banks approved by the Competent Authority"""
+
+[[parameter]]
+key = "borrowing_ca_approval"
+label = "Bye-law 44(d) borrowing needs Competent Authority approval"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "0/1"
+value = 1
+min = 0
+max = 1
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_borrowing_check"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 44(d): borrowing requires Competent Authority approval"""
+
+[[parameter]]
+key = "board_election_voting_basis"
+label = "Board election voting basis (Model Bye-Law 8)"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "text"
+value_text = "undivided_interest"
+choices = ["one_apartment_one_vote", "undivided_interest"]
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_board_election_eligibility"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 8: voting by percentage in Declaration (Act s.12(1)(f): percentage for all purposes including voting). Advisory polls may use one-apartment-one-vote."""
+
+[[parameter]]
+key = "depreciation_fund_pct"
+label = "Depreciation fund (% of asset value, or fixed amount) - society policy"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "num"
+unit = "% or INR"
+value = 5
+min = 0
+max = 100
+vary_max = 10
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_ensure_depreciation_fund", "fn_appropriate_depreciation_fund"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Not in the Act, the Rules or the Model Bye-Laws 2011 (bye-law 46(d) is about raising loans; 46(c) makes common profits the nucleus of the reserve funds). A society may keep a depreciation fund by General Body resolution; its rate and basis are its own, and the default shown is an engine default, not a legal figure. This parameter is the share of the yearly contribution"""
+
+[[parameter]]
+key = "depreciation_fund_basis"
+label = "Depreciation fund contribution basis - society policy"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "text"
+value_text = "pct_of_asset_value"
+choices = ["pct_of_asset_value", "fixed_amount_per_sqft", "fixed_amount_per_flat"]
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_appropriate_depreciation_fund"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Not in the Act, the Rules or the Model Bye-Laws 2011 (bye-law 46(d) is about raising loans; 46(c) makes common profits the nucleus of the reserve funds). A society may keep a depreciation fund by General Body resolution; its rate and basis are its own, and the default shown is an engine default, not a legal figure. This parameter is the basis of the yearly contribution"""
+
+[[parameter]]
+key = "depreciation_fund_rate"
+label = "Depreciation fund rate (per sq ft or per flat) - society policy"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "num"
+unit = "INR per sq ft/flat"
+value = 2.0
+min = 0
+max = 1000
+vary_max = 10
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_appropriate_depreciation_fund"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Not in the Act, the Rules or the Model Bye-Laws 2011 (bye-law 46(d) is about raising loans; 46(c) makes common profits the nucleus of the reserve funds). A society may keep a depreciation fund by General Body resolution; its rate and basis are its own, and the default shown is an engine default, not a legal figure. This parameter is the rate when the basis is a fixed amount"""
+
+[[parameter]]
+key = "investment_register"
+label = "Bye-law 47 investment register maintained"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "0/1"
+value = 1
+min = 0
+max = 1
+layers = [2, 3]
+tighten = "higher"
+enforcement = "policy"
+feeds = ["fn_investment_register_check"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 47: Board shall maintain a register of all investments"""
+
+[[parameter]]
+key = "affiliation_register"
+label = "Bye-law 48 affiliation register maintained"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "0/1"
+value = 1
+min = 0
+max = 1
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_affiliation_check"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 48: association may affiliate with federation; register maintained"""
+
+[[parameter]]
+key = "accounts_inspection_allowed"
+label = "Bye-law 48 accounts open for member inspection"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "0/1"
+value = 1
+min = 0
+max = 1
+layers = [2]
+tighten = "higher"
+enforcement = "policy"
+feeds = ["fn_accounts_inspection_check"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 48: books of account open to inspection by any member at reasonable times"""
+
+[[parameter]]
+key = "accounts_publication_enabled"
+label = "Bye-law 50 publication of accounts"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "0/1"
+value = 1
+min = 0
+max = 1
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_accounts_publication_check"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 50: annual accounts to be published and circulated to members"""
+
+[[parameter]]
+key = "auditor_appointment_by_gbm"
+label = "Bye-law 51 auditor appointed by General Body"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "0/1"
+value = 1
+min = 0
+max = 1
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_auditor_appointment_check"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 51: auditor appointed at each Annual General Body Meeting"""
+
+[[parameter]]
+key = "auditor_remuneration_gbm"
+label = "Bye-law 52 auditor remuneration fixed by General Body"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "0/1"
+value = 1
+min = 0
+max = 1
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_auditor_remuneration_check"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 52: auditor remuneration fixed by General Body Meeting"""
+
+[[parameter]]
+key = "seal_register_maintained"
+label = "Bye-law 56 common seal register"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "0/1"
+value = 1
+min = 0
+max = 1
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_seal_register_check"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 56: association shall have a common seal and maintain register of its use"""
+
+[[parameter]]
+key = "ca_inspection"
+label = "Bye-law 57 Competent Authority inspection"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "int"
+unit = "0/1"
+value = 1
+min = 0
+max = 1
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_ca_inspection_check"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 57: Competent Authority may inspect association records"""
+
+[[parameter]]
+key = "fund_collection_mode"
+label = "Sinking / Repair fund: when it is collected"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "text"
+value_text = "fy_close"
+choices = ["on_bill", "fy_close", "none"]
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_fund_rule", "fn_auto_generate_receivables"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine default for UP, not a statutory rate. Bye-law 46 lists the ways funds MAY be raised (shares, contributions and donations, common profits forming the nucleus of the reserve funds, loans); bye-law 3(1)(d) sends rent from common areas to a reserve for major repairs. No fixed sinking-fund rate was found, so by default no fund is added to the monthly bill and the reserve is built from surplus at FY close. A General Body resolution to levy a fund switches that fund to on_bill. Provisional: have an advocate confirm against the full Act, Rules and bye-laws."""
+
+[[parameter]]
+key = "fund_allocation_basis"
+label = "Sinking / Repair fund: how it is shared between flats"
+instrument = "Society's own rules and General Body resolutions (not a statute)"
+provision = "-"
+nature = "non_statutory"
+base_source = "engine_default"
+type = "text"
+value_text = "undivided_interest"
+choices = ["per_sq_ft", "construction_cost", "undivided_interest", "none"]
+layers = [2]
+tighten = "none"
+enforcement = "policy"
+feeds = ["fn_fund_rule", "fn_fund_levy_amount"]
+verification = "provisional"
+needs_decision = true
+source = """Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine default: owners share common expenses by their undivided interest (Act s.18(1), as used for maintenance billing), so a fund is shared the same way. Applies when a fund is billed on_bill; at FY close the reserve is one collective pool (fy_close does not allocate to flats)."""
+
+[[parameter]]
+key = "cash_receipt_limit"
+label = "Cash receipt ceiling per person per day (INR)"
+instrument = "Income-tax Act, 2025 (s.269ST of the Income-tax Act, 1961)"
+provision = "s.186 (1961 Act: s.269ST)"
+nature = "statutory"
+base_source = "central"
+type = "num"
+unit = "INR"
+value = 200000
+min = 1
+max = 100000000
+layers = []
+tighten = "none"
+enforcement = "gated"
+feeds = ["fn_check_cash_receipt_limit"]
+verification = "provisional"
+source = """Central law, not a society choice: receiving Rs 2,00,000 or more in cash from one person in a day, for one transaction, or for one event is prohibited; penalty equals the amount. The 1961-to-2025 section mapping (269ST -> 186) rests on secondary tax-publisher sources; the bare Act text has not been checked, so this stays provisional until the society's CA confirms it. The engine tests the day's total from one person; 'one event' cannot be known to it."""
+
+[[parameter]]
+key = "renewal_years"
+label = "Registration renewal period (years)"
+instrument = "Societies Registration Act, 1860 (as amended in Uttar Pradesh)"
+provision = "s.3-A"
+nature = "statutory"
+base_source = "state_act_rules"
+type = "int"
+unit = "years"
+value = 5
+min = 1
+max = 10
+layers = []
+tighten = "none"
+enforcement = "tracked"
+implemented = false
+verification = "provisional"
+source = """Registration of a society must be renewed every 5 years (s.3-A, UP Act 52 of 1975 as later amended). Confirmed by the owner; public commentary differs (2 vs 5), so have an advocate confirm against the current UP text."""
+
+[[parameter]]
+key = "renewal_apply_months"
+label = "Renewal application window after expiry (months)"
+instrument = "Societies Registration Act, 1860 (as amended in Uttar Pradesh)"
+provision = "s.3-A"
+nature = "statutory"
+base_source = "state_act_rules"
+type = "int"
+unit = "months"
+value = 1
+min = 1
+max = 12
+layers = []
+tighten = "none"
+enforcement = "tracked"
+implemented = false
+verification = "provisional"
+source = """Renewal application within 1 month of expiry of the registration period (s.3-A)."""
+
+[[parameter]]
+key = "annual_list_days"
+label = "Governing-body list to Registrar after AGM (days)"
+instrument = "Societies Registration Act, 1860 (as amended in Uttar Pradesh)"
+provision = "s.4"
+nature = "statutory"
+base_source = "state_act_rules"
+type = "int"
+unit = "days"
+value = 14
+min = 1
+max = 90
+layers = []
+tighten = "none"
+enforcement = "tracked"
+implemented = false
+verification = "provisional"
+source = """s.4: list of governing-body members filed with the Registrar within 14 days after the annual general meeting, with certified rules and the previous balance sheet."""
+
+[[parameter]]
+key = "rule_change_notify_days"
+label = "Change of rules or address: notify Registrar (days)"
+instrument = "Societies Registration Act, 1860 (as amended in Uttar Pradesh)"
+provision = "s.4-A"
+nature = "statutory"
+base_source = "state_act_rules"
+type = "int"
+unit = "days"
+value = 30
+min = 1
+max = 90
+layers = []
+tighten = "none"
+enforcement = "tracked"
+implemented = false
+verification = "provisional"
+source = """s.4-A: change of rules or registered address notified within 30 days, certified by at least 3 governing-body members."""
+
+[[parameter]]
+key = "member_list_update_months"
+label = "Member register update after any change (months)"
+instrument = "Societies Registration Act, 1860 (as amended in Uttar Pradesh)"
+provision = "s.4-B, s.15(2)"
+nature = "statutory"
+base_source = "state_act_rules"
+type = "int"
+unit = "months"
+value = 1
+min = 1
+max = 12
+layers = []
+tighten = "none"
+enforcement = "tracked"
+implemented = false
+verification = "provisional"
+source = """s.4-B and s.15(2): list and register of members kept and updated within 1 month of any change."""
+
+[[parameter]]
+key = "name_change_majority_pct"
+label = "Name change: members' majority at the meeting (%)"
+instrument = "Societies Registration Act, 1860 (as amended in Uttar Pradesh)"
+provision = "s.12-A"
+nature = "statutory"
+base_source = "state_act_rules"
+type = "num"
+unit = "%"
+value = 66.67
+min = 50
+max = 100
+layers = []
+tighten = "none"
+enforcement = "tracked"
+implemented = false
+verification = "provisional"
+source = """s.12-A: change of name needs a two-thirds majority of members at a general meeting called for it."""
+
+[[parameter]]
+key = "election_dispute_reference_pct"
+label = "Election dispute: members needed to refer (%)"
+instrument = "Societies Registration Act, 1860 (as amended in Uttar Pradesh)"
+provision = "s.25"
+nature = "statutory"
+base_source = "state_act_rules"
+type = "num"
+unit = "%"
+value = 25
+min = 1
+max = 100
+layers = []
+tighten = "none"
+enforcement = "tracked"
+implemented = false
+verification = "provisional"
+source = """s.25: election disputes go to the prescribed authority on a reference by the Registrar or by at least one-fourth of the members."""

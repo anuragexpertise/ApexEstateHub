@@ -168,7 +168,7 @@ def _existing_society_images(society_id):
     }
 
 
-def build_rules_panel(step, society_id=None, state=None):
+def build_rules_panel(step, society_id=None, state=None, constitution=None):
     """
     Body of the "Acts & Rules" column for one wizard step.
 
@@ -222,7 +222,7 @@ def build_rules_panel(step, society_id=None, state=None):
 
     instruments_html = []
     if step in STEP_INSTRUMENTS:
-        regime, instruments = instruments_for_society(society_id, state)
+        regime, instruments = instruments_for_society(society_id, state, constitution)
         instruments_html.append(html.H6(
             [html.I(className="fas fa-gavel me-2"), "Act / Rules / Bye-laws"],
             style={"fontWeight": "700", "color": "#2c3e50", "marginTop": "18px", "marginBottom": "6px"},
@@ -273,10 +273,10 @@ def build_rules_panel(step, society_id=None, state=None):
     return out
 
 
-def rules_subtitle(step, society_id=None, state=None):
+def rules_subtitle(step, society_id=None, state=None, constitution=None):
     """`<step> · <regime>` for the Acts & Rules column header."""
     from app.services.statutory_rules import regime_for_society
-    regime = regime_for_society(society_id, state)
+    regime = regime_for_society(society_id, state, constitution)
     return f"{step} · {regime}"
 
 

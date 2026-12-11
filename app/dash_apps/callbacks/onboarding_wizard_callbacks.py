@@ -857,10 +857,11 @@ def register_onboarding_wizard_callbacks(app):
         Input("onb-wizard-step", "data"),
         State("onb-rules-canvas", "is_open"),
         State("sw-society-state", "value"),
+        State("sw-society-constitution", "value"),
         prevent_initial_call=True,
     )
     @require_session
-    def wizard_rules_panel(n_rules, step, is_open, picked_state):
+    def wizard_rules_panel(n_rules, step, is_open, picked_state, picked_constitution):
         """The button opens the panel for the current step; moving between steps refreshes it only while it is open."""
         from app.dash_apps.pages.setup_wizard import build_rules_panel, rules_subtitle
         s = _session()
@@ -876,8 +877,9 @@ def register_onboarding_wizard_callbacks(app):
             idx = 0
         cat = CATEGORIES[idx]
         state = (picked_state or "").strip() or None      # a State picked on Society Details but not yet saved
-        title = rules_subtitle(step_label(cat), sid, state)
-        return (True if opened_now else no_update), title, build_rules_panel(cat, sid, state)
+        const = (picked_constitution or "").strip() or None
+        title = rules_subtitle(step_label(cat), sid, state, const)
+        return (True if opened_now else no_update), title, build_rules_panel(cat, sid, state, const)
 
 
 

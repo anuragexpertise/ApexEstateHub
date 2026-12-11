@@ -1254,10 +1254,22 @@ STATUTORY_HEADS_UP_AOA = [
 ]
 
 
+# UP_REG_SOC: same chart of heads, but the 1860 Act prescribes none of the AOA funds, so nothing here is statutory
+# (the society's accounts are audited under s.23, but the Act names no head). IFMS_CORPUS and MAJOR_REPAIR_FUND
+# are AOA-only (Apartment Act s.14(5) / bye-law 39) and are not offered.
+_REG_SOC_AOA_ONLY = {"IFMS_CORPUS", "MAJOR_REPAIR_FUND"}
+STATUTORY_HEADS_UP_REG_SOC = [
+    ("UP_REG_SOC", code, parent, section, label, order, False,
+     "Society policy; not prescribed by the Societies Registration Act, 1860")
+    for (_r, code, parent, section, label, order, _req, _src) in STATUTORY_HEADS_UP_AOA
+    if code not in _REG_SOC_AOA_ONLY
+]
+
+
 def seed_statutory_head_catalog(cur, conn):
     inserted = 0
     for (regime_code, head_code, parent_head_code, statement_section, label,
-         display_order, is_statutory_required, source_ref) in STATUTORY_HEADS_UP_AOA:
+         display_order, is_statutory_required, source_ref) in STATUTORY_HEADS_UP_AOA + STATUTORY_HEADS_UP_REG_SOC:
         row = _one(cur,
             "SELECT 1 FROM statutory_head_catalog WHERE regime_code=%s AND head_code=%s",
             (regime_code, head_code))
@@ -1269,7 +1281,8 @@ def seed_statutory_head_catalog(cur, conn):
                 display_order, is_statutory_required, source_reference, effective_from)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (regime_code, head_code, parent_head_code, statement_section, label,
-             display_order, is_statutory_required, source_ref, '2011-11-16'),
+             display_order, is_statutory_required, source_ref,
+             '1975-01-01' if regime_code == "UP_REG_SOC" else '2011-11-16'),
         )
         conn.commit()
         inserted += 1
