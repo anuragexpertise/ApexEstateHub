@@ -3115,9 +3115,11 @@ def audit_bank_and_cash(cur, society_id: int) -> bool:
     limit = float(limit["limit_amount"]) if limit and limit["limit_amount"] is not None else None
     if lowest < 0 or closing <= 0:
         ok = False
-        print(f"  ⚠  Cash-in-Hand: dips to ₹{lowest:,.2f}, closes ₹{closing:,.2f} — must stay positive")
+        # Say which: a day on which cash is negative, or a year that closes with nothing in hand.
+        what = "Cash-in-Hand is negative on at least one day" if lowest < 0 else "Cash-in-Hand closes at or below zero"
+        print(f"  ⚠  {what}: dips to ₹{lowest:,.2f}, closes ₹{closing:,.2f} — must stay positive")
     else:
-        print(f"  ✓ Cash-in-Hand: {days['n']} cash day(s), never below ₹{lowest:,.2f}, closing ₹{closing:,.2f}"
+        print(f"  ✓ Cash-in-Hand never negative on any day: {days['n']} cash day(s), lowest ₹{lowest:,.2f}, closing ₹{closing:,.2f}"
               + (f" (petty-cash limit ₹{limit:,.0f})" if limit is not None else ""))
         if limit is not None and closing > limit:
             # Expected, and deliberate for testing: the app has no cash-deposit / cash-withdrawal entry (an all-cash

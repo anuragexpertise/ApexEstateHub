@@ -1,8 +1,8 @@
--- alter_003_todo_tasks.sql
+-- alter_004_todo_tasks.sql
 -- Adds the To Do Tasks list to an EXISTING database that already has alter_002_receipt_payment_hardening.sql.
 -- Fresh installs get this from estatehub.sql. Generated from estatehub.sql (do not edit by hand); one transaction:
 --
---     python3 database/alter_database.py --file database/alter_003_todo_tasks.sql
+--     python3 database/alter_database.py --file database/alter_004_todo_tasks.sql
 --
 --   * fn_todo_tasks(society_id, user_id): the tasks a user is expected to act on - receipts and owner payment reports to
 --     verify (same rule as the verify screens), a guard's cash hand-over to accept or to submit, a concern assigned to an

@@ -1,6 +1,6 @@
 """
 fn_todo_tasks(society, user): who is asked to do what. Every test runs in a transaction that is rolled back.
-(database/alter_003_todo_tasks.sql; the same SQL is in estatehub.sql)
+(database/alter_004_todo_tasks.sql; the same SQL is in estatehub.sql)
 """
 import os
 from datetime import date
@@ -24,7 +24,7 @@ def cur():
     k.execute("SELECT to_regproc('fn_todo_tasks') IS NOT NULL")
     if not k.fetchone()[0]:
         c.close()
-        pytest.skip("To Do Tasks is not installed in this database (alter_003_todo_tasks.sql)")
+        pytest.skip("To Do Tasks is not installed in this database (alter_004_todo_tasks.sql)")
     yield k
     c.rollback()
     c.close()
