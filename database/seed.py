@@ -92,6 +92,8 @@ Usage
     python3 database/seed.py                   # standalone run
     python3 database/seed.py --history-demo    # also seed society 2: a SETUP-DRAFT society with a historical
                                                # import staged for review (see seed_history_demo_society)
+    python3 database/seed.py --apple-farms     # also seed 'Apple Farms': an ACTIVE society with ZERO balances as of
+                                               # the day you run it, for trying receipts and expenses from scratch
     python3 database/migrate.py --seed         # migrate.py delegates here
 """
 
@@ -3782,6 +3784,225 @@ def seed_history_demo_society(cur, conn) -> int:
     return sid
 
 
+# ═════════════════════════════════════════════════════════════════════════════
+# APPLE FARMS (opt-in: python3 database/seed.py --apple-farms)
+# ═════════════════════════════════════════════════════════════════════════════
+# A clean, ACTIVE society for trying receipts and expenses from nothing: every balance is zero as of the day the seed
+# runs (calc_start_date = today, brought-forward rows all 0.00), and no transaction exists. The demo society (id 1) is
+# deliberately NOT touched: its data and the audit rules above are about that dataset only. Because cash and bank both
+# open at zero, money has to come IN before it can go out; that is the point of the exercise.
+
+APPLE_FARMS_NAME = "Apple Farms"
+APPLE_FARMS_STATE = "Uttar Pradesh"        # exact string: seed_society_legal_regime assigns UP_AOA_2010 only for this
+APPLE_FARMS_REGIME = "UP_AOA_2010"
+APPLE_FARMS_STAFF = (
+    # (role, email, password, name)
+    ("admin",      "admin@applefarms.com",      "AppleAdmin@2024", "Apple Farms Admin"),
+    ("accountant", "accountant@applefarms.com", "AppleAcct@2024",  "Anita Rao"),
+)
+# 10 apartments: (flat, owner, size sq ft, mobile, alt_mobile, alt address, committee office).
+# The committee is the 10 owners: the five single-seat offices plus five working-committee members.
+APPLE_FARMS_APARTMENTS = (
+    ("A-101", "Kabir Malhotra", 1000, "9876501001", "9876511001", "12 Civil Lines, Lucknow",        "president"),
+    ("A-102", "Sunita Verma",   1100, "9876501002", "9876511002", "45 Hazratganj, Lucknow",        "vice_president"),
+    ("A-103", "Arjun Nair",     1200, "9876501003", "9876511003", "7 Gomti Nagar, Lucknow",        "secretary"),
+    ("A-104", "Farah Khan",      950, "9876501004", "9876511004", "23 Aliganj, Lucknow",           "joint_secretary"),
+    ("B-201", "Rohit Srivastava",1300, "9876501005", "9876511005", "88 Indira Nagar, Lucknow",     "treasurer"),
+    ("B-202", "Meera Iyer",     1050, "9876501006", "9876511006", "3 Mahanagar, Lucknow",          "working_committee_member"),
+    ("B-203", "Vikram Chauhan", 1150, "9876501007", "9876511007", "19 Rajajipuram, Lucknow",       "working_committee_member"),
+    ("B-204", "Pooja Agarwal",  1250, "9876501008", "9876511008", "54 Alambagh, Lucknow",          "working_committee_member"),
+    ("C-301", "Imtiaz Ahmed",   1400, "9876501009", "9876511009", "31 Charbagh, Lucknow",          "working_committee_member"),
+    ("C-302", "Neha Tripathi",  1000, "9876501010", "9876511010", "66 Faizabad Road, Lucknow",     "working_committee_member"),
+)
+# 10 vendors: (business, contact, service, mobile, PAN, GSTIN, rcm_category, payee_type, MSME udyam or None)
+APPLE_FARMS_VENDORS = (
+    ("Green Valley Gardens",  "Ramesh Gupta",   "Gardening",    "9876522001", "AAAPG1001A", "09AAAPG1001A1Z5", "none", "individual", None),
+    ("Spark Electricals",     "Imran Sheikh",   "Electrical",   "9876522002", "AAAFS1002B", "09AAAFS1002B1Z3", "none", "firm",       "UDYAM-UP-12-0000102"),
+    ("AquaFix Plumbing",      "Dinesh Yadav",   "Plumbing",     "9876522003", "AAAPY1003C", "09AAAPY1003C1Z1", "none", "individual", None),
+    ("ColorCoat Painters",    "Anil Rawat",     "Painting",     "9876522004", "AAAFC1004D", "09AAAFC1004D1Z9", "none", "firm",       "UDYAM-UP-12-0000104"),
+    ("LiftCare Services",     "Suresh Pandey",  "Lift AMC",     "9876522005", "AAACL1005E", "09AAACL1005E1Z7", "none", "company",    None),
+    ("CleanSweep Housekeeping","Rekha Devi",    "Housekeeping", "9876522006", "AAAFC1006F", "09AAAFC1006F1Z5", "none", "firm",       "UDYAM-UP-12-0000106"),
+    ("SafeGuard Fire Systems","Pankaj Mishra",  "Fire safety",  "9876522007", "AAACS1007G", "09AAACS1007G1Z3", "none", "company",    None),
+    ("PestAway Control",      "Mohan Lal",      "Pest control", "9876522008", "AAAPM1008H", "09AAAPM1008H1Z1", "none", "individual", None),
+    ("Sharma Carpentry Works","Gopal Sharma",   "Carpentry",    "9876522009", "AAAHS1009J", "09AAAHS1009J1Z9", "none", "huf",        None),
+    ("Bright CCTV Solutions", "Tarun Bhatia",   "CCTV / security systems", "9876522010", "AAALB1010K", "09AAALB1010K1Z7", "none", "llp", "UDYAM-UP-12-0000110"),
+)
+# 10 security guards: (name, mobile, shift, salary per shift, per-late-arrival penalty)
+APPLE_FARMS_GUARDS = (
+    ("Ramu Singh",    "9876533001", "morning", 120, 50), ("Shyam Lal",    "9876533002", "morning", 125, 50),
+    ("Bhola Prasad",  "9876533003", "morning", 130, 50), ("Kishan Rawat", "9876533004", "evening", 125, 50),
+    ("Mahesh Kumar",  "9876533005", "evening", 130, 50), ("Raju Thakur",  "9876533006", "evening", 120, 50),
+    ("Jagdish Yadav", "9876533007", "night",   140, 75), ("Hari Om",       "9876533008", "night",   140, 75),
+    ("Sanjay Dubey",  "9876533009", "night",   135, 75), ("Devendra Pal",  "9876533010", "morning", 125, 50),
+)
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+
+
+def seed_apple_farms(cur, conn) -> int:
+    """Create 'Apple Farms' (UP_AOA_2010): active, zero opening balances today, with every master-data field filled for
+    10 apartments, 10 vendors, 10 security guards and a 10-member committee (5 single-seat offices + 5 working
+    members, all apartment owners). Idempotent: an existing society of that name is left exactly as it is."""
+    existing = _one(cur, "SELECT id FROM societies WHERE name = %s", (APPLE_FARMS_NAME,))
+    if existing:
+        print(f"  · {APPLE_FARMS_NAME} already exists (id={existing['id']}) — skipped.")
+        return existing["id"]
+    today = date.today()
+    fy = today.year if today.month >= 4 else today.year - 1        # financial year, by its START year
+
+    cur.execute("SELECT setval(pg_get_serial_sequence('societies','id'), (SELECT COALESCE(MAX(id),1) FROM societies))")
+    sid = _one(
+        cur,
+        """INSERT INTO societies
+           (name, PAN_number, address, state, email, phone, secretary_name, secretary_phone, secretary_email,
+            plan, plan_validity, calc_start_date, duty_hrs, registration_number, onboarding_state)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'active') RETURNING id""",
+        (APPLE_FARMS_NAME, "APPLF1234K", "Orchard Road, Lucknow", APPLE_FARMS_STATE, "office@applefarms.com",
+         "9876544000", "Arjun Nair", "9876501003", "secretary@applefarms.com", "Free",
+         today + timedelta(days=365), today, "8", "APPLEFARMS1"),
+    )["id"]
+    conn.commit()
+    _seed_signing_keys(conn, sid)
+    n = seed_accounts(cur, conn, sid)
+    print(f"  ✓ {APPLE_FARMS_NAME} created (id={sid}), calc_start {today}, FY {fy}-{str(fy + 1)[2:]}; {n} accounts")
+
+    # Zero brought-forward rows for every account that can carry one, so the BF screens list them at 0.00.
+    cur.execute("SELECT id, drcr_account FROM accounts WHERE society_id=%s AND has_bf = TRUE ORDER BY id", (sid,))
+    for a in cur.fetchall():
+        cur.execute(
+            """INSERT INTO brought_forward (society_id, financial_year, acc_id, drcr_bf, bf_amount,
+                                            is_auto_calculated, remarks)
+               VALUES (%s,%s,%s,%s,0,FALSE,%s) ON CONFLICT ON CONSTRAINT uq_bf_society_fy_acc DO NOTHING""",
+            (sid, fy, a["id"], a["drcr_account"] or "Dr", f"Zero opening balance for FY {fy}"))
+    conn.commit()
+    seed_primary_bank_account(cur, conn, sid)
+
+    def add_user(role, email, password, name, linked_id=None, user_type=None):
+        return _one(
+            cur,
+            """INSERT INTO users (society_id,email,password_hash,role,login_method,name,linked_id,user_type)
+               VALUES (%s,%s,%s,%s,'password',%s,%s,%s)
+               ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name RETURNING id""",
+            (sid, email, generate_password_hash(password), role, name, linked_id, user_type))["id"]
+
+    # Admin first (everything else is granted by the admin), then the accountant.
+    admin_uid = None
+    for role, email, password, name in APPLE_FARMS_STAFF:
+        uid = add_user(role, email, password, name)
+        if role == "admin":
+            admin_uid = uid
+        else:
+            _grant_role(cur, uid, role, sid, admin_uid)
+    conn.commit()
+
+    # Apartments + owner logins + committee seats.
+    logins = []
+    seated = 0
+    for i, (flat, owner, size, mobile, alt_mobile, alt_addr, office) in enumerate(APPLE_FARMS_APARTMENTS, start=1):
+        apt_id = _one(
+            cur,
+            """INSERT INTO apartments (society_id,flat_number,owner_name,owner_photo,id_proof,mobile,alt_mobile,
+                                       alt_address,apartment_size,apt_calc_start_date,active)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE)
+               ON CONFLICT (society_id,flat_number) DO UPDATE SET owner_name = EXCLUDED.owner_name RETURNING id""",
+            (sid, flat, owner, f"photos/owner_{flat}.jpg", f"id_proofs/owner_{flat}.jpg", mobile, alt_mobile,
+             alt_addr, size, today))["id"]
+        email, password = f"owner{i}@applefarms.com", f"AppleOwner{i}@2024"
+        uid = add_user("apartment", email, password, owner, apt_id, "owner")
+        conn.commit()
+        cur.execute("SELECT fn_appoint_office_bearer(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                    (sid, apt_id, office, owner, uid, today, None, f"GBM/{today.year}/01", None, admin_uid))
+        seated += 1
+        _grant_role(cur, uid, _OFFICE_RBAC[office], sid, admin_uid)
+        cur.execute("UPDATE committee_offices SET email=%s, phone=%s, signature_image=%s, evidence_file=%s "
+                    "WHERE society_id=%s AND user_id=%s AND office_code=%s AND status='active'",
+                    (email, mobile, f"sig_{office}_{i}.png", f"minutes/gbm_{today.year}_01.pdf", sid, uid, office))
+        conn.commit()
+        logins.append(("apartment", email, password, f"{flat} {office}"))
+
+    # Vendors + logins, every column filled.
+    for i, (biz, contact, service, mobile, pan, gstin, rcm, payee, udyam) in enumerate(APPLE_FARMS_VENDORS, start=1):
+        slug = _slug(biz)
+        ven_id = _one(
+            cur,
+            """INSERT INTO vendors (society_id,business_name,logo,license,name,photo,service_type,mobile,
+                                    service_description,active,pan_number,gstin,rcm_category,state,payee_type,
+                                    msme_registered,msme_udyam_number)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (sid, biz, f"logos/{slug}.png", f"licenses/{slug}.pdf", contact, f"photos/{_slug(contact)}.jpg", service,
+             mobile, f"{service} services for the society, billed monthly", pan, gstin, rcm, APPLE_FARMS_STATE,
+             payee, udyam is not None, udyam))["id"]
+        email, password = f"vendor{i}@applefarms.com", f"AppleVendor{i}@2024"
+        add_user("vendor", email, password, contact, ven_id)
+        logins.append(("vendor", email, password, biz))
+    conn.commit()
+
+    # Security guards + logins.
+    for i, (name, mobile, shift, salary, penalty) in enumerate(APPLE_FARMS_GUARDS, start=1):
+        g_id = _one(
+            cur,
+            """INSERT INTO security_staff (society_id,name,photo,id_proof,mobile,joining_date,shift,salary_per_shift,
+                                           ptl_penalty,active)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE) RETURNING id""",
+            (sid, name, f"photos/{_slug(name)}.jpg", f"id_proofs/{_slug(name)}.jpg", mobile, today, shift, salary,
+             penalty))["id"]
+        email, password = f"guard{i}@applefarms.com", f"AppleGuard{i}@2024"
+        add_user("security", email, password, name, g_id)
+        logins.append(("security", email, password, f"{shift} shift"))
+    conn.commit()
+
+    # Images: society logo etc. and each office-bearer's signature, copied under this society's asset folder.
+    dest = ASSET_ROOT / str(sid)
+    dest.mkdir(parents=True, exist_ok=True)
+    copied = 0
+    def put(src_rel, name):
+        nonlocal copied
+        src = DEMO_IMAGE_DIR / src_rel
+        if src.is_file():
+            shutil.copyfile(src, dest / name)
+            copied += 1
+            return True
+        return False
+    for col, (src_rel, name) in SOCIETY_IMAGE_FILES.items():
+        if put(src_rel, name):
+            cur.execute(f"UPDATE societies SET {col} = %s WHERE id = %s", (name, sid))
+    wcm = 0
+    for i, (flat, *_r, office) in enumerate(APPLE_FARMS_APARTMENTS, start=1):
+        if office == "working_committee_member":
+            wcm += 1
+            put(f"signatures/committee_{wcm}.png", f"sig_{office}_{i}.png")
+        else:
+            put(OFFICE_SIGNATURE_FILES[office], f"sig_{office}_{i}.png")
+    conn.commit()
+
+    cur.execute("SELECT fn_backfill_undivided_interest(%s)", (sid,))
+    # Billing basis from today: 3.00 per sq ft per month for flats, due on the 5th.
+    cur.execute(
+        """INSERT INTO apt_charges_fines_basis (society_id, apt_id, start_date, end_date, apt_maintenance_rate,
+               apt_maintenance_amount, apt_due_day, apt_interest_pct, apt_status, apt_sinking_fund_rate,
+               apt_repair_fund_rate, charges_interest)
+           VALUES (%s,NULL,%s,NULL,3.0,0,5,NULL,TRUE,0.25,0.25,TRUE)""", (sid, today))
+    cur.execute(
+        """INSERT INTO ven_charges_fines_basis (society_id, ven_id, start_date, end_date, vendor_1day, vendor_7day,
+               vendor_1mth, ven_status) VALUES (%s,NULL,%s,NULL,100,500,2000,TRUE)""", (sid, today))
+    conn.commit()
+    seed_compliance_settings(cur, conn, sid)
+    seed_tds_section_rates(cur, conn, sid)
+    seed_account_statutory_mappings(cur, conn, sid)
+    seed_society_created_by(cur, conn, sid, admin_uid)
+    # No ledger anchor yet: an empty ledger has nothing to anchor (the app anchors once entries exist).
+    reg = _one(cur, "SELECT regime_code FROM society_legal_regime WHERE society_id=%s", (sid,))
+    print(f"  ✓ {APPLE_FARMS_NAME}: regime {reg['regime_code'] if reg else 'NONE'}; {len(APPLE_FARMS_APARTMENTS)} apartments, "
+          f"{len(APPLE_FARMS_VENDORS)} vendors, {len(APPLE_FARMS_GUARDS)} guards, {seated} committee seats; "
+          f"all balances 0.00 as of {today}; no transactions yet")
+    for role, email, password, name in APPLE_FARMS_STAFF:
+        print(f"    {role:10} {email}  /  {password}")
+    print("    (owner1-10@, vendor1-10@, guard1-10@applefarms.com; passwords AppleOwner{n}@2024 / AppleVendor{n}@2024 / AppleGuard{n}@2024)")
+    return sid
+
+
 def _run_seed_unguarded(conn):
     _validate_seed_constants()
     cur = conn.cursor()
@@ -3989,16 +4210,20 @@ def main():
     parser.add_argument("--history-demo", action="store_true",
                         help="also seed society 2: a setup-draft society with a historical bank statement staged "
                              "for review (Historical Upload); the default seed is unchanged without this flag")
+    parser.add_argument("--apple-farms", action="store_true",
+                        help="also seed 'Apple Farms': an active society with zero balances as of today, "
+                             "for trying receipts and expenses from scratch")
     args = parser.parse_args()
     conn = get_conn()
     print("  ✓ Connected to Aiven PostgreSQL")
     run_seed(conn)                      # closes `conn`
-    if args.history_demo:
-        conn = get_conn()
-        try:
-            seed_history_demo_society(conn.cursor(), conn)
-        finally:
-            conn.close()
+    for wanted, seeder in ((args.history_demo, seed_history_demo_society), (args.apple_farms, seed_apple_farms)):
+        if wanted:
+            conn = get_conn()
+            try:
+                seeder(conn.cursor(), conn)
+            finally:
+                conn.close()
 
 
 if __name__ == "__main__":
