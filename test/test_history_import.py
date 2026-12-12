@@ -321,3 +321,59 @@ def test_sql_schema_and_migration_carry_history_feature():
     assert "Seeded at activation from historical import" in fn
     assert estate.count("CREATE TABLE bank_statement_lines") == 1
     assert estate.count("$$") % 2 == 0  # balanced dollar-quoted bodies
+
+
+# ── Gate consistency and panel summary ────────────────────────────────────────────
+
+def test_gate_no_longer_exempts_auto_matched_without_counter():
+    """An auto_matched line with no counter account used to pass fn_history_gap_clear but make
+    fn_post_historical_journals raise at activation. Every copy of the gate must now require a counter."""
+    for rel in ("database/estatehub.sql", "database/alter_003_history_import.sql",
+                "alter_upsert_current_schema.sql"):
+        text = (ROOT / rel).read_text()
+        assert "<> 'auto_matched'" not in text, rel
+        assert "l.counter_acc_id IS NULL AND l.review_status <> 'rejected'" in text, rel
+
+
+def test_unreviewed_counts_auto_matched_without_counter(monkeypatch):
+    lines = [
+        {"id": 1, "bank_acc_id": 1311, "batch_status": "staged", "review_status": "auto_matched",
+         "counter_acc_id": None, "credit": Decimal(100), "debit": None},
+    ]
+    batches = [{"id": 1, "batch_id": "b1", "bank_acc_id": 1311, "source": "bank",
+                "period_from": date(2025, 10, 1), "period_to": date(2025, 10, 31),
+                "opening_balance": Decimal(0), "closing_balance": Decimal(100), "status": "staged"}]
+    _annex_setup(monkeypatch, FakeDB(batches=batches, lines=lines))
+    ctl = hist.controls_for(1, date(2025, 10, 1), date(2025, 11, 1), [])
+    assert ctl["history_reviewed"]["passed"] is False
+
+
+def test_panel_summary_coverage_and_tie_out(monkeypatch):
+    lines = [
+        {"id": 1, "bank_acc_id": 1311, "batch_status": "staged", "review_status": "assigned",
+         "counter_acc_id": 4101, "credit": Decimal(2000), "debit": None},
+        {"id": 2, "bank_acc_id": 1311, "batch_status": "staged", "review_status": "assigned",
+         "counter_acc_id": 5201, "credit": None, "debit": Decimal(1500)},
+    ]
+    batches = [{"id": 1, "batch_id": "b1", "bank_acc_id": 1311, "source": "bank",
+                "period_from": date(2025, 10, 1), "period_to": date(2025, 10, 31),
+                "opening_balance": Decimal(10000), "closing_balance": Decimal(10500), "status": "staged"}]
+    _annex_setup(monkeypatch, FakeDB(batches=batches, lines=lines))
+    bf = [{"acc_id": 1311, "bf_amount": "10000", "side": "Dr"}]
+    s = hist.panel_summary(1, date(2025, 10, 1), date(2025, 11, 1), bf)
+    acc = next(a for a in s["accounts"] if a["acc_id"] == 1311)
+    assert acc["coverage_pct"] == 100
+    assert acc["opening"] == Decimal(10000) and acc["movements"] == Decimal(500)
+    assert acc["closing"] == Decimal(10500) and acc["difference"] == 0
+    assert s["unreviewed"] == 0 and s["ok"] is True
+
+
+def test_panel_summary_partial_coverage_and_none_without_gap(monkeypatch):
+    batches = [{"id": 1, "batch_id": "b1", "bank_acc_id": 1311, "source": "bank",
+                "period_from": date(2025, 10, 1), "period_to": date(2025, 10, 15),
+                "opening_balance": Decimal(0), "closing_balance": Decimal(0), "status": "staged"}]
+    _annex_setup(monkeypatch, FakeDB(batches=batches))
+    s = hist.panel_summary(1, date(2025, 10, 1), date(2025, 11, 1), [])
+    acc = next(a for a in s["accounts"] if a["acc_id"] == 1311)
+    assert 0 < acc["coverage_pct"] < 100 and s["ok"] is False and s["gaps"]
+    assert hist.panel_summary(1, date(2025, 10, 1), date(2025, 10, 1), []) is None

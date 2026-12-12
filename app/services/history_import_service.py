@@ -329,9 +329,11 @@ def _set_control_date(society_id: int, actor_id: int, control: date, db_arg=None
     bf = dict(draft.get("brought_forward") or {})
     bf["history_to_date"] = control.isoformat()
     draft["brought_forward"] = bf
+    # The draft lives inside declaration_json (there is no separate draft column).
+    d["draft"] = draft
     _db(db_arg)._execute(
-        "UPDATE onboarding_declarations SET draft=%s::jsonb, updated_at=NOW() WHERE society_id=%s",
-        (json.dumps(draft), society_id))
+        "UPDATE onboarding_declarations SET declaration_json=%s::jsonb, updated_at=NOW() WHERE society_id=%s",
+        (json.dumps(d, default=str), society_id))
     ob._audit(society_id, actor_id, "HISTORY_CONTROL_DATE", "onboarding_declaration", society_id,
               {"history_to_date": control.isoformat()})
 
@@ -591,7 +593,7 @@ def review_lines(society_id: int, actor_id: int, updates: list[dict], db_arg=Non
                 raise ob.OnboardingError(f"Line {line_id}: no counter account chosen.")
             d._execute("UPDATE bank_statement_lines SET counter_acc_id=%s, review_status='assigned' "
                        "WHERE id=%s AND society_id=%s",
-                       (counter, "assigned", line_id, society_id))
+                       (counter, line_id, society_id))
         else:
             raise ob.OnboardingError(f"Unknown review action {action!r}.")
         done += 1
@@ -601,12 +603,10 @@ def review_lines(society_id: int, actor_id: int, updates: list[dict], db_arg=Non
     return done
 
 
-def controls_for(society_id: int, calc_start: date | None, control_date: date | None,
-                 bf_rows: list[dict] | None, db_arg=None) -> dict:
-    """The three Annex C history controls for one society (pure verdicts via bf_controls)."""
-    rule = date_rule(calc_start, control_date=control_date)
-    if not enabled() or not rule["required"]:
-        return history_controls(required=False, coverage=None, tie_outs=[], unreviewed_count=0)
+def _analyse(society_id: int, calc_start: date, control_date: date,
+             bf_rows: list[dict] | None, db_arg=None) -> dict:
+    """Coverage, per-account tie-out figures and the unreviewed-line count. Shared by the Annex C
+    controls (controls_for) and the wizard panel summary (panel_summary) so both always agree."""
     d = _db(db_arg)
     bf_by_acc = {}
     for r in bf_rows or []:
@@ -645,15 +645,61 @@ def controls_for(society_id: int, calc_start: date | None, control_date: date | 
         rows = [l for l in lines if int(l["bank_acc_id"]) == acc_id
                 and l.get("batch_status") in ("staged", "reviewed", "posted")
                 and l.get("review_status") != "rejected"]
-        ok, _computed, diff = account_tie_out(opening, rows, acc_batches[-1]["closing_balance"])
-        tie_outs.append({"acc_id": acc_id, "difference": diff, "passed": ok})
+        closing = acc_batches[-1]["closing_balance"]
+        ok, computed, diff = account_tie_out(opening, rows, closing)
+        tie_outs.append({"acc_id": acc_id, "difference": diff, "passed": ok,
+                         "opening": opening, "movements": computed - opening,
+                         "closing": money(closing)})
     unreviewed = sum(
         1 for l in lines
         if l.get("batch_status") in ("staged", "reviewed")
         and (l.get("review_status") in ("pending", "fuzzy_candidate")
-             or (l.get("counter_acc_id") is None and l.get("review_status") not in ("rejected", "auto_matched"))))
-    return history_controls(required=True, coverage=coverage, tie_outs=tie_outs,
-                            unreviewed_count=unreviewed)
+             or (l.get("counter_acc_id") is None and l.get("review_status") != "rejected")))
+    covered_until = {}
+    for b in active:
+        a = int(b["bank_acc_id"])
+        if a not in covered_until or b["period_to"] > covered_until[a]:
+            covered_until[a] = b["period_to"]
+    return {"coverage": coverage, "tie_outs": tie_outs, "unreviewed": unreviewed,
+            "required_accs": sorted(required_accs), "covered_until": covered_until}
+
+
+def controls_for(society_id: int, calc_start: date | None, control_date: date | None,
+                 bf_rows: list[dict] | None, db_arg=None) -> dict:
+    """The three Annex C history controls for one society (pure verdicts via bf_controls)."""
+    rule = date_rule(calc_start, control_date=control_date)
+    if not enabled() or not rule["required"]:
+        return history_controls(required=False, coverage=None, tie_outs=[], unreviewed_count=0)
+    # Callers may pass ISO strings (onboarding_service._iso_day returns 'YYYY-MM-DD'); the coverage
+    # maths compares dates, so use the coerced values from the rule.
+    a = _analyse(society_id, rule["period_from"], rule["period_to_excl"], bf_rows, db_arg)
+    return history_controls(required=True, coverage=a["coverage"], tie_outs=a["tie_outs"],
+                            unreviewed_count=a["unreviewed"])
+
+
+def panel_summary(society_id: int, calc_start: date | None, control_date: date | None,
+                  bf_rows: list[dict] | None, db_arg=None) -> dict | None:
+    """What the wizard's Historical Import panel shows: per-account coverage percentage and
+    the tie-out figures (opening, movements, closing, difference), plus gaps and the number of
+    lines still to review. None when no historical gap applies."""
+    rule = date_rule(calc_start, control_date=control_date)
+    if not enabled() or not rule["required"]:
+        return None
+    calc_start, control_date = rule["period_from"], rule["period_to_excl"]
+    a = _analyse(society_id, calc_start, control_date, bf_rows, db_arg)
+    total_days = max((control_date - calc_start).days, 1)
+    accounts = []
+    for t in a["tie_outs"]:
+        until = a["covered_until"].get(t["acc_id"])
+        covered = 0 if until is None else max(0, min((until - calc_start).days + 1, total_days))
+        accounts.append({**t, "coverage_pct": round(100 * covered / total_days)})
+    for acc_id in a["required_accs"]:
+        if not any(x["acc_id"] == acc_id for x in accounts):
+            accounts.append({"acc_id": acc_id, "difference": None, "passed": False, "opening": None,
+                             "movements": None, "closing": None, "coverage_pct": 0})
+    accounts.sort(key=lambda x: x["acc_id"])
+    return {"accounts": accounts, "gaps": a["coverage"]["gaps"], "unreviewed": a["unreviewed"],
+            "ok": a["coverage"]["ok"] and a["unreviewed"] == 0 and all(x["passed"] for x in accounts)}
 
 
 def error_report_bytes(errors: list[str]) -> bytes:
