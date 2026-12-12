@@ -62,6 +62,7 @@ PK_MAP: dict = {
     "compliance_flags": "id",
     "aoa_statutory_filings": "id",
     "service_cutoff_proceedings": "id",
+    "todo_tasks": "task_key",
 }
 
 
@@ -117,6 +118,7 @@ ENTITY_MAP: dict = {
     "compliance_flags": "compliance_flag",
     "aoa_statutory_filings": "aoa_statutory_filing",
     "service_cutoff_proceedings": "service_cutoff_proceeding",
+    "todo_tasks": "todo_task",
 }
 
 ENTITY_MAP_REV: dict = {v: k for k, v in ENTITY_MAP.items()}
@@ -537,6 +539,16 @@ DRILLDOWN_MAP: dict = {
     "list_aoa_statutory_filings": {"target": "profile_aoa_statutory_filing", "label": "Filing Details"},
     "list_service_cutoff_proceedings": {"target": "profile_service_cutoff_proceeding",
                                         "label": "Proceeding Details"},
+    # To Do Tasks (curated.py): KPI -> list -> a task, whose buttons act on the thing it points at.
+    "kpi_todo_tasks": {"target": "list_todo_tasks", "label": "To Do Tasks"},
+    "list_todo_tasks": {"target": "profile_todo_task", "label": "Task"},
+    "profile_todo_task": {"actions": {
+        "todo_reject": {"target": "form_todo_reject",
+                        "prefill": {"task_key": "task_key", "ref_type": "ref_type", "ref_id": "ref_id",
+                                    "title": "title", "detail": "detail"}},
+        "todo_submit_handover": {"target": "form_cash_handover_new",
+                                 "prefill": {"shift_date": "ref_id", "detail": "detail", "title": "title"}},
+    }},
 
     "list_receivables": {
         "target": "profile_receivable",
@@ -734,7 +746,7 @@ def build_breadcrumb(nav_stack: list) -> list:
 _NO_AUTO_ACTIONS = {"concern", "visitor", "event_ticket", "ledger", "channel", "noc",
                     # read-only registers (curated.py): written by their own workflows, never by a generic form
                     "tenant", "owner_loan", "apartment_transfer", "owner_admission", "borrowing_approval",
-                    "compliance_flag", "aoa_statutory_filing", "service_cutoff_proceeding"}
+                    "compliance_flag", "aoa_statutory_filing", "service_cutoff_proceeding", "todo_task"}
 
 # Ensure profile action mappings exist for entities.
 # This programmatically adds sensible defaults (edit prefill) and

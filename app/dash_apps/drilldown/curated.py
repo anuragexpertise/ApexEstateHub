@@ -333,6 +333,34 @@ def curated_meta() -> dict:
             "profile_actions": [],          # read-only: written by their own workflows
             "form_fields": {"new": [], "edit": []},
         }
+    meta["todo_tasks"] = {
+        "list_title": "To Do Tasks", "list_icon": "fa-list-check",
+        "list_columns": [_col("Priority", "priority_label"), _col("Task", "title"),
+                         _col("Detail", "detail", sortable=False), _col("Amount", "amount", "currency"),
+                         _col("Waiting", "age_label")],
+        "profile_title": "Task", "profile_icon": "fa-list-check", "profile_color": "#e59620",
+        "profile_fields": [_pf("Task", "title", "fa-list-check"), _pf("Detail", "detail", "fa-circle-info"),
+                           _pf("Amount", "amount", "fa-rupee-sign"), _pf("Waiting", "age_label", "fa-clock"),
+                           _pf("Priority", "priority_label", "fa-flag")],
+        # Each button shows only when the task is of the matching kind (condition on the row), and only for the roles
+        # that can do it. The database function only lists tasks the user can act on; the handlers check again.
+        "profile_actions": [
+            {"label": "Verify & Post", "action_id": "todo_verify", "target_card": None, "icon": "fa-check-double",
+             "color": "success", "roles": ["admin", "apartment"], "condition": {"field": "action_key", "equals": "verify"}},
+            {"label": "Reject", "action_id": "todo_reject", "target_card": "form_todo_reject", "icon": "fa-times",
+             "color": "danger", "roles": ["admin", "apartment"], "condition": {"field": "can_reject", "equals": "yes"}},
+            {"label": "Accept hand-over", "action_id": "todo_accept_handover", "target_card": None, "icon": "fa-handshake",
+             "color": "success", "roles": ["admin"], "condition": {"field": "action_key", "equals": "accept_handover"}},
+            {"label": "Hand over cash", "action_id": "todo_submit_handover", "target_card": "form_cash_handover_new",
+             "icon": "fa-hand-holding-usd", "color": "primary", "roles": ["security"],
+             "condition": {"field": "action_key", "equals": "submit_handover"}},
+            {"label": "Pay now", "action_id": "todo_pay_dues", "target_card": "form_pay_dues_new", "icon": "fa-rupee-sign",
+             "color": "success", "roles": ["apartment"], "condition": {"field": "action_key", "equals": "pay_dues"}},
+            {"label": "Open", "action_id": "todo_open", "target_card": None, "icon": "fa-arrow-up-right-from-square",
+             "color": "secondary", "roles": ["admin"], "condition": {"field": "open_target", "equals": "concern"}},
+        ],
+        "form_fields": {"new": [], "edit": []},
+    }
     return meta
 
 
@@ -437,3 +465,49 @@ def get_register_row(plural: str, pk, sid):
 def register_kpi_sql(plural: str) -> str:
     d = REGISTERS[plural]
     return (f"SELECT COUNT(*) AS v FROM {d['table']} t WHERE t.society_id=%s AND {d['kpi_where']}")
+
+
+# ── 3. To Do Tasks (fn_todo_tasks) ───────────────────────────────────────────────────────────────────────────────
+# Not a table: the tasks are computed per user by the database function, which lists only what that user can act on.
+_TODO_PRIORITY = {1: "High", 2: "Normal", 3: "Low"}
+
+
+def _age_label(hours) -> str:
+    try:
+        h = float(hours or 0)
+    except (TypeError, ValueError):
+        return ""
+    if h < 1:
+        return "just now"
+    if h < 48:
+        return f"{int(h)} h"
+    return f"{int(h // 24)} days"
+
+
+def _todo_row(r) -> dict:
+    r = dict(r)
+    r["priority_label"] = _TODO_PRIORITY.get(r.get("priority"), "Normal")
+    r["age_label"] = _age_label(r.get("age_hours"))
+    r["can_reject"] = "yes" if r.get("action_key") == "verify" else ""
+    r["open_target"] = r.get("ref_type") if r.get("action_key") == "open" else ""
+    return r
+
+
+def list_todo_tasks(sid, uid, search, page_size, offset):
+    if not (sid and uid):
+        return [], 0
+    rows = db._execute("SELECT * FROM fn_todo_tasks(%s, %s) t ORDER BY t.priority, t.created_at, t.task_key",
+                       (sid, uid), fetch_all=True) or []
+    rows = [_todo_row(r) for r in rows]
+    if search:
+        needle = str(search).strip().lower()
+        rows = [r for r in rows if needle in f"{r.get('title') or ''} {r.get('detail') or ''}".lower()]
+    return rows[offset:offset + page_size], len(rows)
+
+
+def get_todo_task(task_key, sid, uid):
+    if not (sid and uid and task_key):
+        return None
+    r = db._execute("SELECT * FROM fn_todo_tasks(%s, %s) t WHERE t.task_key = %s", (sid, uid, str(task_key)),
+                    fetch_one=True)
+    return _todo_row(r) if r else None

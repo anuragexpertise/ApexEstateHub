@@ -299,7 +299,8 @@ def _raw_step_values(step_key, form):
              "vendor_1mth": form.get("sw-ven-1mth")}
     elif step_key == "accounts":
         v = {"calc_start": _iso(form.get("sw-calc-start-date")) or str(_fy_start_date()),
-             "pay_qr": _uploaded(form, "pay_qr")}
+             "pay_qr": _uploaded(form, "pay_qr"),
+             "upi_vpa": (form.get("sw-upi-vpa") or "").strip(), "upi_payee": (form.get("sw-upi-payee") or "").strip()}
     elif step_key == "brought_forward":
         grid = form.get("sw-bf-arrears-grid") or []
         receivables = [r for r in grid if str(r.get("flat_number") or "").strip()]
@@ -813,6 +814,7 @@ def register_onboarding_wizard_callbacks(app):
         State("sw-society-gstin", "value"), State("sw-cgst", "value"), State("sw-sgst", "value"),
         State("sw-ven-1day", "value"), State("sw-ven-7day", "value"), State("sw-ven-1mth", "value"),
         State("sw-calc-start-date", "date"), State("sw-bf-fy", "value"), State("sw-bf-as-on", "date"),
+        State("sw-upi-vpa", "value"), State("sw-upi-payee", "value"),
         State("sw-hist-to-date", "date"), State("sw-hist-confirm", "value"),
         State("sw-qr-secret-confirm", "value"),
         State("sw-central-employees", "value"), State("sw-central-security-agency", "value"),

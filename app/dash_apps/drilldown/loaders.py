@@ -2344,6 +2344,10 @@ def load_list(
             return _cur.list_bearers(sid, s, page_size, offset)
         if entity in _cur.REGISTERS:
             return _cur.list_register(entity, sid, s, page_size, offset)
+        if entity == "todo_tasks":
+            # per signed-in user, resolved from the server session (never from a filter held in the browser)
+            from app.security.audit_context import get_current_user_id as _uid
+            return _cur.list_todo_tasks(sid, _uid(), s, page_size, offset)
 
         # ── CHANNELS (School Bus / Taxi / Visitor alert channels) ───────
         # Was previously unhandled here (fell through to `return [],0`
@@ -2928,6 +2932,10 @@ def load_profile(entity_singular: str, pk, society_id=None, user_id=None) -> dic
         if entity_singular == "committee_bearer":
             r = _cur.get_bearer(pk, society_id)
             return dict(r) if r else None
+        if entity_singular == "todo_task":
+            from app.security.audit_context import get_current_user_id as _uid
+            r = _cur.get_todo_task(pk, society_id, _uid())
+            return dict(r) if r else None
         if entity_singular in _cur.REGISTER_SINGULAR:
             r = _cur.get_register_row(_cur.REGISTER_SINGULAR[entity_singular], pk, society_id)
             return dict(r) if r else None
@@ -2995,6 +3003,8 @@ def delete_entity(entity_plural: str, pk, society_id=None, reason: str | None = 
         if entity_plural in _cur.TEAM_ENTITIES or entity_plural == "committee_bearers":
             return False, ("A login is disabled (Edit, Login Enabled = false) and a committee seat is ended "
                            "(Edit, give a reason) - neither is deleted, so the history stays.")
+        if entity_plural == "todo_tasks":
+            return False, "A task goes away when the thing it asks for is done."
         if entity_plural in _cur.REGISTERS:
             return False, "This is a read-only register; it is maintained by its own workflow."
         if entity_plural == "apartments":

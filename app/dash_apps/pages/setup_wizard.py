@@ -1315,6 +1315,7 @@ def render_review(draft, society_id=None):
         ("Accounts", [
             ("Accounting/calculation start date", accts.get("calc_start") or "—"),
             ("Payment QR", thumb("pay_qr") if accts.get("pay_qr") else "—"),
+            ("UPI handle", accts.get("upi_vpa") or "—"),
         ]),
         ("Brought Forward", [
             ("Financial year", str(bf.get("fy") or "—")),
@@ -2024,12 +2025,37 @@ def render_category_content(category, society_id=None, state=None, constitution=
         if is_current and society_id:
             row = db._execute("SELECT calc_start_date FROM societies WHERE id = :id", {"id": society_id}, fetch_one=True)
             if row and row.get("calc_start_date"): s_calc = str(row["calc_start_date"])
+        # The society's UPI handle: what the admin typed here before (the draft), else what is saved.
+        s_upi, s_payee = "", ""
+        if society_id:
+            try:
+                from app.services import onboarding_service as _ob_upi
+                _acc_draft = (_ob_upi.load_draft(society_id) or {}).get("accounts") or {}
+            except Exception:                                                  # noqa: BLE001
+                _acc_draft = {}
+            if "upi_vpa" in _acc_draft:
+                s_upi, s_payee = _acc_draft.get("upi_vpa") or "", _acc_draft.get("upi_payee") or ""
+            elif is_current:
+                _urow = db._execute("SELECT upi_vpa, upi_payee_name FROM societies WHERE id = :id", {"id": society_id}, fetch_one=True) or {}
+                s_upi, s_payee = _urow.get("upi_vpa") or "", _urow.get("upi_payee_name") or ""
         from database.seed import ACCOUNTS
         inputs = [
             _render_banner("Accounts Settings", "Configure accounting start date and Payment QR Code."),
             html.P([html.B("Note: "), "The seeded account 'SBI A/c - Society' is set as your society's primary bank account. Every non-cash receipt and payment is booked to it, so the Society's payment QR code must belong to this bank. If your society banks elsewhere, change the primary bank account after setup (Admin portal, 'Settings' tab, 'Account' KPI)."], className="sw-note-red mb-3"),
             _label("Payment QR Code Image"),
             _render_image_capture_control("society", "pay_qr", _imgs.get("pay_qr"), society_id),
+            html.Div([
+                _label("Society UPI handle (optional)"),
+                dbc.Input(id="sw-upi-vpa", type="text", value=s_upi, placeholder="societyname@bank", maxLength=100,
+                          autoComplete="off", className="mb-1"),
+                html.Div("If you enter it, owners see a QR generated from it, with the handle printed beside it, on the Pay Dues "
+                         "screen; the image above is then used only if you clear it. It must be your society's own bank-linked UPI "
+                         "handle. Owners pay in their own UPI app and report the payment; nothing is booked until an admin confirms.",
+                         style={"fontSize": "11.5px", "color": "#7d8ea3"}, className="mb-2"),
+                _label("Name shown in the UPI app (optional)"),
+                dbc.Input(id="sw-upi-payee", type="text", value=s_payee, placeholder="Your Society Name", maxLength=60,
+                          autoComplete="off", className="mb-3"),
+            ]),
             _label("Accounting/Calculation Start Date"),
             dcc.DatePickerSingle(id="sw-calc-start-date", date=s_calc, display_format='YYYY-MM-DD', className="mb-4 d-block"),
             html.Hr(),

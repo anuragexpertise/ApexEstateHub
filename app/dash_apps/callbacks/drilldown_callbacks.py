@@ -106,6 +106,8 @@ from database.money import D, money
 from app.services import asset_deposit_service
 from app.dash_apps.drilldown import asset_deposit_forms
 
+from app.services.money_input import validate_amount
+
 log = logging.getLogger(__name__)
 
 
@@ -292,6 +294,22 @@ def _officer_may_verify(receipt_id: int) -> bool:
     except Exception:  # noqa: BLE001
         log.exception("officer verify check failed (receipt %s)", receipt_id)
         return False
+
+
+def _todo_return(store, auth, ok, msg):
+    """After a task's action: leave the task (it is gone once done), show the refreshed To Do list and a toast."""
+    invalidate_kpi_cache()
+    stack = store.get("stack") or []
+    if len(stack) >= 2:
+        store = nav_state.navigate_back(store, len(stack) - 2)
+    store["refresh"] = True
+    try:
+        content, bc, _err = _render_current(store, auth)
+    except Exception as e:  # noqa: BLE001
+        content, bc = _empty_state(error_toast(e, "Unable to refresh this view.")["message"]), []
+    store["refresh"] = False
+    hide = {"display": "none"} if len(store.get("stack", [])) > 1 else {"display": "grid"}
+    return store, content, bc, hide, {"_toast": {"type": "success" if ok else "error", "message": msg}}
 
 
 def _caller_may_see_receipt(receipt_id, sid) -> bool:
@@ -1028,6 +1046,14 @@ def register_drilldown_callbacks(app):
             if entity:
                 entity = _resolve_entity_singular(id_dict)
 
+            # ── To Do Tasks: a task's buttons reuse the existing screens and handlers for what it points at ──
+            if entity == "todo_task":
+                _tk, _, _tref = str(pk).partition(":")
+                if action == "todo_verify" and _tk == "receipt":
+                    action, entity, pk = "verify_receipt", "receipt", _tref
+                elif action == "todo_pay_dues" and _tk == "dues":
+                    action, entity, pk = "pay_dues", "apartment", _tref
+
             # ── QR / Gate Pass modal — does NOT navigate, fires trigger ──────────
             if action == "show_qr":
                 entity_singular = to_singular(entity)
@@ -1505,6 +1531,36 @@ def register_drilldown_callbacks(app):
                 return store, content, bc, kpi_style, toast   
 
             # ── Verify payment (admin only, from payables list) ───────────────────
+            # ── To Do Tasks (the receipt / pay-dues kinds were mapped onto their own actions above) ──────────
+            elif action == "todo_verify" and entity == "todo_task":
+                _tk, _, _tref = str(pk).partition(":")
+                if _tk != "billgroup" or not _require_admin(auth):
+                    return _todo_return(store, auth, False, "You cannot verify this task here.")
+                try:
+                    ok, msg, _rid = loaders.verify_receivable_bill_group(_tref, confirmed_by=get_current_user_id())
+                except Exception as e:  # noqa: BLE001
+                    ok, msg = False, error_toast(e, "Unable to confirm this payment.")["message"]
+                return _todo_return(store, auth, ok, re.sub(r"\s*\[\[receipt:\d+\]\]", "", msg or "").strip())
+
+            elif action == "todo_accept_handover" and entity == "todo_task":
+                _tk, _, _tref = str(pk).partition(":")
+                if _tk != "handover" or not _require_admin(auth) or not str(_tref).isdigit():
+                    return _todo_return(store, auth, False, "You cannot accept this hand-over.")
+                try:
+                    row = db._execute("SELECT fn_guard_cash_handover_accept(%s, %s, %s) AS msg",
+                                      (int(_tref), get_current_user_id(), get_current_society_id()), fetch_one=True) or {}
+                    msg = row.get("msg") or "Done"
+                except Exception as e:  # noqa: BLE001
+                    msg = "Error: " + error_toast(e, "Unable to accept this hand-over.")["message"]
+                ok = not str(msg).startswith("Error")
+                return _todo_return(store, auth, ok, str(msg).replace("Error: ", "", 1).replace("Success: ", "", 1))
+
+            elif action == "todo_open" and entity == "todo_task":
+                _tk, _, _tref = str(pk).partition(":")
+                if _tk == "concern" and str(_tref).isdigit():
+                    store = nav_state.navigate_to(store, "profile_concern", "Concern Details", entity_pk=int(_tref))
+                hide_kpis = True
+
             elif action == "verify_payment":
                 if not _require_admin(auth):
                     toast = {"_toast": {"type": "error", "message": "Only society admin can verify"}}
@@ -2137,6 +2193,7 @@ def register_drilldown_callbacks(app):
         _SPECIAL_ENTITY_ROLES = {
             "pay_due": {"admin", "apartment"}, "pay_dues": {"admin", "apartment"},
             "pay_due_bg": {"admin", "apartment"}, "pay_due_selective": {"admin", "apartment"},
+            "todo_reject": {"admin", "apartment"}, "cash_handover": {"security"},
             "verify_receivable_amt": {"admin"}, "reject_receivable_amt": {"admin"},
             "asset_dispose": {"admin"}, "asset_dispose_new": {"admin"},
             "deposit": {"admin"}, "deposit_new": {"admin"},
@@ -2527,6 +2584,10 @@ def register_drilldown_callbacks(app):
         #   [[vendor:<id>]]    vendor profile PK backing a pass (kept for completeness)
         # These are stripped from the user-facing toast text below.
         receipt_ids, expense_ids, pass_ids, ticket_ids, vendor_ids = [], [], [], [], []
+        back_levels = 1
+        _bm = re.search(r"\[\[back:(\d+)\]\]", msg or "")
+        if ok and _bm:
+            back_levels = max(1, int(_bm.group(1)))
         _push_warn = bool(ok and msg and _PUSH_WARN_MARKER in msg)
         if _push_warn:
             msg = msg.replace(_PUSH_WARN_MARKER, "").strip()
@@ -2542,7 +2603,7 @@ def register_drilldown_callbacks(app):
             _pull(r"\[\[pass:(\d+)\]\]", pass_ids)
             _pull(r"\[\[ticket:(\d+)\]\]", ticket_ids)
             _pull(r"\[\[vendor:(\d+)\]\]", vendor_ids)
-            msg = re.sub(r"\s*\[\[(receipt|expense|pass|ticket|vendor):\d+\]\]", "", msg).strip()
+            msg = re.sub(r"\s*\[\[(receipt|expense|pass|ticket|vendor|back):\d+\]\]", "", msg).strip()
 
         if ok:
             # KPI cards read counts/sums derived from whatever this save just
@@ -2606,7 +2667,7 @@ def register_drilldown_callbacks(app):
             )
             hide_kpis = len(store.get("stack", [])) > 1
         elif store.get("stack") and len(store["stack"]) > 1:
-            store = nav_state.navigate_back(store, len(store["stack"]) - 2)
+            store = nav_state.navigate_back(store, max(len(store["stack"]) - 1 - back_levels, 0))
             if new_id and store.get("stack"):
                 store["stack"][-1]["entity_pk"] = new_id
             store["refresh"] = True
@@ -3532,6 +3593,12 @@ def _render_card(
     # ── form ──────────────────────────────────────────────────────────────────
     if card_id.startswith("form_"):
 
+        # ── To Do Tasks: reject a payment / a guard's cash hand-over ─────────
+        if card_id == "form_todo_reject":
+            return renderers.render_todo_reject_card(prefill)
+        if card_id == "form_cash_handover_new":
+            return renderers.render_cash_handover_card(prefill)
+
         # ── Verify Receivable — amount-entry form (not schema-driven) ────────
         if card_id == "form_verify_receivable":
             rec_id  = (store.get("stack") or [{}])[-1].get("entity_pk")
@@ -4313,6 +4380,10 @@ def _save_entity_impl(entity, card_id, data):
             return _save_verify_receivable_amt(db, data, sid)
         if entity == "reject_receivable_amt":
             return _save_reject_receivable_amt(db, data, sid)
+        if entity == "todo_reject":
+            return _save_todo_reject(db, data, sid)
+        if entity == "cash_handover":
+            return _save_cash_handover(db, data, sid)
         if entity in ("asset_dispose", "asset_dispose_new"):
             return _save_asset_dispose(db, data, sid)
         if entity in ("deposit", "deposit_new"):
@@ -4411,6 +4482,25 @@ def _notify_receipt_verified(receipt_id):
         log.warning("payment-received notification failed for receipt %s: %s", receipt_id, e)
 
 
+def _notify_payment_awaiting(sid, apt_id, amt, mode, ref, actor_id, officer=False, bill_group_id=None):
+    """An owner reported a payment (or an admin raised one for their own flat): tell whoever can verify it."""
+    try:
+        if not apt_id and bill_group_id:
+            row = db._execute("SELECT entity_id FROM receivables WHERE bill_group_id = %s AND society_id = %s LIMIT 1",
+                              (bill_group_id, sid), fetch_one=True) or {}
+            apt_id = row.get("entity_id")
+        flat = None
+        if apt_id:
+            row = db._execute("SELECT flat_number FROM apartments WHERE id = %s AND society_id = %s",
+                              (apt_id, sid), fetch_one=True) or {}
+            flat = f"Flat {row['flat_number']}" if row.get("flat_number") else None
+        PushService.notify_owner_payment_reported(sid, flat, amt, mode, ref, officer_only=officer,
+                                                  exclude_user_id=actor_id)
+    except Exception as e:  # noqa: BLE001
+        print(f"⚠️  payment-to-verify notify failed: {e}")
+        _report_push_problem("A notification could not be sent.")
+
+
 def _notify_receipt_saved(db, sid, d, amt, particulars, use_pending):
     """
     Shared post-save notification for both fn_save_receipt and
@@ -4444,7 +4534,16 @@ def _notify_receipt_saved(db, sid, d, amt, particulars, use_pending):
         if payer_user_id and not use_pending:
             PushService.notify_payment_received(payer_user_id, amt, particulars)
         if use_pending:
-            PushService.notify_admin_payment_recorded(sid, amt, particulars, exclude_user_id=d.get("user_id"))
+            officer = False
+            if role == "apartment" and entity_id:
+                row = db._execute("SELECT fn_receipt_needs_officer(%s, %s, %s) AS x",
+                                  (sid, d.get("user_id"), entity_id), fetch_one=True) or {}
+                officer = bool(row.get("x"))
+            if officer:
+                PushService.notify_owner_payment_reported(sid, None, amt, d.get("mode"), d.get("transaction_id"),
+                                                          officer_only=True, exclude_user_id=d.get("user_id"))
+            else:
+                PushService.notify_admin_payment_recorded(sid, amt, particulars, exclude_user_id=d.get("user_id"))
     except Exception as e:  # noqa: BLE001
         print(f"⚠️  payment push notify failed: {e}")
         _report_push_problem("A notification could not be sent.")
@@ -4479,17 +4578,9 @@ def _as_date(v):
 def _save_receipt_v3(db, d, sid):
     # Every check below fails CLOSED: if a rule cannot be evaluated the receipt is refused, it is not
     # silently let through (these used to sit inside bare `except: pass`).
-    amt = d.get("amount")
-    if not amt:
-        return False, "Amount is required", None
-    try:
-        amt = D(amt)
-        if amt <= 0:
-            return False, "Amount must be > 0", None
-        if amt != amt.quantize(Decimal("0.01")):
-            return False, "Amount can have at most 2 decimal places", None
-    except (ValueError, TypeError, ArithmeticError):
-        return False, "Invalid amount", None
+    amt, amt_err = validate_amount(d.get("amount"))
+    if amt_err:
+        return False, amt_err, None
 
     # ── R1: Server-set created_by; reject client-supplied user_id ──────────
     server_user_id = get_current_user_id()
@@ -5036,13 +5127,10 @@ def _save_pay_dues(db, d, sid):
     if max_allowed <= 0:
         return False, "No pending dues for this apartment", None
 
-    amt = d.get("amount")
-    if not amt:
-        return False, "Amount is required", None
+    amt, amt_err = validate_amount(d.get("amount"))
+    if amt_err:
+        return False, amt_err, None
     try:
-        amt = D(amt)
-        if amt <= 0:
-            return False, "Amount must be > 0", None
         if amt > max_allowed:
             msg = (
                 f"Amount ₹{amt:,.2f} exceeds the allowed limit "
@@ -5089,6 +5177,7 @@ def _save_pay_dues(db, d, sid):
         if not status_txt.startswith("Success"):
             return False, (status_txt.replace("Error: ", "", 1)
                            or "Unable to record this payment. Please try again."), None
+        _notify_payment_awaiting(sid, apt_id, amt, mode, d.get("transaction_id") or d.get("cheque_no"), confirmed_by)
         return True, f"Success: Payment reported (pending confirmation) [[receipt:{rep.get('receipt_id')}]]", None
 
     ok, msg, result = loaders.pay_apartment_dues_fifo(
@@ -5099,7 +5188,11 @@ def _save_pay_dues(db, d, sid):
     receipt_id = result.get("receipt_id") if ok and result else None
     if ok and receipt_id:
         msg = f"{msg} [[receipt:{receipt_id}]]"
-    if ok:
+    if ok and trx_id is None and receipt_id:
+        # Raised for the treasurer / secretary / joint secretary to verify (an admin paying their own flat): nothing has
+        # been received yet, so the payer is not told "payment received"; the officers are told to verify.
+        _notify_payment_awaiting(sid, apt_id, amt, mode, None, confirmed_by, officer=True)
+    elif ok:
         try:
             payer_user = db._execute(
                 "SELECT id FROM users WHERE linked_id=%s AND society_id=%s AND role='apartment'",
@@ -5116,10 +5209,9 @@ def _save_pay_dues(db, d, sid):
 def _save_pay_due_bg(db, d, sid):
     bg_id = d.get("bill_group_id")
     if not bg_id: return False, "Bill group ID is required", None
-    amt = d.get("amount")
-    if not amt: return False, "Amount is required", None
-    try: amt = D(amt)
-    except: return False, "Invalid amount", None  # noqa: E722
+    amt, amt_err = validate_amount(d.get("amount"))
+    if amt_err:
+        return False, amt_err, None
 
     mode = d.get("mode", "cash")
     ref = d.get("reference") or ""
@@ -5169,6 +5261,7 @@ def _save_pay_due_bg(db, d, sid):
         )
         msg = res["msg"] if res else "Unknown error"
         if msg.startswith("Success"):
+            _notify_payment_awaiting(sid, None, amt, mode, ref or None, user_id, bill_group_id=bg_id)
             return True, msg, None
         return False, msg, None
     except Exception as e:  # noqa: BLE001
@@ -5187,13 +5280,9 @@ def _save_pay_due_selective(db, d, sid):
     except:  # noqa: E722
         return False, "Invalid receivable IDs (must be comma separated integers)", None
 
-    amt = d.get("amount")
-    if not amt: return False, "Amount is required", None
-    try:
-        amt = D(amt)
-        if amt <= 0: return False, "Amount must be > 0", None
-    except:  # noqa: E722
-        return False, "Invalid amount", None
+    amt, amt_err = validate_amount(d.get("amount"))
+    if amt_err:
+        return False, amt_err, None
 
     mode = d.get("mode", "cash")
     ref = d.get("reference") or ""
@@ -5245,9 +5334,75 @@ def _save_pay_due_selective(db, d, sid):
             "SELECT fn_report_apartment_payment_selective(%s, %s, %s, %s, %s, %s, %s) as receipt_id",
             (apt_id, amt, rec_ids, mode, user_id, d.get("cheque_no"), d.get("transaction_id")), fetch_one=True
         )
+        _notify_payment_awaiting(sid, apt_id, amt, mode, d.get("transaction_id") or d.get("cheque_no"), user_id)
         return True, f"Success: Payment reported (pending confirmation) [[receipt:{res['receipt_id']}]]", None
     except Exception as e:  # noqa: BLE001
         return False, error_toast(e, "Unable to process this payment. Please try again.")["message"], None
+
+def _save_todo_reject(db, d, sid):
+    """Reject a payment from the To Do list. The task is re-read for THIS user from the database, so a forged task key
+    cannot reject something they are not meant to verify; fn_reject_apartment_self_payment checks the verifier again."""
+    uid = get_current_user_id()
+    sid = get_current_society_id()
+    if not (uid and sid):
+        return False, "No authenticated user — log in again.", None
+    task_key = str(d.get("task_key") or "")
+    kind, _, ref = task_key.partition(":")
+    p_type = {"receipt": "receipt", "billgroup": "bill_group"}.get(kind)
+    if not p_type or not ref:
+        return False, "This task cannot be rejected.", None
+    reason = (d.get("reason") or "").strip()
+    if not reason:
+        return False, "Give a reason for rejecting this payment", None
+    penalty = 0
+    if d.get("penalty_amount") not in (None, ""):
+        penalty, err = validate_amount(d.get("penalty_amount"))
+        if err:
+            return False, f"Penalty: {err}", None
+    task = db._execute("SELECT 1 AS ok FROM fn_todo_tasks(%s, %s) t WHERE t.task_key = %s AND t.action_key = 'verify'",
+                       (sid, uid, task_key), fetch_one=True)
+    if not task:
+        return False, "This task is no longer waiting for you.", None
+    try:
+        res = db._execute("SELECT fn_reject_apartment_self_payment(%s, %s, %s, %s, %s) AS msg",
+                          (p_type, ref, uid, penalty, reason), fetch_one=True) or {}
+    except Exception as e:  # noqa: BLE001
+        return False, error_toast(e, "Unable to reject this payment. Please try again.")["message"], None
+    msg = str(res.get("msg") or "")
+    if not msg.startswith("Success"):
+        return False, msg.replace("Error: ", "", 1) or "Unable to reject this payment.", None
+    return True, "Payment rejected. [[back:2]]", None
+
+
+def _save_cash_handover(db, d, sid):
+    """A guard declares the cash in hand for a shift; the database compares it with the cash receipts they raised."""
+    uid = get_current_user_id()
+    sid = get_current_society_id()
+    if not (uid and sid) or get_current_user_role() != "security":
+        return False, "Only a security guard can hand over cash.", None
+    try:
+        shift = dt_date.fromisoformat(str(d.get("shift_date") or "")[:10])
+    except ValueError:
+        return False, "Enter the shift date", None
+    declared, err = validate_amount(d.get("declared_cash"), allow_zero=True)
+    if err:
+        return False, f"Cash in hand: {err}", None
+    try:
+        row = db._execute("SELECT * FROM fn_guard_cash_handover_submit(%s, %s, %s, %s, %s)",
+                          (sid, uid, shift, declared, (d.get("note") or "").strip() or None), fetch_one=True) or {}
+    except Exception as e:  # noqa: BLE001
+        return False, error_toast(e, "Unable to record this hand-over. It may already have been recorded for that day.")["message"], None
+    expected = row.get("expected_cash")
+    try:
+        who = (db._execute("SELECT name FROM users WHERE id = %s", (uid,), fetch_one=True) or {}).get("name")
+        PushService.notify_cash_handover(sid, who, shift.strftime("%d %b"), declared, expected, exclude_user_id=uid)
+    except Exception as e:  # noqa: BLE001
+        print(f"⚠️  cash hand-over notify failed: {e}")
+        _report_push_problem("A notification could not be sent.")
+    if row.get("status") == "disputed":
+        return True, "Hand-over recorded, but it does not match what the system expects. An admin will check it. [[back:2]]", None
+    return True, "Hand-over recorded. The society will accept it. [[back:2]]", None
+
 
 def _save_verify_receivable_amt(db, d, sid):
     """

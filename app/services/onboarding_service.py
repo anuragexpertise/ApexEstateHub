@@ -939,6 +939,11 @@ def validate_step(step_key: str, draft: dict, society_id: int) -> list[str]:
     elif step_key == "accounts":
         if not step.get("calc_start"):
             errors.append("Accounting/calculation start date is required.")
+        _vpa = (step.get("upi_vpa") or "").strip()
+        if _vpa:
+            from app.services.upi_qr import is_valid_vpa
+            if not is_valid_vpa(_vpa):
+                errors.append("The UPI handle must look like name@bank (letters, digits, dot, dash or underscore).")
 
     elif step_key == "brought_forward":
         if _fy_int(step.get("fy")) is None:
@@ -1231,6 +1236,7 @@ def _submit_from_draft(society_id: int, actor_id: int, draft: dict) -> None:
         if _res != "OK":
             raise OnboardingError(_res or "Setup could not be saved — please try again.")
         _apply_tds_row_dates(cur, society_id, _setup_params["tds_effective_date"], tds_rows)
+        _apply_upi(cur, society_id, accts.get("upi_vpa"), accts.get("upi_payee"))
 
 # ── item 10: pending receivables by flat ─────────────────────────────────────────
 def get_receivables(society_id: int) -> list[dict]:
@@ -1472,6 +1478,12 @@ def verify_evidence(society_id: int, evidence_id: int, actor_id: int, ok: bool, 
 
 
 # ── stage 3: setup draft submit (merged from setup_wizard.submit_setup_wizard) ──────────────────────────
+def _apply_upi(cur, society_id: int, vpa, payee) -> None:
+    """Save the society's UPI handle (the format is also enforced by societies.ck_societies_upi_vpa). A blank clears it."""
+    cur.execute("UPDATE societies SET upi_vpa = NULLIF(btrim(%s), ''), upi_payee_name = NULLIF(btrim(%s), '') WHERE id = %s",
+                (vpa or "", payee or "", society_id))
+
+
 def _apply_tds_row_dates(cur, society_id: int, header_eff, pairs: list[dict]) -> None:
     """fn_complete_society_setup writes every TDS row at ONE effective date (the header date). A row that carries its own
     effective_start_date is moved to it here, on the SAME cursor/transaction, right after that call, so both commit or
@@ -1805,6 +1817,7 @@ def submit_setup_draft(society_id: int, actor_id: int, data: dict) -> str:
             if _res != "OK":
                 raise OnboardingError(_res or "Setup could not be saved — please try again.")
             _apply_tds_row_dates(cur, society_id, _setup_params["tds_effective_date"], tds_pairs)
+            _apply_upi(cur, society_id, data.get("upi_vpa"), data.get("upi_payee"))
     except OnboardingError:
         raise
     except Exception as e:  # noqa: BLE001

@@ -368,6 +368,9 @@ def register_card_catalogue_callbacks(app):
         # Scoped KPI overrides: return (override_sql, params) or None to use default.
         def _scoped_override(card_id: str):
             """Return (sql, params) scoped to the portal entity, or None for default."""
+            if card_id == "kpi_todo_tasks":
+                # Personal to the signed-in user, whatever the role (an owner who is an office-bearer, an admin, a guard).
+                return (("SELECT COUNT(*)::INT AS v FROM fn_todo_tasks(%s, %s)"), (sid, own_user_id)) if own_user_id else None
             if role == "admin" and own_user_id:
                 overrides = {
                     "kpi_concerns_assigned": (
@@ -639,7 +642,8 @@ def register_card_catalogue_callbacks(app):
                 active_groups.add(group)
 
             override = _scoped_override(card_id)
-            entity_for_key = scope_entity_id if override else None
+            entity_for_key = ((own_user_id if card_id == "kpi_todo_tasks" else scope_entity_id)
+                              if override else None)
             ckey = _cache_key(sid, role, card_id, entity_for_key)
 
             # Manual "Refresh KPI" click: force a live DB fetch for every

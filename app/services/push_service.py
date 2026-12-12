@@ -776,11 +776,62 @@ def notify_payment_received(user_id, amount, particulars=None):
 def notify_admin_payment_recorded(society_id, amount, particulars=None, exclude_user_id=None):
     """Let admins know a payment was recorded (e.g. by security at the gate)."""
     notify_kpi_update(society_id, "financials")
-    targets = get_notification_targets(society_id, roles=["admin"], exclude_user_id=exclude_user_id)
+    targets = get_notification_targets(society_id, roles=["admin", "accountant"], exclude_user_id=exclude_user_id)
     if not targets:
         return 0, 0
     body = f"₹{money(amount):,.2f} recorded" + (f" — {particulars}" if particulars else "")
-    return send_bulk_push(targets, "💰 Payment Recorded", body, url="/dashboard/financials", society_id=society_id)
+    return send_bulk_push(targets, "💰 Payment Recorded", body, url="/dashboard", society_id=society_id)
+
+
+def get_verifier_targets(society_id, officer_only=False, exclude_user_id=None):
+    """Who can verify a payment: admins and accountants, or - for a receipt on an office-bearer's own flat - the
+    treasurer, secretary and joint secretary currently in office."""
+    try:
+        from database.db_manager import db
+        if officer_only:
+            rows = db._execute(
+                "SELECT DISTINCT o.user_id AS id FROM committee_offices o JOIN users u ON u.id = o.user_id AND u.active "
+                "WHERE o.society_id = :sid AND o.status = 'active' AND o.term_start <= CURRENT_DATE "
+                "AND (o.term_end IS NULL OR o.term_end >= CURRENT_DATE) "
+                "AND o.office_code IN ('treasurer', 'secretary', 'joint_secretary') AND o.user_id IS NOT NULL",
+                {"sid": society_id}, fetch_all=True) or []
+            ids = [r["id"] for r in rows]
+        else:
+            ids = get_notification_targets(society_id, roles=["admin", "accountant"])
+        return [i for i in ids if i and i != exclude_user_id]
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"get_verifier_targets error: {e}")
+        _report_problem("Could not look up who should verify this payment.", society_id=society_id)
+        return []
+
+
+def notify_cash_handover(society_id, guard_name, shift_label, declared, expected, exclude_user_id=None):
+    """A guard has declared the cash in hand for a shift: tell the admins, flagging a mismatch."""
+    notify_kpi_update(society_id, "dashboard")
+    targets = get_notification_targets(society_id, roles=["admin"], exclude_user_id=exclude_user_id)
+    if not targets:
+        return 0, 0
+    same = money(declared) == money(expected)
+    body = (f"{guard_name or 'A guard'} handed over ₹{money(declared):,.2f} for {shift_label}"
+            + ("." if same else f" (expected ₹{money(expected):,.2f}) — please check."))
+    return send_bulk_push(targets, "💵 Cash hand-over" if same else "⚠️ Cash hand-over differs", body,
+                          url="/dashboard", society_id=society_id)
+
+
+def notify_owner_payment_reported(society_id, flat, amount, mode=None, reference=None, officer_only=False,
+                                  exclude_user_id=None):
+    """Tell the people who can verify that an owner has reported a payment, so it does not wait unseen.
+
+    Nothing has been received yet: this is a request to verify, not a receipt. For an office-bearer's own flat only
+    the treasurer / secretary / joint secretary are told (an ordinary admin could not verify it)."""
+    notify_kpi_update(society_id, "dashboard")
+    targets = get_verifier_targets(society_id, officer_only=officer_only, exclude_user_id=exclude_user_id)
+    if not targets:
+        return 0, 0
+    how = f" by {str(mode).upper()}" if mode else ""
+    ref = f" (ref {reference})" if reference else ""
+    body = f"{flat or 'An owner'} reported ₹{money(amount):,.2f}{how}{ref}. Open To Do Tasks to verify it."
+    return send_bulk_push(targets, "💰 Payment to verify", body, url="/dashboard", society_id=society_id)
 
 
 def notify_dues_overdue(user_id, amount):

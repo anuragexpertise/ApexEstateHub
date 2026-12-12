@@ -95,6 +95,9 @@ _PORTAL_PERMS: dict[tuple[str, str], set[str]] = {
     # create a new society or delete/expire the row they belong to. Master
     # retains full control via ("master","societies") below.
     ("admin", "societies"):    {"view", "edit"},
+    # To Do Tasks: everybody sees their own list (the database function returns only what they can act on)
+    ("apartment", "todo_tasks"): {"view"},
+    ("security", "todo_tasks"):  {"view"},
     ("admin", "receivables"):  {"view"},
     ("admin", "payables"):     {"view", "edit"},   # edit = Shift Fraction only (see _save_payable_shift_fraction)
     ("admin","gate_logs"):     {"view"},
@@ -9214,3 +9217,80 @@ def render_fund_management_card(
         header,
         body,
     ], style={"borderRadius": "16px", "border": f"1px solid {color}22", "boxShadow": f"0 10px 30px {color}18", "overflow": "hidden"})
+
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# TO DO TASKS — the reject form and the guard's cash hand-over form
+# ════════════════════════════════════════════════════════════════════════════
+
+def _td_row(label, control, hint=None):
+    return dbc.Row([
+        dbc.Col(dbc.Label(label, style={"fontSize": "12px", "fontWeight": "500", "color": "#555"}), width=5,
+                style={"paddingTop": "6px"}),
+        dbc.Col([control, html.Div(hint, style={"fontSize": "11px", "color": "#7d8ea3", "marginTop": "4px"})
+                 if hint else None], width=7),
+    ], className="mb-2")
+
+
+def _td_shell(title, icon, color, subtitle, rows, submit):
+    return html.Div([
+        html.Div([
+            html.Div(html.I(className=f"fas {icon}", style={"color": "#fff", "fontSize": "16px"}),
+                     style={"width": "38px", "height": "38px", "borderRadius": "10px",
+                            "background": f"linear-gradient(135deg,{color},{color}aa)", "display": "flex",
+                            "alignItems": "center", "justifyContent": "center", "marginRight": "12px"}),
+            html.Div([html.Strong(title, style={"fontSize": "14px"}),
+                      html.Div(subtitle, style={"fontSize": "11px", "color": "#7d8ea3"})]),
+        ], style={"display": "flex", "alignItems": "center", "padding": "12px 16px",
+                  "background": f"linear-gradient(135deg,{color}18,rgba(255,255,255,0.95))"}),
+        html.Div([*rows, submit], style={"padding": "16px"}),
+    ], style={"borderRadius": "16px", "border": f"1px solid {color}22", "boxShadow": f"0 10px 30px {color}18",
+              "overflow": "hidden", "maxWidth": "560px"})
+
+
+def render_todo_reject_card(prefill: dict) -> html.Div:
+    """Reject a payment that is waiting to be verified. A reason is required; a bounce penalty is offered only for an
+    owner's payment (it becomes a charge on the flat)."""
+    prefill = prefill or {}
+    owner_payment = str(prefill.get("title") or "").lower().startswith("verify owner payment")
+    entity = "todo_reject"
+    rows = [
+        dcc.Input(id={"type": "form-field", "entity": entity, "field": "task_key"}, type="hidden",
+                  value=str(prefill.get("task_key") or "")),
+        _td_row("Reason *", dbc.Textarea(id={"type": "form-field", "entity": entity, "field": "reason"}, value="", rows=3,
+                                          placeholder="Why is this payment being rejected?",
+                                          style={"fontSize": "13px", "borderRadius": "10px"})),
+    ]
+    if owner_payment:
+        rows.append(_td_row("Bounce penalty ₹ (optional)", dbc.Input(
+            id={"type": "form-field", "entity": entity, "field": "penalty_amount"}, type="number", min=0, step=0.01,
+            value="", placeholder="0", style={"fontSize": "13px", "borderRadius": "10px"}),
+            "Charged to the flat as a new bill. It cannot be more than the amount claimed."))
+    submit = dbc.Button([html.I(className="fas fa-times me-2"), "Reject payment"],
+                        id={"type": "form-submit", "entity": entity, "card_id": "form_todo_reject"}, n_clicks=0,
+                        color="danger", className="mt-3 w-100", style={"borderRadius": "12px", "fontWeight": "700"})
+    return _td_shell("Reject payment", "fa-times", "#d9534f", str(prefill.get("detail") or ""), rows, submit)
+
+
+def render_cash_handover_card(prefill: dict) -> html.Div:
+    """A guard hands over the cash collected on a shift. The guard counts it and declares the amount; the expected
+    total is deliberately not shown here, so the comparison is a real check and not an echo."""
+    from datetime import date as _date
+    prefill = prefill or {}
+    entity = "cash_handover"
+    rows = [
+        _td_row("Shift date *", dbc.Input(id={"type": "form-field", "entity": entity, "field": "shift_date"}, type="date",
+                                           value=str(prefill.get("shift_date") or _date.today().isoformat())[:10],
+                                           style={"fontSize": "13px", "borderRadius": "10px"})),
+        _td_row("Cash in hand ₹ *", dbc.Input(id={"type": "form-field", "entity": entity, "field": "declared_cash"},
+                                               type="number", min=0, step=0.01, value="", placeholder="Count it, then enter it",
+                                               style={"fontSize": "13px", "borderRadius": "10px"}),
+                "Enter 0 if you took no cash."),
+        _td_row("Note", dbc.Textarea(id={"type": "form-field", "entity": entity, "field": "note"}, value="", rows=2,
+                                      style={"fontSize": "13px", "borderRadius": "10px"})),
+    ]
+    submit = dbc.Button([html.I(className="fas fa-hand-holding-usd me-2"), "Hand over"],
+                        id={"type": "form-submit", "entity": entity, "card_id": "form_cash_handover_new"}, n_clicks=0,
+                        color="primary", className="mt-3 w-100", style={"borderRadius": "12px", "fontWeight": "700"})
+    return _td_shell("Hand over cash", "fa-hand-holding-usd", "#1d74d8", str(prefill.get("detail") or ""), rows, submit)

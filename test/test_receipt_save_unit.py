@@ -37,7 +37,10 @@ auth_mod = types.ModuleType("app.security.authorization")
 auth_mod.Cap = types.SimpleNamespace(FINANCE_RECEIPT_PREPARE="finance.receipt.prepare")
 for n, m in (("app", types.ModuleType("app")), ("app.security", types.ModuleType("app.security")), ("app.security.service_guard", audit_mod), ("app.security.authorization", auth_mod)):
     sys.modules[n] = m
-ns = dict(Decimal=Decimal, datetime=datetime, dt_date=dt_date, log=logging.getLogger("t"),
+import importlib.util
+_mi_spec = importlib.util.spec_from_file_location("money_input_for_unit", ROOT / "app/services/money_input.py")
+_mi = importlib.util.module_from_spec(_mi_spec); _mi_spec.loader.exec_module(_mi)
+ns = dict(Decimal=Decimal, datetime=datetime, dt_date=dt_date, log=logging.getLogger("t"), validate_amount=_mi.validate_amount,
           D=lambda v: Decimal(str(v)),
           get_current_user_id=lambda: 5, get_current_user_role=lambda: state["role"],
           _clean_pg_error=lambda e: str(e), _notify_receipt_saved=lambda *a, **k: None,
@@ -83,6 +86,12 @@ res += [run("too-long particulars", False, "too long", particulars="x"*501)]
 res += [run("too-long utr", False, "too long", mode="upi", transaction_id="x"*256)]
 res += [run("client user_id mismatch", False, "does not match", user_id=999)]
 res += [run("role not permitted for security", False, "not permitted", mutate=lambda db: state.update(role="security"), role="deposits")]
+res += [run("security may not record a security payer", False, "not permitted", mutate=lambda db: state.update(role="security"), role="security")]
+res += [run("security may record a flat's payment", True, mutate=lambda db: state.update(role="security"), role="apartment")]
+res += [run("security may record a vendor's payment", True, mutate=lambda db: state.update(role="security"), role="vendor", entity_id=4)]
+res += [run("security may record a visitor", True, mutate=lambda db: state.update(role="security"), role="other", source_reference="R. Sharma")]
+res += [run("zero refused", False, "> 0", amount="0")]
+res += [run("amount above the column maximum", False, "cannot exceed", amount="100000000")]
 # audit failure shows warning but still saves
 db = FakeDB(); state["audit"] = False; state["role"] = "admin"
 ok, msg, rid = f(db, dict(amount="100", acc_id=7, particulars="x", entity_id=3, role="apartment", mode="cash", receipt_date=today), 1)

@@ -26,6 +26,7 @@ from app.utils.ux_toasts import error_toast
 
 _KPI_PORTAL_ENTRIES: list[tuple[str, str, str, str]] = [
     # ADMIN PORTAL - Dashboard tab
+    ("kpi_todo_tasks", "admin", "dashboard", "Tasks"),
     ("kpi_apartments_total", "admin", "dashboard", "Apartments"),
     ("kpi_apartments_dues", "admin", "dashboard", "Apartments"),
     ("kpi_vendors_total", "admin", "dashboard", "Vendors"),
@@ -117,6 +118,7 @@ _KPI_PORTAL_ENTRIES: list[tuple[str, str, str, str]] = [
     ("kpi_societies_unlimited", "master", "dashboard", "Master"),
     ("kpi_societies_expiring_soon", "master", "dashboard", "Master"),
     # APARTMENT PORTAL - Dashboard
+    ("kpi_todo_tasks", "apartment", "dashboard", "Tasks"),
     ("kpi_apartments_dues", "apartment", "dashboard", "Account"),
     ("kpi_concerns_not_closed", "apartment", "dashboard", "Concerns"),
     ("kpi_events_total", "apartment", "dashboard", "Events"),
@@ -163,6 +165,7 @@ _KPI_PORTAL_ENTRIES: list[tuple[str, str, str, str]] = [
     ("kpi_concerns_assigned", "vendor", "concerns", "Concerns"),
     ("kpi_concerns_resolved", "vendor", "concerns", "Concerns"),
     # SECURITY - Dashboard
+    ("kpi_todo_tasks", "security", "dashboard", "Tasks"),
     ("kpi_apartments_total", "security", "dashboard", "Users"),
     ("kpi_vendors_total", "security", "dashboard", "Users"),
     ("kpi_security_total", "security", "dashboard", "Users"),

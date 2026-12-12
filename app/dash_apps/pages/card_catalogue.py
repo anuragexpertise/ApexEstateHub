@@ -110,6 +110,18 @@ KPI_CARDS = {
         "icon": "fa-hand-point-down", "color": "#0ea5a8",
         "title": "Advance Credits", "group": "Financials",
     },
+    # Personal: the count comes from fn_todo_tasks(society, user) through the scoped override in
+    # card_catalogue_callbacks.py; this query is only the safe default and never runs for a signed-in user.
+    "kpi_todo_tasks": {
+        "query": """
+            SELECT COUNT(*) AS v
+            FROM receipts
+            WHERE society_id=%s AND FALSE
+        """,
+        "params": 1, "format": "number",
+        "icon": "fa-list-check", "color": "#e59620",
+        "title": "To Do Tasks", "group": "Tasks",
+    },
     "kpi_receipts_pending": {
         "query": """
             SELECT COUNT(*) AS v
@@ -1157,6 +1169,7 @@ DEFAULT_LAYOUTS = {
     },
     "admin": {
         "dashboard": [
+            "kpi_todo_tasks",
             "kpi_apartments_dues",
             "kpi_vendors_passes",
             "kpi_security_on_duty",
@@ -1244,6 +1257,7 @@ DEFAULT_LAYOUTS = {
     },
     "owner": {
         "dashboard": [
+            "kpi_todo_tasks",
             "kpi_my_pending_dues",
             "kpi_my_overdue_dues",
             "kpi_advance_credits",
@@ -1353,6 +1367,7 @@ DEFAULT_LAYOUTS = {
         # (shell_callbacks.py maps /security-users -> tab "dashboard").
         # Kept as a dedicated on-duty/off-duty roster set per request.
         "dashboard": [
+            "kpi_todo_tasks",
             "kpi_security_total",
             "kpi_security_on_duty",
             "kpi_security_off_duty",
