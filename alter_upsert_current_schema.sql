@@ -28764,7 +28764,7 @@ BEGIN
                      AND b.status IN ('staged', 'reviewed')
                      AND l.bank_acc_id = r.acc_id
                      AND (l.review_status IN ('pending', 'fuzzy_candidate')
-                          OR (l.counter_acc_id IS NULL AND l.review_status <> 'rejected' AND l.review_status <> 'auto_matched'))) THEN
+                          OR (l.counter_acc_id IS NULL AND l.review_status <> 'rejected'))) THEN
             RETURN FALSE;
         END IF;
         -- Batch periods must chain without holes from p_from to p_to - 1.
@@ -28909,6 +28909,10 @@ RETURNS TEXT LANGUAGE plpgsql AS $$
     v_hist_posted  INT := 0;
     v_seed_fy      INT;
     v_seed_last_fy INT;
+    v_seed_surplus NUMERIC;
+    v_acs_close    NUMERIC;
+    v_acs_id       INT;
+    v_acs_side     VARCHAR(2);
     r              RECORD;
     b              RECORD;
     ob             RECORD;
@@ -29092,9 +29096,23 @@ BEGIN
                           - CASE WHEN EXTRACT(MONTH FROM (v_control_date - 1))::INT < 4 THEN 1 ELSE 0 END
                           + CASE WHEN EXTRACT(MONTH FROM v_control_date) = 4
                                   AND EXTRACT(DAY FROM v_control_date) = 1 THEN 1 ELSE 0 END;
+        SELECT a.id, a.drcr_account INTO v_acs_id, v_acs_side
+          FROM accounts a WHERE a.society_id = p_society_id AND a.tab_name = 'ACS' ORDER BY a.id LIMIT 1;
         FOR v_seed_fy IN SELECT gs FROM generate_series(v_fy + 1, v_seed_last_fy) gs LOOP
+            -- Closing position of every account for FY v_seed_fy - 1, in each account's own direction.
+            -- Income and expense accounts (everything under the Inc / Exp roots) are NOT carried
+            -- forward: their net result for the year closes into Accumulated Surplus (ACS) so the new
+            -- year's income statement starts at nil and the opening position still balances.
+            v_seed_surplus := 0;
+            v_acs_close := 0;
             FOR r IN
+                WITH RECURSIVE nom AS (
+                    SELECT n.id FROM accounts n WHERE n.society_id = p_society_id AND n.tab_name IN ('Inc', 'Exp')
+                    UNION
+                    SELECT c.id FROM accounts c JOIN nom ON c.parent_account_id = nom.id WHERE c.society_id = p_society_id
+                )
                 SELECT a.id AS acc_id, a.drcr_account AS side,
+                       (a.id IN (SELECT nom.id FROM nom)) AS is_nominal,
                        COALESCE((SELECT CASE WHEN bf.drcr_bf = a.drcr_account THEN bf.bf_amount
                                              ELSE -bf.bf_amount END
                                    FROM brought_forward bf
@@ -29110,7 +29128,11 @@ BEGIN
                   FROM accounts a
                  WHERE a.society_id = p_society_id
             LOOP
-                IF r.closing <> 0 THEN
+                IF r.is_nominal THEN
+                    v_seed_surplus := v_seed_surplus + CASE WHEN r.side = 'Cr' THEN r.closing ELSE -r.closing END;
+                ELSIF r.acc_id = v_acs_id THEN
+                    v_acs_close := r.closing;   -- posted after the loop, with the year's surplus added
+                ELSIF r.closing <> 0 THEN
                     INSERT INTO brought_forward (society_id, financial_year, acc_id, drcr_bf, bf_amount, remarks, is_auto_calculated)
                     VALUES (p_society_id, v_seed_fy, r.acc_id,
                             CASE WHEN r.closing >= 0 THEN r.side ELSE CASE r.side WHEN 'Dr' THEN 'Cr' ELSE 'Dr' END END,
@@ -29120,6 +29142,23 @@ BEGIN
                                   remarks = EXCLUDED.remarks, updated_at = NOW(), is_auto_calculated = FALSE;
                 END IF;
             END LOOP;
+            IF v_acs_id IS NULL THEN
+                IF v_seed_surplus <> 0 THEN
+                    RAISE EXCEPTION 'Cannot carry the year result forward: this society has no Accumulated Surplus (ACS) account. Activation rolled back.'
+                        USING ERRCODE = 'check_violation';
+                END IF;
+            ELSE
+                v_acs_close := v_acs_close + v_seed_surplus;
+                IF v_acs_close <> 0 THEN
+                    INSERT INTO brought_forward (society_id, financial_year, acc_id, drcr_bf, bf_amount, remarks, is_auto_calculated)
+                    VALUES (p_society_id, v_seed_fy, v_acs_id,
+                            CASE WHEN v_acs_close >= 0 THEN v_acs_side ELSE CASE v_acs_side WHEN 'Dr' THEN 'Cr' ELSE 'Dr' END END,
+                            ABS(v_acs_close), 'Seeded at activation from historical import (includes the year result)', FALSE)
+                    ON CONFLICT (society_id, financial_year, acc_id)
+                    DO UPDATE SET drcr_bf = EXCLUDED.drcr_bf, bf_amount = EXCLUDED.bf_amount,
+                                  remarks = EXCLUDED.remarks, updated_at = NOW(), is_auto_calculated = FALSE;
+                END IF;
+            END IF;
         END LOOP;
         FOR hb IN SELECT * FROM fn_history_tie_out(p_society_id) LOOP
             -- Ledger balance = seeded BF opening at v_fy (in the account's own direction)
@@ -29130,9 +29169,7 @@ BEGIN
                            JOIN accounts a ON a.id = bf.acc_id AND a.society_id = bf.society_id
                           WHERE bf.society_id = p_society_id AND bf.acc_id = hb.bank_acc_id
                             AND bf.financial_year = v_fy), 0)
-               + COALESCE((SELECT CASE WHEN a.drcr_account = 'Cr'
-                                       THEN SUM(CASE WHEN t.entry_side = 'Cr' THEN t.amount ELSE -t.amount END)
-                                       ELSE SUM(CASE WHEN t.entry_side = 'Dr' THEN t.amount ELSE -t.amount END) END
+               + COALESCE((SELECT SUM(CASE WHEN t.entry_side = a.drcr_account THEN t.amount ELSE -t.amount END)
                              FROM transactions t
                              JOIN accounts a ON a.id = t.acc_id AND a.society_id = t.society_id
                             WHERE t.society_id = p_society_id AND t.acc_id = hb.bank_acc_id

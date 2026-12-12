@@ -551,6 +551,48 @@ def register_onboarding_wizard_callbacks(app):
             })
         return rows
 
+    def _hist_summary_html(sid):
+        """Per-account coverage bar and tie-out figures (same numbers the Annex C controls use)."""
+        from app.services import history_import_service as hist
+        calc, bf_on, draft_ctl = hist.gap_dates(sid)
+        control = draft_ctl or bf_on
+        try:
+            from app.services import onboarding_service as _ob
+            bf_rows = ((_ob.load_draft(sid).get("brought_forward") or {}).get("rows")) or []
+            summary = hist.panel_summary(sid, calc, control, bf_rows)
+        except Exception:  # noqa: BLE001 - the panel must still render if the summary cannot be computed
+            return None
+        if not summary:
+            return None
+
+        def _amt(v):
+            return "-" if v is None else f"{v:,.2f}"
+        rows = []
+        for a in summary["accounts"]:
+            ok = a["passed"] and a["coverage_pct"] >= 100
+            rows.append(html.Tr([
+                html.Td(f"#{a['acc_id']}"),
+                html.Td(dbc.Progress(value=a["coverage_pct"], label=f"{a['coverage_pct']}%", style={"minWidth": "110px"},
+                                     color="success" if a["coverage_pct"] >= 100 else "warning")),
+                html.Td(_amt(a["opening"]), className="text-end"),
+                html.Td(_amt(a["movements"]), className="text-end"),
+                html.Td(_amt(a["closing"]), className="text-end"),
+                html.Td(_amt(a["difference"]), className="text-end " + ("text-success" if ok else "text-danger")),
+            ]))
+        table = dbc.Table([html.Thead(html.Tr([html.Th(h) for h in
+                          ("Account", "Coverage", "Opening", "Movements", "Statement closing", "Difference")])),
+                           html.Tbody(rows)], size="sm", bordered=True, className="mb-1")
+        notes = []
+        if summary["gaps"]:
+            notes.append(html.Div([html.Div(g) for g in summary["gaps"][:4]], className="text-danger"))
+        if summary["unreviewed"]:
+            notes.append(html.Div(f"{summary['unreviewed']} line(s) still need review or a counter account.",
+                                  className="text-danger"))
+        if summary["ok"]:
+            notes.append(html.Div("Coverage, review and tie-out all pass; this step will not block sealing.",
+                                  className="text-success"))
+        return html.Div([html.Strong("Tie-out summary"), table, *notes], className="mt-2")
+
     def _hist_batches_html(sid):
         from app.services import history_import_service as hist
         batches = hist.list_batches(sid)
@@ -562,6 +604,9 @@ def register_onboarding_wizard_callbacks(app):
                 f"Account #{b['bank_acc_id']} ({b['source']}) {str(b['period_from'])[:10]}.."
                 f"{str(b['period_to'])[:10]} — {b['row_count']} line(s), {b['status']}",
                 className="text-danger" if b["status"] in ("superseded", "rejected") else ""))
+        summary = _hist_summary_html(sid)
+        if summary is not None:
+            lines.append(summary)
         return html.Div(lines)
 
     def _hist_rule_html(sid, bf_as_on_val, control_val):
