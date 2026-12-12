@@ -90,6 +90,8 @@ EstateHub — comprehensive demo/seed data.
 Usage
 -----
     python3 database/seed.py                   # standalone run
+    python3 database/seed.py --list-societies  # show the seedable societies and their demo_data folders
+    python3 database/seed.py --society apple_farms[,history_demo]   # choose which societies to seed (or 'all')
     python3 database/seed.py --history-demo    # also seed society 2: a SETUP-DRAFT society with a historical
                                                # import staged for review (see seed_history_demo_society)
     python3 database/seed.py --apple-farms     # also seed 'Apple Farms': an ACTIVE society with ZERO balances as of
@@ -3700,7 +3702,11 @@ def _history_line_hash(society_id, bank_acc_id, txn_date, signed_amount, referen
 def seed_history_demo_society(cur, conn) -> int:
     """Create society HISTORY_DEMO_SOCIETY_ID in 'setup draft' with a staged historical SBI statement. Idempotent."""
     sid = HISTORY_DEMO_SOCIETY_ID
-    if _one(cur, "SELECT 1 FROM societies WHERE id = %s", (sid,)):
+    clash = _one(cur, "SELECT name FROM societies WHERE id = %s", (sid,))
+    if clash and not clash["name"].startswith("Lotus Heights"):
+        raise SystemExit(f"Society id={sid} is already '{clash['name']}'; the history demo needs id {sid}. "
+                         f"Seed it BEFORE other optional societies (it is ordered first when both are chosen).")
+    if clash:
         print(f"  · History demo society id={sid} already exists — skipped.")
         return sid
     cur.execute(
@@ -3955,7 +3961,7 @@ def seed_apple_farms(cur, conn) -> int:
 
     # Images from demo_data/Apple_Farms: copied flat into app/assets/<id>/ (get_image_url serves bare names from there),
     # and every photo / ID proof / logo / licence / signature column is pointed at its bare file name.
-    src_dir = REPO_ROOT / "demo_data" / "Apple_Farms"
+    src_dir = REPO_ROOT / "demo_data" / "Apple_Farms"   # SEED_SOCIETIES["apple_farms"]["folder"]
     dest = ASSET_ROOT / str(sid)
     dest.mkdir(parents=True, exist_ok=True)
     copied = 0
@@ -4216,25 +4222,71 @@ def run_seed(conn):
             conn.close()
 
 
+# Societies the seed can create. Sunrise (society 1) is the base seed and always runs: the global reference data
+# (roles, legal regimes, rules) and every audit hang off it. The others are opt-in, chosen with --society.
+# Each society's images/documents live in demo_data/<folder>/ (None = the society needs no files).
+DEMO_DATA_DIR = REPO_ROOT / "demo_data"
+SEED_SOCIETIES = {
+    "sunrise":      {"label": "Sunrise Residency (society 1, always seeded)", "folder": "Sunrise", "seeder": None},
+    "history_demo": {"label": "History Demo: setup-draft society with a staged historical bank statement",
+                     "folder": None, "seeder": seed_history_demo_society},
+    "apple_farms":  {"label": "Apple Farms: active, zero balances today, UP_AOA_2010", "folder": "Apple_Farms",
+                     "seeder": seed_apple_farms},
+}
+
+
+def _parse_society_choice(raw) -> list:
+    """['apple_farms,history_demo'] / ['all'] -> validated, ordered list of opt-in society keys. Raises SystemExit on typos."""
+    optional = [k for k, v in SEED_SOCIETIES.items() if v["seeder"]]
+    keys = []
+    for item in raw or []:
+        for k in (x.strip().lower().replace("-", "_") for x in item.split(",") if x.strip()):
+            if k == "all":
+                keys += optional
+            elif k == "sunrise":
+                continue
+            elif k in optional:
+                keys.append(k)
+            else:
+                raise SystemExit(f"Unknown society '{k}'. Choose from: sunrise, {', '.join(optional)}, all "
+                                 f"(see --list-societies).")
+    return [k for k in optional if k in keys]      # registry order: history_demo (fixed id 2) before apple_farms
+
+
+def _check_demo_files(keys):
+    """Every selected society's demo_data folder must exist before anything is written."""
+    for k in ["sunrise", *keys]:
+        folder = SEED_SOCIETIES[k]["folder"]
+        if folder and not (DEMO_DATA_DIR / folder).is_dir():
+            raise SystemExit(f"demo_data/{folder}/ is missing - the files for '{k}' must be present there.")
+
+
 def main():
     parser = argparse.ArgumentParser(description="EstateHub demo data seed")
-    parser.add_argument("--history-demo", action="store_true",
-                        help="also seed society 2: a setup-draft society with a historical bank statement staged "
-                             "for review (Historical Upload); the default seed is unchanged without this flag")
-    parser.add_argument("--apple-farms", action="store_true",
-                        help="also seed 'Apple Farms': an active society with zero balances as of today, "
-                             "for trying receipts and expenses from scratch")
+    parser.add_argument("--society", action="append", metavar="NAME[,NAME]",
+                        help="also seed these societies after Sunrise: " + ", ".join(
+                            k for k, v in SEED_SOCIETIES.items() if v["seeder"]) + ", or all")
+    parser.add_argument("--list-societies", action="store_true", help="list the seedable societies and exit")
+    parser.add_argument("--history-demo", action="store_true", help="same as --society history_demo")
+    parser.add_argument("--apple-farms", action="store_true", help="same as --society apple_farms")
     args = parser.parse_args()
+    if args.list_societies:
+        for k, v in SEED_SOCIETIES.items():
+            where = f"demo_data/{v['folder']}/" if v["folder"] else "(no files)"
+            print(f"  {k:13} {where:26} {v['label']}")
+        return
+    keys = _parse_society_choice((args.society or []) + (["history_demo"] if args.history_demo else [])
+                                 + (["apple_farms"] if args.apple_farms else []))
+    _check_demo_files(keys)
     conn = get_conn()
     print("  ✓ Connected to Aiven PostgreSQL")
     run_seed(conn)                      # closes `conn`
-    for wanted, seeder in ((args.history_demo, seed_history_demo_society), (args.apple_farms, seed_apple_farms)):
-        if wanted:
-            conn = get_conn()
-            try:
-                seeder(conn.cursor(), conn)
-            finally:
-                conn.close()
+    for k in keys:
+        conn = get_conn()
+        try:
+            SEED_SOCIETIES[k]["seeder"](conn.cursor(), conn)
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":
