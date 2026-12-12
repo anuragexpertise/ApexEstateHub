@@ -3953,29 +3953,40 @@ def seed_apple_farms(cur, conn) -> int:
         logins.append(("security", email, password, f"{shift} shift"))
     conn.commit()
 
-    # Images: society logo etc. and each office-bearer's signature, copied under this society's asset folder.
+    # Images from demo_data/Apple_Farms: copied flat into app/assets/<id>/ (get_image_url serves bare names from there),
+    # and every photo / ID proof / logo / licence / signature column is pointed at its bare file name.
+    src_dir = REPO_ROOT / "demo_data" / "Apple_Farms"
     dest = ASSET_ROOT / str(sid)
     dest.mkdir(parents=True, exist_ok=True)
     copied = 0
-    def put(src_rel, name):
+    def put(rel):
         nonlocal copied
-        src = DEMO_IMAGE_DIR / src_rel
-        if src.is_file():
-            shutil.copyfile(src, dest / name)
-            copied += 1
-            return True
-        return False
-    for col, (src_rel, name) in SOCIETY_IMAGE_FILES.items():
-        if put(src_rel, name):
-            cur.execute(f"UPDATE societies SET {col} = %s WHERE id = %s", (name, sid))
+        shutil.copyfile(src_dir / rel, dest / Path(rel).name)
+        copied += 1
+        return Path(rel).name
+    for col, rel in (("logo", "apple_farms_logo.png"), ("login_background", "apple_farms_bk.webp"),
+                     ("payment_qr", "apple_farms_qr.png"), ("secretary_sign", "secretary_signature.png")):
+        cur.execute(f"UPDATE societies SET {col} = %s WHERE id = %s", (put(rel), sid))
     wcm = 0
-    for i, (flat, *_r, office) in enumerate(APPLE_FARMS_APARTMENTS, start=1):
+    for i, (flat, owner, *_r, office) in enumerate(APPLE_FARMS_APARTMENTS, start=1):
         if office == "working_committee_member":
             wcm += 1
-            put(f"signatures/committee_{wcm}.png", f"sig_{office}_{i}.png")
+            sig = put(f"signatures/committee_{wcm}.png")
         else:
-            put(OFFICE_SIGNATURE_FILES[office], f"sig_{office}_{i}.png")
+            sig = put(f"signatures/{office}.png")
+        cur.execute("UPDATE committee_offices SET signature_image=%s WHERE society_id=%s AND user_id="
+                    "(SELECT id FROM users WHERE email=%s) AND status='active'", (sig, sid, f"owner{i}@applefarms.com"))
+        cur.execute("UPDATE apartments SET owner_photo=%s, id_proof=%s WHERE society_id=%s AND flat_number=%s",
+                    (put(f"photos/owner_{flat}.jpg"), put(f"id_proofs/owner_{flat}.jpg"), sid, flat))
+    for v in APPLE_FARMS_VENDORS:
+        slug = _slug(v[0])
+        cur.execute("UPDATE vendors SET logo=%s, license=%s, photo=%s WHERE society_id=%s AND business_name=%s",
+                    (put(f"logos/{slug}.png"), put(f"licenses/{slug}.pdf"), put(f"photos/{_slug(v[1])}.jpg"), sid, v[0]))
+    for g in APPLE_FARMS_GUARDS:
+        cur.execute("UPDATE security_staff SET photo=%s, id_proof=%s WHERE society_id=%s AND name=%s",
+                    (put(f"photos/{_slug(g[0])}.jpg"), put(f"id_proofs/{_slug(g[0])}.jpg"), sid, g[0]))
     conn.commit()
+    print(f"  ✓ Images: {copied} file(s) copied to app/assets/{sid}/")
 
     cur.execute("SELECT fn_backfill_undivided_interest(%s)", (sid,))
     # Billing basis from today: 3.00 per sq ft per month for flats, due on the 5th.
