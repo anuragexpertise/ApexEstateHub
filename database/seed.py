@@ -89,8 +89,10 @@ EstateHub — comprehensive demo/seed data.
 
 Usage
 -----
-    python3 database/seed.py               # standalone run
-    python3 database/migrate.py --seed     # migrate.py delegates here
+    python3 database/seed.py                   # standalone run
+    python3 database/seed.py --history-demo    # also seed society 2: a SETUP-DRAFT society with a historical
+                                               # import staged for review (see seed_history_demo_society)
+    python3 database/migrate.py --seed         # migrate.py delegates here
 """
 
 import os
@@ -100,6 +102,7 @@ import logging
 import random
 import string
 import argparse
+import hashlib
 from datetime import date, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -3628,6 +3631,132 @@ def seed_annex_c_for_society1(cur, conn, society_id: int) -> None:
     print(f"  ✓ Sealed Annex C for society 1 FY 2026 (arrears ₹{arrears_total})")
 
 
+# ═════════════════════════════════════════════════════════════════════════════
+# HISTORICAL UPLOAD DEMO (opt-in: python3 database/seed.py --history-demo)
+# ═════════════════════════════════════════════════════════════════════════════
+# Society 1 is an ACTIVE society, and the historical import is a pre-activation step, so it gets its own society:
+# one in 'setup draft' whose calculation start (1 Apr 2025) is a year before its Brought Forward control date
+# (1 Apr 2026). One SBI statement for the whole gap is already staged. Every line ties out and coverage is 100%, but
+# four lines still need an admin (two with no counter account, two fuzzy candidates), so the Annex C
+# `history_reviewed` control blocks sealing until they are reviewed in the Setup Wizard.
+
+HISTORY_DEMO_SOCIETY_ID = 2
+HISTORY_DEMO_ADMIN = {"email": "histadmin@srr.com", "password": "HistAdmin@2024", "name": "History Demo Admin"}
+HISTORY_DEMO_CALC_START = date(2025, 4, 1)
+HISTORY_DEMO_CONTROL = date(2026, 4, 1)          # Brought Forward control date: the end (exclusive) of the gap
+HISTORY_DEMO_FY = 2025
+HISTORY_DEMO_OPENING = {"SBI": 100000.00, "SinkFund": 40000.00, "CapAc": 60000.00}   # opening AT calc_start
+# (txn_date, description, debit, credit, reference_no, counter tab_name | None, review_status)
+HISTORY_DEMO_LINES = (
+    (date(2025, 4, 8),   "Maintenance collected Apr",         None,    21000.00, "UTR2504081", "IncOther", "assigned"),
+    (date(2025, 5, 12),  "Plumber - overhead tank repair",    3500.00, None,     "CHQ000412",  "RM",       "assigned"),
+    (date(2025, 6, 20),  "Electricity bill - common areas",   6200.00, None,     "CHQ000418",  "Elec",     "assigned"),
+    (date(2025, 7, 5),   "Maintenance collected Jul",         None,    21000.00, "UTR2507051", "IncOther", "assigned"),
+    (date(2025, 8, 14),  "NEFT 884210 received",              None,    4500.00,  "UTR2508143", None,       "pending"),
+    (date(2025, 9, 2),   "Lift AMC annual",                   9800.00, None,     "CHQ000431",  "RM",       "assigned"),
+    (date(2025, 10, 9),  "Bank charges and SMS alerts",       354.00,  None,     "BNKCHG1009", None,       "pending"),
+    (date(2025, 11, 17), "Maintenance collected Nov",         None,    21000.00, "UTR2511171", "IncOther", "assigned"),
+    (date(2025, 12, 22), "Cheque paid - garden contractor",   2750.00, None,     "CHQ000440",  None,       "fuzzy_candidate"),
+    (date(2026, 1, 28),  "Transfer in - unknown remitter",    None,    1300.00,  "UTR2601283", None,       "fuzzy_candidate"),
+    (date(2026, 2, 25),  "Electricity bill - common areas",   6850.00, None,     "CHQ000452",  "Elec",     "assigned"),
+    (date(2026, 3, 30),  "Interest credited",                 None,    1230.00,  "INT2603301", "IncOther", "assigned"),
+)
+
+
+def _history_line_hash(society_id, bank_acc_id, txn_date, signed_amount, reference_no, description) -> str:
+    """Same digest as app.services.history_import_service.line_hash (test_history_import_seed pins the two together),
+    so a re-upload of this statement is recognised as a duplicate instead of being staged twice."""
+    raw = "|".join([
+        str(society_id), str(bank_acc_id), txn_date.isoformat(), f"{D(signed_amount):.2f}",
+        (reference_no or "").strip().lower(), " ".join(str(description or "").split()).lower(),
+    ])
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def seed_history_demo_society(cur, conn) -> int:
+    """Create society HISTORY_DEMO_SOCIETY_ID in 'setup draft' with a staged historical SBI statement. Idempotent."""
+    sid = HISTORY_DEMO_SOCIETY_ID
+    if _one(cur, "SELECT 1 FROM societies WHERE id = %s", (sid,)):
+        print(f"  · History demo society id={sid} already exists — skipped.")
+        return sid
+    cur.execute(
+        """INSERT INTO societies
+           (id, name, PAN_number, address, state, email, phone, secretary_name, secretary_phone, secretary_email,
+            plan, plan_validity, calc_start_date, duty_hrs, registration_number, onboarding_state)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'setup draft')
+           ON CONFLICT (id) DO NOTHING""",
+        (sid, "Lotus Heights CHS (history demo)", "AAAAA0000A", "Gomti Nagar, Lucknow", "UP",
+         "office@lotusheights.example", "9876500000", "Meera Iyer", "9876500001", "secretary@lotusheights.example",
+         "Free", "2027-12-31", HISTORY_DEMO_CALC_START, "8", "HISTDEMO1"),
+    )
+    conn.commit()
+    _seed_signing_keys(conn, sid)
+    cur.execute("SELECT setval(pg_get_serial_sequence('societies','id'), (SELECT COALESCE(MAX(id),1) FROM societies))")
+    conn.commit()
+    seed_accounts(cur, conn, sid)
+    cur.execute("SELECT id, tab_name FROM accounts WHERE society_id=%s", (sid,))
+    acc = {r["tab_name"]: r["id"] for r in cur.fetchall()}
+
+    adm = HISTORY_DEMO_ADMIN
+    admin_uid = _one(
+        cur,
+        """INSERT INTO users (society_id,email,password_hash,role,login_method,name)
+           VALUES (%s,%s,%s,'admin','password',%s)
+           ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name RETURNING id""",
+        (sid, adm["email"], generate_password_hash(adm["password"]), adm["name"]),
+    )["id"]
+    cur.execute("UPDATE societies SET primary_bank_account_id=%s WHERE id=%s", (acc["SBI"], sid))
+
+    # Setup-wizard draft: opening balances AS AT calc_start, and the control date that makes the gap.
+    bf_rows = [{"acc_id": acc[t], "bf_amount": f"{amt:.2f}", "remarks": "demo opening"}
+               for t, amt in HISTORY_DEMO_OPENING.items()]
+    import json as _json
+    draft = {"brought_forward": {"fy": HISTORY_DEMO_FY, "as_on_date": HISTORY_DEMO_CALC_START.isoformat(),
+                                 "history_to_date": HISTORY_DEMO_CONTROL.isoformat(), "rows": bf_rows,
+                                 "receivables": []}}
+    cur.execute(
+        """INSERT INTO onboarding_declarations (society_id, declaration_json, status, submitted_at)
+           VALUES (%s,%s::jsonb,'submitted',NOW())
+           ON CONFLICT (society_id) DO UPDATE SET declaration_json = EXCLUDED.declaration_json""",
+        (sid, _json.dumps({"bf": {"fy": HISTORY_DEMO_FY, "rows": bf_rows}, "draft": draft})),
+    )
+
+    # The staged statement: one SBI batch covering the whole gap (period_to is inclusive).
+    sbi = acc["SBI"]
+    opening = D(HISTORY_DEMO_OPENING["SBI"])
+    movement = sum(D(c or 0) - D(d or 0) for _d, _x, d, c, _r, _t, _s in HISTORY_DEMO_LINES)
+    closing = opening + movement
+    batch_id = str(_uuid.uuid4())
+    cur.execute(
+        """INSERT INTO onboarding_history_batches
+           (society_id, batch_id, bank_acc_id, source, period_from, period_to, opening_balance, closing_balance,
+            row_count, status, uploaded_by)
+           VALUES (%s,%s,%s,'bank',%s,%s,%s,%s,%s,'staged',%s)""",
+        (sid, batch_id, sbi, HISTORY_DEMO_CALC_START, HISTORY_DEMO_CONTROL - timedelta(days=1), opening, closing,
+         len(HISTORY_DEMO_LINES), admin_uid),
+    )
+    running = opening
+    for txn_date, desc, debit, credit, ref, tab, status in HISTORY_DEMO_LINES:
+        running += D(credit or 0) - D(debit or 0)
+        cur.execute(
+            """INSERT INTO bank_statement_lines
+               (society_id, txn_date, description, debit, credit, reference_no, balance, batch_id, reconciled,
+                bank_acc_id, counter_acc_id, review_status, source, onboarding_history, entry_type, line_hash,
+                uploaded_by)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,FALSE,%s,%s,%s,'bank',TRUE,'journal',%s,%s)""",
+            (sid, txn_date, desc, debit, credit, ref, running, batch_id, sbi, acc[tab] if tab else None, status,
+             _history_line_hash(sid, sbi, txn_date, D(credit or 0) - D(debit or 0), ref, desc), admin_uid),
+        )
+    conn.commit()
+    todo = sum(1 for *_x, tab, st in HISTORY_DEMO_LINES if st != "assigned")
+    print(f"  ✓ History demo society id={sid} in 'setup draft': calc_start {HISTORY_DEMO_CALC_START}, "
+          f"control date {HISTORY_DEMO_CONTROL}")
+    print(f"  ✓ Staged {len(HISTORY_DEMO_LINES)} SBI lines (opening {opening:,.2f} -> closing {closing:,.2f}); "
+          f"{todo} still need review")
+    print(f"  ✓ Admin  {adm['email']}  /  {adm['password']}")
+    return sid
+
+
 def _run_seed_unguarded(conn):
     _validate_seed_constants()
     cur = conn.cursor()
@@ -3832,10 +3961,19 @@ def run_seed(conn):
 
 def main():
     parser = argparse.ArgumentParser(description="EstateHub demo data seed")
-    parser.parse_args()
+    parser.add_argument("--history-demo", action="store_true",
+                        help="also seed society 2: a setup-draft society with a historical bank statement staged "
+                             "for review (Historical Upload); the default seed is unchanged without this flag")
+    args = parser.parse_args()
     conn = get_conn()
     print("  ✓ Connected to Aiven PostgreSQL")
-    run_seed(conn)
+    run_seed(conn)                      # closes `conn`
+    if args.history_demo:
+        conn = get_conn()
+        try:
+            seed_history_demo_society(conn.cursor(), conn)
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":
