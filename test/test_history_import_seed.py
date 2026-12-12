@@ -38,3 +38,13 @@ def test_demo_opening_balances_are_balanced_and_closing_is_positive():
     assert Decimal(str(o["SBI"])) == Decimal(str(o["SinkFund"])) + Decimal(str(o["CapAc"]))
     move = sum(Decimal(str(l[3] or 0)) - Decimal(str(l[2] or 0)) for l in seed.HISTORY_DEMO_LINES)
     assert Decimal(str(o["SBI"])) + move > 0
+
+
+def test_demo_statement_balance_never_goes_negative_on_any_day():
+    """The history demo society must never show a negative balance during the year."""
+    running = Decimal(str(seed.HISTORY_DEMO_OPENING["SBI"]))
+    lowest = running
+    for _d, _desc, debit, credit, _ref, _tab, _st in seed.HISTORY_DEMO_LINES:
+        running += Decimal(str(credit or 0)) - Decimal(str(debit or 0))
+        lowest = min(lowest, running)
+    assert lowest >= 0, lowest

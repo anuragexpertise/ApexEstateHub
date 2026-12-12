@@ -3361,6 +3361,28 @@ def audit_seed_invariants(cur, society_id: int) -> bool:
     else:
         print(f"  ✓ Cash-in-Hand: opening Rs {float(cih['opening']):,.2f}, "
               f"running balance never below Rs {float(cih['lowest']):,.2f}")
+    # Cash in hand must never be negative on ANY day of the year. The check above walks the ledger legs in posting
+    # order; this one asks the question the app asks: the dashboard's "Cash in Hand" tile shows
+    # fn_cih_balance_asof(society, CURRENT_DATE), so evaluate that very function for every calendar day from the FY
+    # start to the later of the cutoff and today (nothing posts after the cutoff, so today's tile is covered too).
+    daily = _one(cur, """
+        WITH days AS (
+            SELECT d::date AS d, COALESCE(fn_cih_balance_asof(%(s)s, d::date), 0) AS b
+              FROM generate_series(%(f)s::date, GREATEST(%(c)s::date, CURRENT_DATE), interval '1 day') d)
+        SELECT MIN(b) AS lowest,
+               COUNT(*) FILTER (WHERE b < 0) AS negative_days,
+               MIN(d) FILTER (WHERE b < 0) AS first_negative,
+               (SELECT d FROM days ORDER BY b, d LIMIT 1) AS lowest_on
+          FROM days
+    """, {"s": society_id, "f": fy_start, "c": cut})
+    if daily["negative_days"]:
+        ok = False
+        print(f"  ⚠  Cash-in-Hand is negative on {daily['negative_days']} day(s) (first {daily['first_negative']}, "
+              f"lowest Rs {float(daily['lowest']):,.2f} on {daily['lowest_on']}) — raise the opening cash, "
+              f"move the spending to a bank mode, or add cash receipts before it")
+    else:
+        print(f"  ✓ Cash-in-Hand never negative on any day {fy_start} to today "
+              f"(lowest Rs {float(daily['lowest']):,.2f} on {daily['lowest_on']})")
     if not audit_bank_and_cash(cur, society_id):
         ok = False
     if not audit_office_bearers(cur, society_id):
@@ -3738,6 +3760,9 @@ def seed_history_demo_society(cur, conn) -> int:
     running = opening
     for txn_date, desc, debit, credit, ref, tab, status in HISTORY_DEMO_LINES:
         running += D(credit or 0) - D(debit or 0)
+        if running < 0:     # the same rule as society 1: no negative cash or bank balance on any day of the year
+            raise ValueError(f"seed rule: history demo statement balance is {running:,.2f} on {txn_date} "
+                             f"({desc!r}); the demo society must never go negative")
         cur.execute(
             """INSERT INTO bank_statement_lines
                (society_id, txn_date, description, debit, credit, reference_no, balance, batch_id, reconciled,
