@@ -3,7 +3,7 @@
 No database or Dash needed: the two functions are loaded from source and run against a stub database.
 Run:  python3 test/test_receipt_save_unit.py     or     pytest test/test_receipt_save_unit.py
 The database-side rules (tenant scope, maker-checker, duplicates, account rules, hash chain) are covered
-by test/receipt_hardening_test.sql, which needs a scratch PostgreSQL database.
+by test/test_receipt_payment_hardening_live.py against a live database.
 """
 import re, logging, types, sys
 from datetime import date as dt_date, datetime, timedelta

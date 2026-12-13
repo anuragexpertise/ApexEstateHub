@@ -118,7 +118,7 @@ CREATE TABLE societies (
     -- Enforced in _save_receipt_v3 before calling fn_save_receipt.
     max_receipt_amount NUMERIC DEFAULT 1000000 CHECK (max_receipt_amount > 0),
     -- The society's UPI handle, shown to owners as a QR on the Pay Dues screen.
-    upi_vpa VARCHAR(100) CHECK (upi_vpa IS NULL OR upi_vpa ~ '^[A-Za-z0-9._-]{2,64}@[A-Za-z0-9.-]{2,32}$'),
+    upi_vpa VARCHAR(100) CONSTRAINT ck_societies_upi_vpa CHECK (upi_vpa IS NULL OR upi_vpa ~ '^[A-Za-z0-9._-]{2,64}@[A-Za-z0-9.-]{2,32}$'),
     upi_payee_name VARCHAR(100),
     -- V5 onboarding state machine. Registered societies start at 'registered'.
     -- The Setup Wizard drafts move it to 'setup draft'; the activation function
@@ -1567,7 +1567,7 @@ CREATE TABLE bank_statement_lines (
     -- never point at another society's account. Defaults keep every pre-existing row and writer
     -- (bank_reconcile_callbacks inserts without these columns) working unchanged.
     counter_acc_id INT,
-    review_status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (
+    review_status VARCHAR(20) NOT NULL DEFAULT 'pending' CONSTRAINT ck_bank_lines_review_status CHECK (
         review_status IN (
             'pending',
             'auto_matched',
@@ -1577,12 +1577,12 @@ CREATE TABLE bank_statement_lines (
             'rejected'
         )
     ),
-    source VARCHAR(10) NOT NULL DEFAULT 'bank' CHECK (source IN ('bank', 'cash')),
+    source VARCHAR(10) NOT NULL DEFAULT 'bank' CONSTRAINT ck_bank_lines_source CHECK (source IN ('bank', 'cash')),
     onboarding_history BOOLEAN NOT NULL DEFAULT FALSE,
-    entry_type VARCHAR(10) NOT NULL DEFAULT 'journal' CHECK (
+    entry_type VARCHAR(10) NOT NULL DEFAULT 'journal' CONSTRAINT ck_bank_lines_entry_type CHECK (
         entry_type IN ('journal', 'receipt', 'expense')
     ),
-    entity_role VARCHAR(10) CHECK (
+    entity_role VARCHAR(10) CONSTRAINT ck_bank_lines_entity_role CHECK (
         entity_role IN (
             'apartment',
             'vendor',
@@ -1699,7 +1699,7 @@ CREATE TABLE receipts (
     source_reference VARCHAR(255),
     -- Receipt hardening: who may verify (standard = admin/accountant; officer = treasurer/secretary/joint secretary)
     -- and the provisional serial given to the payer before anyone has verified the receipt.
-    verifier_policy VARCHAR(10) NOT NULL DEFAULT 'standard' CHECK (verifier_policy IN ('standard', 'officer')),
+    verifier_policy VARCHAR(10) NOT NULL DEFAULT 'standard' CONSTRAINT ck_receipts_verifier_policy CHECK (verifier_policy IN ('standard', 'officer')),
     provisional_no VARCHAR(30),
     qr_payload VARCHAR(255),
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),

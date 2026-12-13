@@ -1,7 +1,7 @@
 > **Superseded for receipts (Dec 2026).** The Receipts verdict below cites `fn_post_receipt`, a `journal_entries` insert in
 > `up_aoa_actions.py` and a `trg_receipt_no_gap` trigger. None of these is in the repository (`fn_post_receipt` appears only in
 > this file and one test). The receipt and owner-payment flows were re-reviewed against the code; see README §10 (Paths 2, 4, 5, 6)
-> and `database/alter_002_receipt_payment_hardening.sql`. Do not rely on the "OK" for receipts here.
+> and `database/estatehub.sql`. Do not rely on the "OK" for receipts here.
 
 # Phase 4 Item 26: Operational Flows — Code Review Findings
 

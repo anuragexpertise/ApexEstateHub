@@ -307,8 +307,7 @@ def test_validate_step_date_rule(monkeypatch):
 
 def test_sql_schema_and_migration_carry_history_feature():
     estate = (ROOT / "database/estatehub.sql").read_text()
-    alter = (ROOT / "database/alter_003_history_import.sql").read_text()
-    for text in (estate, alter):
+    for text in (estate,):
         assert "CREATE TABLE onboarding_history_batches" in text or "CREATE TABLE IF NOT EXISTS onboarding_history_batches" in text
         assert "fn_post_historical_journals" in text
         assert "fn_history_gap_clear" in text
@@ -328,8 +327,7 @@ def test_sql_schema_and_migration_carry_history_feature():
 def test_gate_no_longer_exempts_auto_matched_without_counter():
     """An auto_matched line with no counter account used to pass fn_history_gap_clear but make
     fn_post_historical_journals raise at activation. Every copy of the gate must now require a counter."""
-    for rel in ("database/estatehub.sql", "database/alter_003_history_import.sql",
-                "alter_upsert_current_schema.sql"):
+    for rel in ("database/estatehub.sql",):
         text = (ROOT / rel).read_text()
         assert "<> 'auto_matched'" not in text, rel
         assert "l.counter_acc_id IS NULL AND l.review_status <> 'rejected'" in text, rel

@@ -20,7 +20,7 @@ def cur():
     k.execute("SELECT 1 FROM information_schema.columns WHERE table_name='societies' AND column_name='upi_vpa'")
     if not k.fetchone():
         c.close()
-        pytest.skip("societies.upi_vpa is not installed (alter_002_receipt_payment_hardening.sql)")
+        pytest.skip("societies.upi_vpa is not installed (reset from estatehub.sql)")
     yield k
     c.rollback()
     c.close()

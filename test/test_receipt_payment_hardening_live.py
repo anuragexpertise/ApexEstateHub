@@ -1,6 +1,6 @@
 """
 Live tests for the guard-receipt and owner-payment hardening
-(database/alter_002_receipt_payment_hardening.sql; the same SQL is in estatehub.sql).
+(the SQL is in database/estatehub.sql).
 
     ESTATEHUB_LIVE_TESTS=1 PGHOST=... PGDATABASE=... PGUSER=... PGPASSWORD=... pytest test/test_receipt_payment_hardening_live.py
 
