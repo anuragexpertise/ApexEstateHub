@@ -90,20 +90,24 @@ EstateHub — comprehensive demo/seed data.
 Usage
 -----
     python3 database/seed.py                   # standalone run
-    python3 database/seed.py --history-demo    # also seed society 2: a SETUP-DRAFT society with a historical
-                                               # import staged for review (see seed_history_demo_society)
+    python3 database/seed.py --list-societies  # show the seedable societies and their demo_data folders
+    python3 database/seed.py                   # Sunrise Residency (society 1) + Apple Farms (society 2)
+    python3 database/seed.py --society sunrise # Sunrise alone ('--society apple_farms' adds Apple Farms)
+    python3 database/seed.py --history         # Sunrise WITH FY 2025-26 history posted through Historical Upload
+    python3 database/seed.py --write-demo-files  # also (re)write generated files under demo_data/ (bank statements)
     python3 database/migrate.py --seed         # migrate.py delegates here
 """
 
 import os
 import re
+from decimal import Decimal
 import sys
 import logging
 import random
 import string
 import argparse
 import hashlib
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -431,6 +435,8 @@ def _fund_register():
 STATUTORY_PRINCIPAL_LOCKS = _fund_register().principal_locks()
 
 SOCIETY_ID = 1
+APPLE_FARMS_ID = 2                      # fixed: Apple Farms is always society 2
+HISTORY_MODE = False                    # set by --history: Sunrise gets FY 2025-26 history via Historical Upload
 
 SOCIETY = {
     "name":             "Sunrise Residency",
@@ -2095,8 +2101,8 @@ def seed_users(cur, conn, society_id: int):
     return result
 
 
-def seed_events_and_concerns(cur, conn, society_id: int, created_by: int = None):
-    for ev in EVENTS:
+def seed_events_and_concerns(cur, conn, society_id: int, created_by: int = None, events=None, concerns=None):
+    for ev in (EVENTS if events is None else events):
         if _one(cur, "SELECT id FROM events WHERE society_id=%s AND title=%s", (society_id, ev["title"])):
             continue
         cur.execute(
@@ -2110,7 +2116,7 @@ def seed_events_and_concerns(cur, conn, society_id: int, created_by: int = None)
         conn.commit()
         print(f"  ✓ Event    '{ev['title']}' on {ev['date']}")
 
-    for con in CONCERNS:
+    for con in (CONCERNS if concerns is None else concerns):
         apt_row = _one(cur, "SELECT id FROM apartments WHERE society_id=%s AND flat_number=%s",
                         (society_id, con["flat_number"]))
         apt_id = (apt_row or {}).get("id")
@@ -3015,7 +3021,8 @@ def seed_bank_statements(cur, conn, society_id: int, admin_uid: int):
     bank_reconciled = TRUE, because FALSE marks bank-statement-only postings that are still outside the books. Setting it
     FALSE on one leg of an ordinary entry removes that leg from the balance sheet and unbalances it. Reconciliation state
     lives in bank_statement_lines.reconciled and receipts/expenses.reconciled_at instead."""
-    if _one(cur, "SELECT 1 FROM bank_statement_lines WHERE society_id=%s LIMIT 1", (society_id,)):
+    if _one(cur, "SELECT 1 FROM bank_statement_lines WHERE society_id=%s AND NOT COALESCE(onboarding_history,FALSE) LIMIT 1",
+            (society_id,)):
         print("  · Bank statements already seeded — skipped.")
         return
     accountant = _one(cur, "SELECT id FROM users WHERE society_id=%s AND role='accountant' ORDER BY id LIMIT 1",
@@ -3291,7 +3298,7 @@ def audit_seed_invariants(cur, society_id: int) -> bool:
             SELECT 'transaction', FALSE
               FROM transactions t
              WHERE t.society_id = %(s)s AND t.trx_date < %(f)s
-               AND (t.source_table IS NULL OR t.source_table <> 'deposits')
+               AND (t.source_table IS NULL OR t.source_table NOT IN ('deposits', 'bank_statement_lines'))   -- history journals are declared, not stray
             UNION ALL
             -- the matching expenses row links to its deposit via entity_id
             SELECT 'expense', EXISTS (SELECT 1 FROM opening_deposits o WHERE o.id = e.entity_id)
@@ -3363,6 +3370,28 @@ def audit_seed_invariants(cur, society_id: int) -> bool:
     else:
         print(f"  ✓ Cash-in-Hand: opening Rs {float(cih['opening']):,.2f}, "
               f"running balance never below Rs {float(cih['lowest']):,.2f}")
+    # Cash in hand must never be negative on ANY day of the year. The check above walks the ledger legs in posting
+    # order; this one asks the question the app asks: the dashboard's "Cash in Hand" tile shows
+    # fn_cih_balance_asof(society, CURRENT_DATE), so evaluate that very function for every calendar day from the FY
+    # start to the later of the cutoff and today (nothing posts after the cutoff, so today's tile is covered too).
+    daily = _one(cur, """
+        WITH days AS (
+            SELECT d::date AS d, COALESCE(fn_cih_balance_asof(%(s)s, d::date), 0) AS b
+              FROM generate_series(%(f)s::date, GREATEST(%(c)s::date, CURRENT_DATE), interval '1 day') d)
+        SELECT MIN(b) AS lowest,
+               COUNT(*) FILTER (WHERE b < 0) AS negative_days,
+               MIN(d) FILTER (WHERE b < 0) AS first_negative,
+               (SELECT d FROM days ORDER BY b, d LIMIT 1) AS lowest_on
+          FROM days
+    """, {"s": society_id, "f": fy_start, "c": cut})
+    if daily["negative_days"]:
+        ok = False
+        print(f"  ⚠  Cash-in-Hand is negative on {daily['negative_days']} day(s) (first {daily['first_negative']}, "
+              f"lowest Rs {float(daily['lowest']):,.2f} on {daily['lowest_on']}) — raise the opening cash, "
+              f"move the spending to a bank mode, or add cash receipts before it")
+    else:
+        print(f"  ✓ Cash-in-Hand never negative on any day {fy_start} to today "
+              f"(lowest Rs {float(daily['lowest']):,.2f} on {daily['lowest_on']})")
     if not audit_bank_and_cash(cur, society_id):
         ok = False
     if not audit_office_bearers(cur, society_id):
@@ -3566,6 +3595,63 @@ def seed_rbac_roles(cur, conn):
         print("  ✓ RBAC roles already backfilled — skipped")
 
 
+# Declared opening arrears (Annex C) = the Sundry Debtors brought-forward balance. None of these flats holds an office:
+# under bye-law 7 a flat in arrears cannot, and the president's flat C-101 used to be listed here with no receivables
+# behind it, which contradicted the committee audit as soon as real bills existed.
+OPENING_ARREARS_BY_FLAT = (
+    {"flat_number": "A-101", "amount": "120000.00", "overdue_days": 60, "remarks": "Opening maintenance dues"},
+    {"flat_number": "B-202", "amount": "110000.00", "overdue_days": 45, "remarks": "Opening maintenance dues"},
+    {"flat_number": "A-202", "amount": "100000.00", "overdue_days": 30, "remarks": "Opening maintenance dues"},
+)
+
+
+def seed_historical_receivables(cur, conn, society_id: int):
+    """Pending receivables of the HISTORICAL year: each arrears flat gets its twelve FY 2025-26 maintenance bills plus one
+    row for earlier years, together equal to its declared Annex C arrears (so they sum to the Sundry Debtors brought-
+    forward balance). They are already inside that balance, so nothing is posted to the ledger. Runs after the current-
+    year scenarios so the seeded FIFO payments and interest run keep landing on FY 2026-27 bills."""
+    if _one(cur, "SELECT 1 FROM receivables WHERE society_id=%s AND period_month < %s LIMIT 1", (society_id, SEED_FY_START)):
+        print("  · Historical pending receivables already seeded — skipped.")
+        return
+    sdr = _one(cur, "SELECT id FROM accounts WHERE society_id=%s AND tab_name='SDrDig' ORDER BY id LIMIT 1", (society_id,))["id"]
+    total = Decimal("0")
+    for row in OPENING_ARREARS_BY_FLAT:
+        apt = _one(cur, "SELECT id FROM apartments WHERE society_id=%s AND flat_number=%s", (society_id, row["flat_number"]))
+        # The flat's regular monthly charge: its largest current-year maintenance bill (flats start billing in different months).
+        cur_bill = _one(cur, """SELECT amount, acc_id, interest_acc_id FROM receivables
+                                 WHERE society_id=%s AND entity_id=%s AND role='apartment' AND period_month >= %s
+                                   AND charge_kind='common_expense' AND description LIKE 'Maintenance %%'
+                                 ORDER BY amount DESC, period_month LIMIT 1""", (society_id, apt["id"], SEED_FY_START))
+        monthly, declared = D(cur_bill["amount"]), D(row["amount"])
+        earlier = declared - 12 * monthly
+        if earlier <= 0:
+            raise ValueError(f"{row['flat_number']}: declared arrears {declared} do not exceed twelve monthly bills")
+        hist_year = SEED_FY_START.year - 1
+        for k in range(12):
+            m = date(hist_year + (3 + k) // 12, (3 + k) % 12 + 1, 1)        # Apr .. Mar
+            cur.execute(
+                """INSERT INTO receivables (society_id, entity_id, role, acc_id, interest_acc_id, description,
+                       period_month, base_amount, interest_amount, interest_months_applied, amount, paid_amount,
+                       paid_principal, due_date, status, charge_kind)
+                   VALUES (%s,%s,'apartment',%s,%s,%s,%s,%s,0,0,%s,0,0,%s,'pending','common_expense')""",
+                (society_id, apt["id"], cur_bill["acc_id"], cur_bill["interest_acc_id"],
+                 f"Maintenance {m:%b-%Y}", m, monthly, monthly, m.replace(day=5)))
+        cur.execute(
+            """INSERT INTO receivables (society_id, entity_id, role, acc_id, description, period_month, base_amount,
+                   interest_amount, interest_months_applied, amount, paid_amount, paid_principal, due_date, status,
+                   charge_kind)
+               VALUES (%s,%s,'apartment',%s,%s,%s,%s,0,0,%s,0,0,%s,'pending','other')""",
+            (society_id, apt["id"], sdr, f"Arrears brought forward from before Apr {hist_year}",
+             date(hist_year, 3, 1), earlier, earlier, date(hist_year, 3, 31)))
+        total += declared
+    conn.commit()
+    bf = D(BF_VALUES[1510])
+    if total != bf:
+        raise ValueError(f"historical receivables {total} do not equal the Sundry Debtors brought forward {bf}")
+    print(f"  ✓ Historical pending receivables: {len(OPENING_ARREARS_BY_FLAT)} flat(s), FY {hist_year}-"
+          f"{str(hist_year + 1)[2:]} bills + earlier years, total ₹{total:,.2f} = Sundry Debtors brought forward")
+
+
 def seed_annex_c_for_society1(cur, conn, society_id: int) -> None:
     """Q2: Seed a sealed Annex C (opening financial position) for society 1,
     so the export gate can read declared arrears for the onboarding FY instead
@@ -3583,11 +3669,7 @@ def seed_annex_c_for_society1(cur, conn, society_id: int) -> None:
         print("  · Sealed Annex C already exists for society 1 — skipped.")
         return
 
-    arrears_by_flat = [
-        {"flat_number": "A-101", "amount": "120000.00", "overdue_days": 60, "remarks": "Opening maintenance dues"},
-        {"flat_number": "B-202", "amount": "110000.00", "overdue_days": 45, "remarks": "Opening maintenance dues"},
-        {"flat_number": "C-101", "amount": "100000.00", "overdue_days": 30, "remarks": "Opening maintenance dues"},
-    ]
+    arrears_by_flat = [dict(a) for a in OPENING_ARREARS_BY_FLAT]
     arrears_total = sum(money(a["amount"]) for a in arrears_by_flat)
 
     # Opening balances mirror BF_VALUES so the three Annex C controls pass.
@@ -3634,34 +3716,34 @@ def seed_annex_c_for_society1(cur, conn, society_id: int) -> None:
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-# HISTORICAL UPLOAD DEMO (opt-in: python3 database/seed.py --history-demo)
+# SUNRISE WITH HISTORY (opt-in: python3 database/seed.py --history)
 # ═════════════════════════════════════════════════════════════════════════════
-# Society 1 is an ACTIVE society, and the historical import is a pre-activation step, so it gets its own society:
-# one in 'setup draft' whose calculation start (1 Apr 2025) is a year before its Brought Forward control date
-# (1 Apr 2026). One SBI statement for the whole gap is already staged. Every line ties out and coverage is 100%, but
-# four lines still need an admin (two with no counter account, two fuzzy candidates), so the Annex C
-# `history_reviewed` control blocks sealing until they are reviewed in the Setup Wizard.
+# Without --history Sunrise starts on its Brought Forward date (calc_start_date = 1 Apr 2026 = the FY 2026-27 opening
+# balances). With --history its calculation start moves back to 1 Apr 2025 and the whole of FY 2025-26 arrives through
+# the Historical Upload path: one SBI statement is staged, every line reviewed and assigned to a counter account, and
+# fn_post_historical_journals posts them as balanced journals. The year is built so that income equals expenditure
+# (no surplus to carry into Accumulated Surplus), which makes every FY 2025 opening balance equal the FY 2026 brought-
+# forward balance and the tie-out (opening + movements = closing at the control date) exact for every account.
 
-HISTORY_DEMO_SOCIETY_ID = 2
-HISTORY_DEMO_ADMIN = {"email": "histadmin@srr.com", "password": "HistAdmin@2024", "name": "History Demo Admin"}
-HISTORY_DEMO_CALC_START = date(2025, 4, 1)
-HISTORY_DEMO_CONTROL = date(2026, 4, 1)          # Brought Forward control date: the end (exclusive) of the gap
-HISTORY_DEMO_FY = 2025
-HISTORY_DEMO_OPENING = {"SBI": 100000.00, "SinkFund": 40000.00, "CapAc": 60000.00}   # opening AT calc_start
-# (txn_date, description, debit, credit, reference_no, counter tab_name | None, review_status)
-HISTORY_DEMO_LINES = (
-    (date(2025, 4, 8),   "Maintenance collected Apr",         None,    21000.00, "UTR2504081", "IncOther", "assigned"),
-    (date(2025, 5, 12),  "Plumber - overhead tank repair",    3500.00, None,     "CHQ000412",  "RM",       "assigned"),
-    (date(2025, 6, 20),  "Electricity bill - common areas",   6200.00, None,     "CHQ000418",  "Elec",     "assigned"),
-    (date(2025, 7, 5),   "Maintenance collected Jul",         None,    21000.00, "UTR2507051", "IncOther", "assigned"),
-    (date(2025, 8, 14),  "NEFT 884210 received",              None,    4500.00,  "UTR2508143", None,       "pending"),
-    (date(2025, 9, 2),   "Lift AMC annual",                   9800.00, None,     "CHQ000431",  "RM",       "assigned"),
-    (date(2025, 10, 9),  "Bank charges and SMS alerts",       354.00,  None,     "BNKCHG1009", None,       "pending"),
-    (date(2025, 11, 17), "Maintenance collected Nov",         None,    21000.00, "UTR2511171", "IncOther", "assigned"),
-    (date(2025, 12, 22), "Cheque paid - garden contractor",   2750.00, None,     "CHQ000440",  None,       "fuzzy_candidate"),
-    (date(2026, 1, 28),  "Transfer in - unknown remitter",    None,    1300.00,  "UTR2601283", None,       "fuzzy_candidate"),
-    (date(2026, 2, 25),  "Electricity bill - common areas",   6850.00, None,     "CHQ000452",  "Elec",     "assigned"),
-    (date(2026, 3, 30),  "Interest credited",                 None,    1230.00,  "INT2603301", "IncOther", "assigned"),
+HISTORY_CALC_START = date(2025, 4, 1)
+HISTORY_CONTROL = date(2026, 4, 1)               # Brought Forward control date: the end (exclusive) of the gap
+HISTORY_FY = 2025
+HISTORY_BANK_ACC = 1311                          # SBI, the society's primary bank account
+# (txn_date, description, debit, credit, reference_no, counter tab_name)
+SUNRISE_HISTORY_LINES = (
+    (date(2025, 4, 8),   "Maintenance collected Apr-Jun",     None,     21000.00, "UTR2504081", "IncOther"),
+    (date(2025, 5, 12),  "Plumber - overhead tank repair",    3500.00,  None,     "CHQ000412",  "RM"),
+    (date(2025, 6, 20),  "Electricity bill - common areas",   6200.00,  None,     "CHQ000418",  "Elec"),
+    (date(2025, 7, 5),   "Maintenance collected Jul-Sep",     None,     21000.00, "UTR2507051", "IncOther"),
+    (date(2025, 8, 18),  "Terrace waterproofing",             42000.00, None,     "CHQ000425",  "RM"),
+    (date(2025, 9, 2),   "Lift AMC annual",                   9800.00,  None,     "CHQ000431",  "RM"),
+    (date(2025, 10, 6),  "Maintenance collected Oct-Dec",     None,     21000.00, "UTR2510061", "IncOther"),
+    (date(2025, 10, 9),  "Bank charges and SMS alerts",       354.00,   None,     "BNKCHG1009", "Misc"),
+    (date(2025, 11, 17), "Garden contractor",                 2750.00,  None,     "CHQ000440",  "Misc"),
+    (date(2025, 12, 29), "Statutory audit fee",               13776.00, None,     "CHQ000447",  "Misc"),
+    (date(2026, 1, 12),  "Maintenance collected Jan-Mar",     None,     21000.00, "UTR2601121", "IncOther"),
+    (date(2026, 2, 25),  "Electricity bill - common areas",   6850.00,  None,     "CHQ000452",  "Elec"),
+    (date(2026, 3, 30),  "Interest credited",                 None,     1230.00,  "INT2603301", "IncOther"),
 )
 
 
@@ -3675,87 +3757,459 @@ def _history_line_hash(society_id, bank_acc_id, txn_date, signed_amount, referen
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def seed_history_demo_society(cur, conn) -> int:
-    """Create society HISTORY_DEMO_SOCIETY_ID in 'setup draft' with a staged historical SBI statement. Idempotent."""
-    sid = HISTORY_DEMO_SOCIETY_ID
-    if _one(cur, "SELECT 1 FROM societies WHERE id = %s", (sid,)):
-        print(f"  · History demo society id={sid} already exists — skipped.")
-        return sid
+def history_net_surplus() -> Decimal:
+    """Income minus expenditure of the staged year (0.00 by design)."""
+    return sum((D(c or 0) - D(d or 0) for _d, _x, d, c, _r, _t in SUNRISE_HISTORY_LINES), Decimal("0"))
+
+
+def seed_sunrise_history(cur, conn, society_id: int, admin_uid: int):
+    """FY 2025-26 history for Sunrise via the Historical Upload path. Idempotent."""
+    if _one(cur, "SELECT 1 FROM onboarding_history_batches WHERE society_id=%s LIMIT 1", (society_id,)):
+        print("  · Sunrise history already staged — skipped.")
+        return
+    if history_net_surplus() != 0:
+        raise ValueError("seed rule: the Sunrise history year must have income equal to expenditure")
+    cur.execute("SELECT id, tab_name FROM accounts WHERE society_id=%s", (society_id,))
+    tabs = {r["tab_name"]: r["id"] for r in cur.fetchall()}
+    cur.execute("UPDATE societies SET calc_start_date=%s WHERE id=%s", (HISTORY_CALC_START, society_id))
+    # Opening balances AT calc_start: the surplus is nil, so they equal the FY 2026 brought-forward rows.
     cur.execute(
-        """INSERT INTO societies
-           (id, name, PAN_number, address, state, email, phone, secretary_name, secretary_phone, secretary_email,
-            plan, plan_validity, calc_start_date, duty_hrs, registration_number, onboarding_state)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'setup draft')
-           ON CONFLICT (id) DO NOTHING""",
-        (sid, "Lotus Heights CHS (history demo)", "AAAAA0000A", "Gomti Nagar, Lucknow", "UP",
-         "office@lotusheights.example", "9876500000", "Meera Iyer", "9876500001", "secretary@lotusheights.example",
-         "Free", "2027-12-31", HISTORY_DEMO_CALC_START, "8", "HISTDEMO1"),
-    )
-    conn.commit()
-    _seed_signing_keys(conn, sid)
-    cur.execute("SELECT setval(pg_get_serial_sequence('societies','id'), (SELECT COALESCE(MAX(id),1) FROM societies))")
-    conn.commit()
-    seed_accounts(cur, conn, sid)
-    cur.execute("SELECT id, tab_name FROM accounts WHERE society_id=%s", (sid,))
-    acc = {r["tab_name"]: r["id"] for r in cur.fetchall()}
-
-    adm = HISTORY_DEMO_ADMIN
-    admin_uid = _one(
-        cur,
-        """INSERT INTO users (society_id,email,password_hash,role,login_method,name)
-           VALUES (%s,%s,%s,'admin','password',%s)
-           ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name RETURNING id""",
-        (sid, adm["email"], generate_password_hash(adm["password"]), adm["name"]),
-    )["id"]
-    cur.execute("UPDATE societies SET primary_bank_account_id=%s WHERE id=%s", (acc["SBI"], sid))
-
-    # Setup-wizard draft: opening balances AS AT calc_start, and the control date that makes the gap.
-    bf_rows = [{"acc_id": acc[t], "bf_amount": f"{amt:.2f}", "remarks": "demo opening"}
-               for t, amt in HISTORY_DEMO_OPENING.items()]
-    import json as _json
-    draft = {"brought_forward": {"fy": HISTORY_DEMO_FY, "as_on_date": HISTORY_DEMO_CALC_START.isoformat(),
-                                 "history_to_date": HISTORY_DEMO_CONTROL.isoformat(), "rows": bf_rows,
-                                 "receivables": []}}
-    cur.execute(
-        """INSERT INTO onboarding_declarations (society_id, declaration_json, status, submitted_at)
-           VALUES (%s,%s::jsonb,'submitted',NOW())
-           ON CONFLICT (society_id) DO UPDATE SET declaration_json = EXCLUDED.declaration_json""",
-        (sid, _json.dumps({"bf": {"fy": HISTORY_DEMO_FY, "rows": bf_rows}, "draft": draft})),
-    )
-
-    # The staged statement: one SBI batch covering the whole gap (period_to is inclusive).
-    sbi = acc["SBI"]
-    opening = D(HISTORY_DEMO_OPENING["SBI"])
-    movement = sum(D(c or 0) - D(d or 0) for _d, _x, d, c, _r, _t, _s in HISTORY_DEMO_LINES)
-    closing = opening + movement
+        """INSERT INTO brought_forward (society_id, financial_year, acc_id, drcr_bf, bf_amount, is_auto_calculated, remarks)
+           SELECT society_id, %s, acc_id, drcr_bf, bf_amount, FALSE, %s
+             FROM brought_forward WHERE society_id=%s AND financial_year=%s
+           ON CONFLICT ON CONSTRAINT uq_bf_society_fy_acc DO NOTHING""",
+        (HISTORY_FY, f"Opening balance at calculation start {HISTORY_CALC_START}", society_id, BF_FY))
+    opening = D(BF_VALUES[HISTORY_BANK_ACC])
+    closing = opening + history_net_surplus()
     batch_id = str(_uuid.uuid4())
     cur.execute(
         """INSERT INTO onboarding_history_batches
            (society_id, batch_id, bank_acc_id, source, period_from, period_to, opening_balance, closing_balance,
             row_count, status, uploaded_by)
-           VALUES (%s,%s,%s,'bank',%s,%s,%s,%s,%s,'staged',%s)""",
-        (sid, batch_id, sbi, HISTORY_DEMO_CALC_START, HISTORY_DEMO_CONTROL - timedelta(days=1), opening, closing,
-         len(HISTORY_DEMO_LINES), admin_uid),
-    )
+           VALUES (%s,%s,%s,'bank',%s,%s,%s,%s,%s,'reviewed',%s)""",
+        (society_id, batch_id, HISTORY_BANK_ACC, HISTORY_CALC_START, HISTORY_CONTROL - timedelta(days=1), opening,
+         closing, len(SUNRISE_HISTORY_LINES), admin_uid))
     running = opening
-    for txn_date, desc, debit, credit, ref, tab, status in HISTORY_DEMO_LINES:
+    for txn_date, desc, debit, credit, ref, tab in SUNRISE_HISTORY_LINES:
+        if not (HISTORY_CALC_START <= txn_date < HISTORY_CONTROL):
+            raise ValueError(f"seed rule: history line {desc!r} dated {txn_date} is outside the history gap")
         running += D(credit or 0) - D(debit or 0)
+        if running < 0:
+            raise ValueError(f"seed rule: history statement balance is {running:,.2f} on {txn_date}; never negative")
         cur.execute(
             """INSERT INTO bank_statement_lines
                (society_id, txn_date, description, debit, credit, reference_no, balance, batch_id, reconciled,
                 bank_acc_id, counter_acc_id, review_status, source, onboarding_history, entry_type, line_hash,
                 uploaded_by)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,FALSE,%s,%s,%s,'bank',TRUE,'journal',%s,%s)""",
-            (sid, txn_date, desc, debit, credit, ref, running, batch_id, sbi, acc[tab] if tab else None, status,
-             _history_line_hash(sid, sbi, txn_date, D(credit or 0) - D(debit or 0), ref, desc), admin_uid),
-        )
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,FALSE,%s,%s,'assigned','bank',TRUE,'journal',%s,%s)""",
+            (society_id, txn_date, desc, debit, credit, ref, running, batch_id, HISTORY_BANK_ACC, tabs[tab],
+             _history_line_hash(society_id, HISTORY_BANK_ACC, txn_date, D(credit or 0) - D(debit or 0), ref, desc),
+             admin_uid))
+    cur.execute("SELECT fn_post_historical_journals(%s,%s) AS n", (society_id, admin_uid))
+    posted = cur.fetchone()["n"]
     conn.commit()
-    todo = sum(1 for *_x, tab, st in HISTORY_DEMO_LINES if st != "assigned")
-    print(f"  ✓ History demo society id={sid} in 'setup draft': calc_start {HISTORY_DEMO_CALC_START}, "
-          f"control date {HISTORY_DEMO_CONTROL}")
-    print(f"  ✓ Staged {len(HISTORY_DEMO_LINES)} SBI lines (opening {opening:,.2f} -> closing {closing:,.2f}); "
-          f"{todo} still need review")
-    print(f"  ✓ Admin  {adm['email']}  /  {adm['password']}")
+    print(f"  ✓ History FY {HISTORY_FY}-{str(HISTORY_FY + 1)[2:]}: calc_start {HISTORY_CALC_START}, {posted} SBI line(s) "
+          f"posted as journals (opening {opening:,.2f} -> closing {closing:,.2f} at {HISTORY_CONTROL})")
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# APPLE FARMS (opt-in: python3 database/seed.py --apple-farms)
+# ═════════════════════════════════════════════════════════════════════════════
+# A clean, ACTIVE society for trying receipts and expenses from nothing: every balance is zero as of the day the seed
+# runs (calc_start_date = today, brought-forward rows all 0.00), and no transaction exists. The demo society (id 1) is
+# deliberately NOT touched: its data and the audit rules above are about that dataset only. Because cash and bank both
+# open at zero, money has to come IN before it can go out; that is the point of the exercise.
+
+APPLE_FARMS_NAME = "Apple Farms"
+APPLE_FARMS_STATE = "Uttar Pradesh"        # exact string: seed_society_legal_regime assigns UP_AOA_2010 only for this
+APPLE_FARMS_REGIME = "UP_AOA_2010"
+APPLE_FARMS_STAFF = (
+    # (role, email, password, name)
+    ("admin",      "admin@applefarms.com",      "AppleAdmin@2024", "Apple Farms Admin"),
+    ("accountant", "accountant@applefarms.com", "AppleAcct@2024",  "Anita Rao"),
+)
+# 10 apartments: (flat, owner, size sq ft, mobile, alt_mobile, alt address, committee office).
+# The committee is the 10 owners: the five single-seat offices plus five working-committee members.
+APPLE_FARMS_APARTMENTS = (
+    ("A-101", "Kabir Malhotra", 1000, "9876501001", "9876511001", "12 Civil Lines, Lucknow",        "president"),
+    ("A-102", "Sunita Verma",   1100, "9876501002", "9876511002", "45 Hazratganj, Lucknow",        "vice_president"),
+    ("A-103", "Arjun Nair",     1200, "9876501003", "9876511003", "7 Gomti Nagar, Lucknow",        "secretary"),
+    ("A-104", "Farah Khan",      950, "9876501004", "9876511004", "23 Aliganj, Lucknow",           "joint_secretary"),
+    ("B-201", "Rohit Srivastava",1300, "9876501005", "9876511005", "88 Indira Nagar, Lucknow",     "treasurer"),
+    ("B-202", "Meera Iyer",     1050, "9876501006", "9876511006", "3 Mahanagar, Lucknow",          "working_committee_member"),
+    ("B-203", "Vikram Chauhan", 1150, "9876501007", "9876511007", "19 Rajajipuram, Lucknow",       "working_committee_member"),
+    ("B-204", "Pooja Agarwal",  1250, "9876501008", "9876511008", "54 Alambagh, Lucknow",          "working_committee_member"),
+    ("C-301", "Imtiaz Ahmed",   1400, "9876501009", "9876511009", "31 Charbagh, Lucknow",          "working_committee_member"),
+    ("C-302", "Neha Tripathi",  1000, "9876501010", "9876511010", "66 Faizabad Road, Lucknow",     "working_committee_member"),
+)
+# 10 vendors: (business, contact, service, mobile, PAN, GSTIN, rcm_category, payee_type, MSME udyam or None)
+APPLE_FARMS_VENDORS = (
+    ("Green Valley Gardens",  "Ramesh Gupta",   "Gardening",    "9876522001", "AAAPG1001A", "09AAAPG1001A1Z5", None, "individual", None),
+    ("Spark Electricals",     "Imran Sheikh",   "Electrical",   "9876522002", "AAAFS1002B", "09AAAFS1002B1Z3", None, "firm",       "UDYAM-UP-12-0000102"),
+    ("AquaFix Plumbing",      "Dinesh Yadav",   "Plumbing",     "9876522003", "AAAPY1003C", "09AAAPY1003C1Z1", None, "individual", None),
+    ("ColorCoat Painters",    "Anil Rawat",     "Painting",     "9876522004", "AAAFC1004D", "09AAAFC1004D1Z9", None, "firm",       "UDYAM-UP-12-0000104"),
+    ("LiftCare Services",     "Suresh Pandey",  "Lift AMC",     "9876522005", "AAACL1005E", "09AAACL1005E1Z7", None, "company",    None),
+    ("CleanSweep Housekeeping","Rekha Devi",    "Housekeeping", "9876522006", "AAAFC1006F", "09AAAFC1006F1Z5", None, "firm",       "UDYAM-UP-12-0000106"),
+    ("SafeGuard Fire Systems","Pankaj Mishra",  "Fire safety",  "9876522007", "AAACS1007G", "09AAACS1007G1Z3", None, "company",    None),
+    ("Lex Advocates",         "Mohan Lal",      "Legal services", "9876522008", "AAAPM1008H", "09AAAPM1008H1Z1", "advocate", "individual", None),
+    ("SwiftMove Transport",   "Gopal Sharma",   "Goods transport", "9876522009", "AAAHS1009J", "09AAAHS1009J1Z9", "gta", "huf",        None),
+    ("Bright CCTV Solutions", "Tarun Bhatia",   "CCTV / security systems", "9876522010", "AAALB1010K", "09AAALB1010K1Z7", None, "llp", "UDYAM-UP-12-0000110"),
+)
+# 10 security guards: (name, mobile, shift, salary per shift, per-late-arrival penalty)
+APPLE_FARMS_GUARDS = (
+    ("Ramu Singh",    "9876533001", "morning", 120, 50), ("Shyam Lal",    "9876533002", "morning", 125, 50),
+    ("Bhola Prasad",  "9876533003", "morning", 130, 50), ("Kishan Rawat", "9876533004", "evening", 125, 50),
+    ("Mahesh Kumar",  "9876533005", "evening", 130, 50), ("Raju Thakur",  "9876533006", "evening", 120, 50),
+    ("Jagdish Yadav", "9876533007", "night",   140, 75), ("Hari Om",       "9876533008", "night",   140, 75),
+    ("Sanjay Dubey",  "9876533009", "night",   135, 75), ("Devendra Pal",  "9876533010", "morning", 125, 50),
+)
+
+
+APPLE_FARMS_EVENTS = [
+    {"title": "Apple Blossom Festival", "date": str(date.today() + timedelta(days=30)), "time": "17:00:00",
+     "venue": "Orchard Lawn", "open_to": "all", "account_id": 4230, "ticket_name": "Adult", "ticket_price": 200,
+     "ticket_name2": "Child", "ticket_price2": 100,
+     "description": "Annual festival with food stalls, music and a children's treasure hunt."},
+    {"title": "Annual General Meeting", "date": str(date.today() + timedelta(days=45)), "time": "11:00:00",
+     "venue": "Community Hall", "open_to": "all", "account_id": 4240, "ticket_name": "Adult", "ticket_price": 0,
+     "ticket_name2": "Child", "ticket_price2": 0, "description": "Review of accounts and election of the committee."},
+    {"title": "Yoga in the Orchard", "date": str(date.today() + timedelta(days=7)), "time": "06:30:00",
+     "venue": "Orchard Lawn", "open_to": "all", "account_id": 4241, "ticket_name": "Adult", "ticket_price": 50,
+     "ticket_name2": "Child", "ticket_price2": 0, "description": "Weekly morning yoga for residents."},
+]
+APPLE_FARMS_CONCERNS = [
+    {"flat_number": "A-101", "type": "plumbing", "status": "assigned", "preferred_time": "10:00:00",
+     "desc": "Kitchen tap leaking continuously.", "assign_role": "VND", "assign_name": "AquaFix Plumbing"},
+    {"flat_number": "A-102", "type": "electrical", "status": "open", "preferred_time": "18:00:00",
+     "desc": "Stair-landing light is out on the first floor."},
+    {"flat_number": "B-201", "type": "security", "status": "assigned", "preferred_time": "21:00:00",
+     "desc": "Gate left open after 10 pm twice this week.", "assign_role": "SEC", "assign_name": "Jagdish Yadav"},
+    {"flat_number": "B-202", "type": "garbage", "status": "resolved", "preferred_time": "08:00:00",
+     "desc": "Bins in Block B not cleared on Sunday."},
+    {"flat_number": "C-301", "type": "elevator", "status": "open", "preferred_time": "09:30:00",
+     "desc": "Lift makes a grinding noise between floors 2 and 3.", "assign_role": "VND", "assign_name": "LiftCare Services"},
+]
+# patrol points: (name, description, hour_start, hour_end, interval_min, lat offset, lon offset)
+PATROL_POINTS = (
+    ("Main Gate",           "Entry barrier and visitor desk",        0, 24, 120,  0.0000,  0.0000),
+    ("Back Gate",           "Service entrance and delivery bay",     0, 24, 120,  0.0006,  0.0004),
+    ("Block A Lobby",       "Ground-floor lobby and letter boxes",  20,  6,  90,  0.0003, -0.0003),
+    ("Block B Lobby",       "Ground-floor lobby and stairwell",     20,  6,  90, -0.0003, -0.0002),
+    ("Basement Parking",    "Parking levels and generator room",    20,  6,  60, -0.0005,  0.0003),
+    ("Clubhouse and Pump Room", "Clubhouse, water pump and tank",  20,  6, 120,  0.0005,  0.0006),
+)
+PATROL_BASE_LATLON = {1: (27.176700, 78.008100), 2: (26.846700, 80.946200)}   # Agra, Lucknow
+
+
+def _load_demo_files():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("demo_files", Path(__file__).with_name("demo_files.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def complete_master_data(cur, conn, sid: int, folder: str, admin_uid: int):
+    """Fill every column that has a meaningful value for vendors, security staff, assets, concerns, events, committee
+    seats and patrol locations. Idempotent and additive: it only writes where a column is empty. Columns that describe a
+    state that does not exist stay NULL on purpose (disposal fields of an asset still in use, term_end / ended_* of an
+    office still held, a vendor's Udyam number when it is not MSME-registered, rcm_category on a vendor whose expenses
+    are not under reverse charge - a value there would tick RCM on every expense)."""
+    import hashlib as _hl
+    df = _load_demo_files()
+    src_dir = REPO_ROOT / "demo_data" / folder
+    dest = ASSET_ROOT / str(sid)
+    dest.mkdir(parents=True, exist_ok=True)
+    soc = _one(cur, "SELECT name, state FROM societies WHERE id=%s", (sid,))
+
+    def stage(rel, maker):
+        """Copy demo_data/<folder>/<rel> into the society's asset folder (generating a placeholder if absent)."""
+        src = src_dir / rel
+        if not src.is_file():
+            try:
+                maker(src)
+            except Exception as e:  # noqa: BLE001
+                print(f"  ⚠  could not generate {rel}: {e}")
+                return None
+        shutil.copyfile(src, dest / src.name)
+        return src.name
+
+    # Vendors: PAN / GSTIN / state / MSME where empty; reverse-charge category only for services that attract it.
+    type_char = {"individual": "P", "firm": "F", "company": "C", "huf": "H", "llp": "F", "other": "A"}
+    rcm_by_service = {"legal": "advocate", "advocate": "advocate", "insurance": "insurance", "transport": "gta",
+                      "cartage": "gta", "recovery": "recovery"}
+    cur.execute("SELECT * FROM vendors WHERE society_id=%s ORDER BY id", (sid,))
+    for i, v in enumerate(cur.fetchall(), start=1):
+        letters = (re.sub(r"[^A-Za-z]", "", v["business_name"]).upper() + "XXXX")[:3]
+        pan = v["pan_number"] or (letters + type_char.get(v["payee_type"] or "other", "A")
+                                  + (re.sub(r"[^A-Za-z]", "", v["name"] or "X").upper() + "X")[0] + f"{1000 + v['id']:04d}K")
+        gstin = v["gstin"] or f"09{pan}1Z5"
+        rcm = v["rcm_category"] or next((c for k, c in rcm_by_service.items()
+                                         if k in (v["service_type"] or "").lower()), None)
+        msme = v["msme_registered"] if v["msme_udyam_number"] else (v["id"] % 3 == 0)
+        udyam = v["msme_udyam_number"] or (f"UDYAM-UP-12-{v['id']:07d}" if msme else None)
+        cur.execute("""UPDATE vendors SET pan_number=%s, gstin=%s, state=COALESCE(NULLIF(state,''),%s), rcm_category=%s,
+                              msme_registered=%s, msme_udyam_number=%s, updated_by=COALESCE(updated_by,%s),
+                              updated_at=COALESCE(updated_at,created_at)
+                        WHERE id=%s""", (pan, gstin, soc["state"], rcm, bool(msme), udyam, admin_uid, v["id"]))
+    cur.execute("""UPDATE security_staff SET updated_by=COALESCE(updated_by,%s), updated_at=COALESCE(updated_at,created_at)
+                    WHERE society_id=%s""", (admin_uid, sid))
+    cur.execute("""UPDATE assets SET installation_date=COALESCE(installation_date, purchase_date + 3),
+                          updated_at=COALESCE(updated_at, created_at) WHERE society_id=%s""", (sid,))
+
+    # People, vendors and documents: an avatar and an ID proof per owner and guard, a logo, licence and contact photo per
+    # vendor. Bare, collision-free file names; columns are re-pointed here because older seeds stored 'photos/x.jpg'
+    # style paths that no file ever backed.
+    cur.execute("SELECT id, flat_number, owner_name FROM apartments WHERE society_id=%s ORDER BY id", (sid,))
+    for i, a in enumerate(cur.fetchall()):
+        f = a["flat_number"]
+        photo = stage(f"photos/owner_{f}.jpg", lambda path, a=a, i=i: df.avatar(a["owner_name"], path, i))
+        proof = stage(f"id_proofs/idproof_owner_{f}.jpg",
+                      lambda path, a=a: df.id_card(a["owner_name"], "AADHAAR", path))
+        if photo and proof:
+            cur.execute("UPDATE apartments SET owner_photo=%s, id_proof=%s WHERE id=%s", (photo, proof, a["id"]))
+    cur.execute("SELECT id, business_name, name FROM vendors WHERE society_id=%s ORDER BY id", (sid,))
+    for i, v in enumerate(cur.fetchall()):
+        bs, ns = df.slug(v["business_name"]), df.slug(v["name"])
+        logo = stage(f"logos/logo_{bs}.png", lambda path, v=v, i=i: df.vendor_logo(v["business_name"], path, i))
+        lic = stage(f"licenses/license_{bs}.pdf", lambda path, v=v: df.license_pdf(v["business_name"], path))
+        photo = stage(f"photos/vendor_{ns}.jpg", lambda path, v=v, i=i: df.avatar(v["name"], path, i + 1))
+        if logo and lic and photo:
+            cur.execute("UPDATE vendors SET logo=%s, license=%s, photo=%s WHERE id=%s", (logo, lic, photo, v["id"]))
+    cur.execute("SELECT id, name FROM security_staff WHERE society_id=%s ORDER BY id", (sid,))
+    for i, g in enumerate(cur.fetchall()):
+        gs = df.slug(g["name"])
+        photo = stage(f"photos/guard_{gs}.jpg", lambda path, g=g, i=i: df.avatar(g["name"], path, i + 2))
+        proof = stage(f"id_proofs/idproof_guard_{gs}.jpg", lambda path, g=g: df.id_card(g["name"], "ID CARD", path))
+        if photo and proof:
+            cur.execute("UPDATE security_staff SET photo=%s, id_proof=%s WHERE id=%s", (photo, proof, g["id"]))
+
+    # Events: a poster each.
+    cur.execute("SELECT id, title, event_date, venue FROM events WHERE society_id=%s AND COALESCE(image,'')='' ORDER BY id", (sid,))
+    posters = [(e["id"], stage(f"events/{df.slug(e['title'])}.png",
+                               lambda path, e=e: df.event_poster(e["title"], e["event_date"], e["venue"] or "", path)))
+               for e in cur.fetchall()]
+    for eid, name in posters:
+        if name:
+            cur.execute("UPDATE events SET image=%s WHERE id=%s", (name, eid))
+
+    # Concerns: a photo each; community-level ones are raised from the Secretary's flat; edits are stamped.
+    cur.execute("""SELECT apartment_id FROM committee_offices WHERE society_id=%s AND office_code='secretary'
+                      AND status='active' LIMIT 1""", (sid,))
+    sec_apt = (cur.fetchone() or {}).get("apartment_id")
+    cur.execute("""SELECT c.id, c.concern_type, c.apartment_id, a.flat_number FROM concerns c
+                     LEFT JOIN apartments a ON a.id=c.apartment_id WHERE c.society_id=%s ORDER BY c.id""", (sid,))
+    for n, c in enumerate(cur.fetchall(), start=1):
+        flat = c["flat_number"] or "common area"
+        name = stage(f"concerns/concern_{n}.jpg",
+                     lambda path, c=c, flat=flat, n=n: df.concern_photo(c["concern_type"], flat, path, n))
+        cur.execute("""UPDATE concerns SET image=COALESCE(NULLIF(image,''),%s), apartment_id=COALESCE(apartment_id,%s),
+                              updated_by=COALESCE(updated_by,%s), updated_at=COALESCE(updated_at,created_at)
+                        WHERE id=%s""", (name, sec_apt, admin_uid, c["id"]))
+
+    # Committee: the resolution that appointed them, with its SHA-256.
+    ref = OFFICE_RESOLUTION_REF
+    minutes = stage("minutes/gbm_resolution.pdf", lambda path: df.minutes_pdf(soc["name"], ref, path))
+    if minutes:
+        digest = _hl.sha256((dest / minutes).read_bytes()).hexdigest()
+        cur.execute("""UPDATE committee_offices SET evidence_file=COALESCE(NULLIF(evidence_file,''),%s),
+                              evidence_hash=COALESCE(NULLIF(evidence_hash,''),%s),
+                              resolution_ref=COALESCE(NULLIF(resolution_ref,''),%s)
+                        WHERE society_id=%s AND status='active'""", (minutes, digest, ref, sid))
+
+    # Patrol points + a night's scans by the guards.
+    if not _one(cur, "SELECT 1 FROM patrol_locations WHERE society_id=%s LIMIT 1", (sid,)):
+        lat0, lon0 = PATROL_BASE_LATLON.get(sid, PATROL_BASE_LATLON[1])
+        ids = []
+        for name, desc, h0, h1, every, dlat, dlon in PATROL_POINTS:
+            r = _one(cur, """INSERT INTO patrol_locations (society_id, location_name, description, qr_payload, qr_version,
+                                  schedule_start, schedule_end, scan_interval, active, latitude, longitude, nfc_enabled)
+                             VALUES (%s,%s,%s,%s,1,%s,%s,%s,TRUE,%s,%s,%s) RETURNING id""",
+                     (sid, name, desc, f"tmp-{_uuid.uuid4()}", f"{h0 % 24:02d}:00", f"{h1 % 24:02d}:00", every,
+                      round(lat0 + dlat, 6), round(lon0 + dlon, 6), name.endswith("Gate")))
+            cur.execute("UPDATE patrol_locations SET qr_payload=%s WHERE id=%s", (f"{sid}-PTL-{r['id']}", r["id"]))
+            ids.append(r["id"])
+        cur.execute("SELECT id FROM users WHERE society_id=%s AND role='security' ORDER BY id", (sid,))
+        guards = [g["id"] for g in cur.fetchall()]
+        day = SEED_CUTOFF_DATE if sid == SOCIETY_ID else date.today()
+        if guards:
+            for k, loc in enumerate(ids):
+                for rnd in range(3):
+                    cur.execute("""INSERT INTO patrol_scans (society_id, location_id, security_user_id, scanned_at, notes)
+                                   VALUES (%s,%s,%s,%s,%s)""",
+                                (sid, loc, guards[(k + rnd) % len(guards)],
+                                 datetime(day.year, day.month, day.day, 21 + rnd, 5 * k), "All clear"))
+    conn.commit()
+    print(f"  ✓ Master data completed for society {sid}: vendors, staff, assets, events, concerns, committee, patrol")
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+
+
+def seed_apple_farms(cur, conn) -> int:
+    """Create 'Apple Farms' (UP_AOA_2010): active, zero opening balances today, with every master-data field filled for
+    10 apartments, 10 vendors, 10 security guards and a 10-member committee (5 single-seat offices + 5 working
+    members, all apartment owners). Idempotent: an existing society of that name is left exactly as it is."""
+    existing = _one(cur, "SELECT id FROM societies WHERE name = %s", (APPLE_FARMS_NAME,))
+    if existing:
+        print(f"  · {APPLE_FARMS_NAME} already exists (id={existing['id']}) — skipped.")
+        return existing["id"]
+    today = date.today()
+    fy = today.year if today.month >= 4 else today.year - 1        # financial year, by its START year
+
+    clash = _one(cur, "SELECT name FROM societies WHERE id = %s", (APPLE_FARMS_ID,))
+    if clash:
+        raise SystemExit(f"Society id={APPLE_FARMS_ID} is already '{clash['name']}'; Apple Farms must be society "
+                         f"{APPLE_FARMS_ID}. Reset the database and seed again.")
+    sid = _one(
+        cur,
+        """INSERT INTO societies
+           (id, name, PAN_number, address, state, email, phone, secretary_name, secretary_phone, secretary_email,
+            plan, plan_validity, calc_start_date, duty_hrs, registration_number, onboarding_state)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'active') RETURNING id""",
+        (APPLE_FARMS_ID, APPLE_FARMS_NAME, "APPLF1234K", "Orchard Road, Lucknow", APPLE_FARMS_STATE, "office@applefarms.com",
+         "9876544000", "Arjun Nair", "9876501003", "secretary@applefarms.com", "Free",
+         today + timedelta(days=365), today, "8", "APPLEFARMS1"),
+    )["id"]
+    cur.execute("SELECT setval(pg_get_serial_sequence('societies','id'), (SELECT COALESCE(MAX(id),1) FROM societies))")
+    conn.commit()
+    _seed_signing_keys(conn, sid)
+    n = seed_accounts(cur, conn, sid)
+    print(f"  ✓ {APPLE_FARMS_NAME} created (id={sid}), calc_start {today}, FY {fy}-{str(fy + 1)[2:]}; {n} accounts")
+
+    # Zero brought-forward rows for every account that can carry one, so the BF screens list them at 0.00.
+    cur.execute("SELECT id, drcr_account FROM accounts WHERE society_id=%s AND has_bf = TRUE ORDER BY id", (sid,))
+    for a in cur.fetchall():
+        cur.execute(
+            """INSERT INTO brought_forward (society_id, financial_year, acc_id, drcr_bf, bf_amount,
+                                            is_auto_calculated, remarks)
+               VALUES (%s,%s,%s,%s,0,FALSE,%s) ON CONFLICT ON CONSTRAINT uq_bf_society_fy_acc DO NOTHING""",
+            (sid, fy, a["id"], a["drcr_account"] or "Dr", f"Zero opening balance for FY {fy}"))
+    conn.commit()
+    seed_primary_bank_account(cur, conn, sid)
+
+    def add_user(role, email, password, name, linked_id=None, user_type=None):
+        return _one(
+            cur,
+            """INSERT INTO users (society_id,email,password_hash,role,login_method,name,linked_id,user_type)
+               VALUES (%s,%s,%s,%s,'password',%s,%s,%s)
+               ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name RETURNING id""",
+            (sid, email, generate_password_hash(password), role, name, linked_id, user_type))["id"]
+
+    # Admin first (everything else is granted by the admin), then the accountant.
+    admin_uid = None
+    for role, email, password, name in APPLE_FARMS_STAFF:
+        uid = add_user(role, email, password, name)
+        if role == "admin":
+            admin_uid = uid
+        else:
+            _grant_role(cur, uid, role, sid, admin_uid)
+    conn.commit()
+
+    # Apartments + owner logins + committee seats.
+    logins = []
+    seated = 0
+    for i, (flat, owner, size, mobile, alt_mobile, alt_addr, office) in enumerate(APPLE_FARMS_APARTMENTS, start=1):
+        apt_id = _one(
+            cur,
+            """INSERT INTO apartments (society_id,flat_number,owner_name,owner_photo,id_proof,mobile,alt_mobile,
+                                       alt_address,apartment_size,apt_calc_start_date,active)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE)
+               ON CONFLICT (society_id,flat_number) DO UPDATE SET owner_name = EXCLUDED.owner_name RETURNING id""",
+            (sid, flat, owner, f"photos/owner_{flat}.jpg", f"id_proofs/owner_{flat}.jpg", mobile, alt_mobile,
+             alt_addr, size, today))["id"]
+        email, password = f"owner{i}@applefarms.com", f"AppleOwner{i}@2024"
+        uid = add_user("apartment", email, password, owner, apt_id, "owner")
+        conn.commit()
+        cur.execute("SELECT fn_appoint_office_bearer(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                    (sid, apt_id, office, owner, uid, today, None, OFFICE_RESOLUTION_REF, None, admin_uid))
+        seated += 1
+        _grant_role(cur, uid, _OFFICE_RBAC[office], sid, admin_uid)
+        cur.execute("UPDATE committee_offices SET email=%s, phone=%s WHERE society_id=%s AND user_id=%s "
+                    "AND office_code=%s AND status='active'", (email, mobile, sid, uid, office))
+        conn.commit()
+        logins.append(("apartment", email, password, f"{flat} {office}"))
+
+    # Vendors + logins, every column filled.
+    for i, (biz, contact, service, mobile, pan, gstin, rcm, payee, udyam) in enumerate(APPLE_FARMS_VENDORS, start=1):
+        slug = _slug(biz)
+        ven_id = _one(
+            cur,
+            """INSERT INTO vendors (society_id,business_name,logo,license,name,photo,service_type,mobile,
+                                    service_description,active,pan_number,gstin,rcm_category,state,payee_type,
+                                    msme_registered,msme_udyam_number)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (sid, biz, f"logos/{slug}.png", f"licenses/{slug}.pdf", contact, f"photos/{_slug(contact)}.jpg", service,
+             mobile, f"{service} services for the society, billed monthly", pan, gstin, rcm, APPLE_FARMS_STATE,
+             payee, udyam is not None, udyam))["id"]
+        email, password = f"vendor{i}@applefarms.com", f"AppleVendor{i}@2024"
+        add_user("vendor", email, password, contact, ven_id)
+        logins.append(("vendor", email, password, biz))
+    conn.commit()
+
+    # Security guards + logins.
+    for i, (name, mobile, shift, salary, penalty) in enumerate(APPLE_FARMS_GUARDS, start=1):
+        g_id = _one(
+            cur,
+            """INSERT INTO security_staff (society_id,name,photo,id_proof,mobile,joining_date,shift,salary_per_shift,
+                                           ptl_penalty,active)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE) RETURNING id""",
+            (sid, name, f"photos/{_slug(name)}.jpg", f"id_proofs/{_slug(name)}.jpg", mobile, today, shift, salary,
+             penalty))["id"]
+        email, password = f"guard{i}@applefarms.com", f"AppleGuard{i}@2024"
+        add_user("security", email, password, name, g_id)
+        logins.append(("security", email, password, f"{shift} shift"))
+    conn.commit()
+
+    # Society branding and committee signatures from demo_data/Apple_Farms (people, vendor and document media are
+    # produced for every society by complete_master_data below).
+    src_dir = REPO_ROOT / "demo_data" / "Apple_Farms"   # SEED_SOCIETIES["apple_farms"]["folder"]
+    dest = ASSET_ROOT / str(sid)
+    dest.mkdir(parents=True, exist_ok=True)
+    def put(rel):
+        shutil.copyfile(src_dir / rel, dest / Path(rel).name)
+        return Path(rel).name
+    for col, rel in (("logo", "apple_farms_logo.png"), ("login_background", "apple_farms_bk.webp"),
+                     ("payment_qr", "apple_farms_qr.png"), ("secretary_sign", "secretary_signature.png")):
+        cur.execute(f"UPDATE societies SET {col} = %s WHERE id = %s", (put(rel), sid))
+    wcm = 0
+    for i, (flat, owner, *_r, office) in enumerate(APPLE_FARMS_APARTMENTS, start=1):
+        if office == "working_committee_member":
+            wcm += 1
+            sig = put(f"signatures/committee_{wcm}.png")
+        else:
+            sig = put(f"signatures/{office}.png")
+        cur.execute("UPDATE committee_offices SET signature_image=%s WHERE society_id=%s AND user_id="
+                    "(SELECT id FROM users WHERE email=%s) AND status='active'", (sig, sid, f"owner{i}@applefarms.com"))
+    conn.commit()
+
+    seed_events_and_concerns(cur, conn, sid, admin_uid, events=APPLE_FARMS_EVENTS, concerns=APPLE_FARMS_CONCERNS)
+
+    cur.execute("SELECT fn_backfill_undivided_interest(%s)", (sid,))
+    # Billing basis from today: 3.00 per sq ft per month for flats, due on the 5th.
+    cur.execute(
+        """INSERT INTO apt_charges_fines_basis (society_id, apt_id, start_date, end_date, apt_maintenance_rate,
+               apt_maintenance_amount, apt_due_day, apt_interest_pct, apt_status, apt_sinking_fund_rate,
+               apt_repair_fund_rate, charges_interest)
+           VALUES (%s,NULL,%s,NULL,3.0,0,5,NULL,TRUE,0.25,0.25,TRUE)""", (sid, today))
+    cur.execute(
+        """INSERT INTO ven_charges_fines_basis (society_id, ven_id, start_date, end_date, vendor_1day, vendor_7day,
+               vendor_1mth, ven_status) VALUES (%s,NULL,%s,NULL,100,500,2000,TRUE)""", (sid, today))
+    conn.commit()
+    seed_compliance_settings(cur, conn, sid)
+    seed_tds_section_rates(cur, conn, sid)
+    seed_account_statutory_mappings(cur, conn, sid)
+    seed_society_created_by(cur, conn, sid, admin_uid)
+    complete_master_data(cur, conn, sid, "Apple_Farms", admin_uid)
+    # No ledger anchor yet: an empty ledger has nothing to anchor (the app anchors once entries exist).
+    reg = _one(cur, "SELECT regime_code FROM society_legal_regime WHERE society_id=%s", (sid,))
+    print(f"  ✓ {APPLE_FARMS_NAME}: regime {reg['regime_code'] if reg else 'NONE'}; {len(APPLE_FARMS_APARTMENTS)} apartments, "
+          f"{len(APPLE_FARMS_VENDORS)} vendors, {len(APPLE_FARMS_GUARDS)} guards, {seated} committee seats; "
+          f"all balances 0.00 as of {today}; no transactions yet")
+    for role, email, password, name in APPLE_FARMS_STAFF:
+        print(f"    {role:10} {email}  /  {password}")
+    print("    (owner1-10@, vendor1-10@, guard1-10@applefarms.com; passwords AppleOwner{n}@2024 / AppleVendor{n}@2024 / AppleGuard{n}@2024)")
     return sid
 
 
@@ -3792,6 +4246,8 @@ def _run_seed_unguarded(conn):
     security_lid_2 = users["guard2@srr.com"]["linked_id"]
 
     seed_brought_forward(cur, conn, society_id, admin_uid)
+    if HISTORY_MODE:
+        seed_sunrise_history(cur, conn, society_id, admin_uid)
     seed_annex_c_for_society1(cur, conn, society_id)
     seed_primary_bank_account(cur, conn, society_id)
     seed_compliance_settings(cur, conn, society_id)
@@ -3827,8 +4283,10 @@ def _run_seed_unguarded(conn):
     seed_inter_bank_transfers(cur, conn, society_id, admin_uid)
     seed_expense_permutations(cur, conn, society_id, admin_uid)
     seed_receivable_scenarios(cur, conn, society_id, users)
+    seed_historical_receivables(cur, conn, society_id)
 
     seed_polls(cur, conn, society_id, admin_uid, users)
+    complete_master_data(cur, conn, society_id, "Sunrise", admin_uid)
 
     seed_up_aoa_compliance_data(cur, conn, society_id, admin_uid, apt1_id, apt2_id)
     seed_bank_statements(cur, conn, society_id, admin_uid)
@@ -3961,21 +4419,105 @@ def run_seed(conn):
             conn.close()
 
 
+# Societies the seed can create. Sunrise (society 1) is the base seed and always runs: the global reference data
+# (roles, legal regimes, rules) and every audit hang off it. The others are opt-in, chosen with --society.
+# Each society's images/documents live in demo_data/<folder>/ (None = the society needs no files).
+DEMO_DATA_DIR = REPO_ROOT / "demo_data"
+SEED_SOCIETIES = {
+    "sunrise":      {"label": "Sunrise Residency (society 1, always seeded)", "folder": "Sunrise", "seeder": None},
+    "apple_farms":  {"label": "Apple Farms: active, zero balances today, UP_AOA_2010", "folder": "Apple_Farms",
+                     "seeder": seed_apple_farms},
+}
+
+
+def _parse_society_choice(raw) -> list:
+    """['apple_farms'] / ['all'] -> validated list of opt-in society keys. Raises SystemExit on typos."""
+    optional = [k for k, v in SEED_SOCIETIES.items() if v["seeder"]]
+    keys = []
+    for item in raw or []:
+        for k in (x.strip().lower().replace("-", "_") for x in item.split(",") if x.strip()):
+            if k == "all":
+                keys += optional
+            elif k == "sunrise":
+                continue
+            elif k in optional:
+                keys.append(k)
+            else:
+                raise SystemExit(f"Unknown society '{k}'. Choose from: sunrise, {', '.join(optional)}, all "
+                                 f"(see --list-societies).")
+    return [k for k in optional if k in keys]      
+
+
+def _check_demo_files(keys):
+    """Every selected society's demo_data folder must exist before anything is written."""
+    for k in ["sunrise", *keys]:
+        folder = SEED_SOCIETIES[k]["folder"]
+        if folder and not (DEMO_DATA_DIR / folder).is_dir():
+            raise SystemExit(f"demo_data/{folder}/ is missing - the files for '{k}' must be present there.")
+
+
+def write_demo_bank_files(keys):
+    """Bank statements built from each seeded society's own ledger, for the Reconciliation upload."""
+    df = _load_demo_files()
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        fy_next = date(SEED_FY + 1, 4, 1)
+        n = df.export_bank_statements(
+            cur, SOCIETY_ID, SOCIETY["name"], "Sunrise", [(1311, "SBI", "SBI-00001311"), (1312, "ICICI", "ICICI-00001312")],
+            [(f"FY{SEED_FY}-{str(SEED_FY + 1)[2:]}", SEED_FY_START, fy_next)], lambda a, d: _bf_amount(a))
+        if HISTORY_MODE:
+            n += df.export_bank_statements(
+                cur, SOCIETY_ID, SOCIETY["name"], "Sunrise", [(1311, "SBI", "SBI-00001311")],
+                [(f"FY{HISTORY_FY}-{str(HISTORY_FY + 1)[2:]}", HISTORY_CALC_START, HISTORY_CONTROL)],
+                lambda a, d: _bf_amount(a))
+        if "apple_farms" in keys:
+            t = date.today()
+            y = t.year if t.month >= 4 else t.year - 1
+            n += df.export_bank_statements(
+                cur, APPLE_FARMS_ID, APPLE_FARMS_NAME, "Apple_Farms", [(1311, "SBI", "SBI-00002311")],
+                [(f"FY{y}-{str(y + 1)[2:]}", date(y, 4, 1), date(y + 1, 4, 1))], lambda a, d: 0)
+        print(f"  ✓ Wrote {n} bank statement file pair(s) (xlsx + pdf) under demo_data/<society>/bank_statements/")
+    finally:
+        conn.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description="EstateHub demo data seed")
-    parser.add_argument("--history-demo", action="store_true",
-                        help="also seed society 2: a setup-draft society with a historical bank statement staged "
-                             "for review (Historical Upload); the default seed is unchanged without this flag")
+    parser.add_argument("--society", action="append", metavar="NAME[,NAME]",
+                        help="also seed these societies after Sunrise: " + ", ".join(
+                            k for k, v in SEED_SOCIETIES.items() if v["seeder"]) + ", or all")
+    parser.add_argument("--write-demo-files", action="store_true",
+                        help="after seeding, (re)write the generated bank statements (xlsx + pdf) into demo_data/")
+    parser.add_argument("--list-societies", action="store_true", help="list the seedable societies and exit")
+    parser.add_argument("--history", action="store_true",
+                        help="Sunrise with FY 2025-26 history: calc start 1-Apr-2025, a bank statement posted through "
+                             "Historical Upload (without it Sunrise starts at its 1-Apr-2026 brought-forward date)")
+    parser.add_argument("--apple-farms", action="store_true", help="same as --society apple_farms")
     args = parser.parse_args()
+    if args.list_societies:
+        for k, v in SEED_SOCIETIES.items():
+            where = f"demo_data/{v['folder']}/" if v["folder"] else "(no files)"
+            print(f"  {k:13} {where:26} {v['label']}")
+        return
+    global HISTORY_MODE
+    HISTORY_MODE = bool(args.history)
+    # Default: Sunrise (id 1) and Apple Farms (id 2). --society sunrise = Sunrise alone.
+    keys = (_parse_society_choice(args.society) if args.society else ["apple_farms"])
+    if args.apple_farms and "apple_farms" not in keys:
+        keys.append("apple_farms")
+    _check_demo_files(keys)
     conn = get_conn()
     print("  ✓ Connected to Aiven PostgreSQL")
     run_seed(conn)                      # closes `conn`
-    if args.history_demo:
+    for k in keys:
         conn = get_conn()
         try:
-            seed_history_demo_society(conn.cursor(), conn)
+            SEED_SOCIETIES[k]["seeder"](conn.cursor(), conn)
         finally:
             conn.close()
+    if args.write_demo_files:
+        write_demo_bank_files(keys)
 
 
 if __name__ == "__main__":

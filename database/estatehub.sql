@@ -1106,7 +1106,8 @@ CREATE TABLE events (
     ticket_name2 VARCHAR(20) DEFAULT 'Child',
     ticket_price2 NUMERIC(10, 2) DEFAULT 0,
     image TEXT,
-    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW()      -- trg_events_updated stamps this on every UPDATE
 );
 
 CREATE TABLE concerns (
