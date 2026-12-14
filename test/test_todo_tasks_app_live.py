@@ -7,7 +7,6 @@ transaction that is rolled back.
 """
 import json
 import os
-from datetime import date
 
 import pytest
 
@@ -228,7 +227,7 @@ def test_the_guard_hands_over_cash_and_a_mismatch_is_reported(conn, people, as_u
     cur.execute("SELECT id FROM accounts WHERE society_id=%s AND drcr_account='Cr' AND is_active ORDER BY id LIMIT 1", (SOC,))
     acc = cur.fetchone()["id"]
     cur.execute("SELECT fn_save_receipt(%s,%s,'gate fee',500,%s,'apartment','cash',CURRENT_DATE,%s)", (SOC, acc, apt, people["guard"]))
-    today = date.today().isoformat()
+    today = one(conn, "SELECT CURRENT_DATE::text AS d")        # the database's today, not Python's
     assert one(conn, "SELECT COUNT(*) AS n FROM fn_todo_tasks(%s,%s) WHERE task_key='handover_day:'||%s", (SOC, people["guard"], today)) == 1
 
     ok, msg, _ = dc._save_cash_handover(db, {"shift_date": today, "declared_cash": "450", "note": "short"}, SOC)
@@ -240,14 +239,15 @@ def test_the_guard_hands_over_cash_and_a_mismatch_is_reported(conn, people, as_u
 
 def test_a_handover_needs_a_date_an_amount_and_a_guard(conn, people, as_user):
     db = TxDB(conn)
+    today = one(conn, "SELECT CURRENT_DATE::text AS d")
     dc = as_user(people["guard"], "security")
     assert dc._save_cash_handover(db, {"shift_date": "", "declared_cash": "10"}, SOC)[0] is False
-    ok, msg, _ = dc._save_cash_handover(db, {"shift_date": date.today().isoformat(), "declared_cash": "abc"}, SOC)
+    ok, msg, _ = dc._save_cash_handover(db, {"shift_date": today, "declared_cash": "abc"}, SOC)
     assert not ok and "Invalid amount" in msg
-    ok, msg, _ = dc._save_cash_handover(db, {"shift_date": date.today().isoformat(), "declared_cash": "-5"}, SOC)
+    ok, msg, _ = dc._save_cash_handover(db, {"shift_date": today, "declared_cash": "-5"}, SOC)
     assert not ok and "negative" in msg
     dc = as_user(people["owner"], "apartment")
-    ok, msg, _ = dc._save_cash_handover(db, {"shift_date": date.today().isoformat(), "declared_cash": "0"}, SOC)
+    ok, msg, _ = dc._save_cash_handover(db, {"shift_date": today, "declared_cash": "0"}, SOC)
     assert not ok and "security guard" in msg
 
 

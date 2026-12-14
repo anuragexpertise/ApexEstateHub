@@ -99,8 +99,9 @@ def test_non_admin_created_receipt_is_pending(cur, ctx):
 
 def test_future_date_is_rejected(cur, ctx):
     """R5: Receipt date cannot be in the future."""
-    from datetime import date, timedelta
-    future = (date.today() + timedelta(days=1)).isoformat()  # noqa: DTZ011
+    # The database's tomorrow, not Python's: the two clocks can be on different dates (time zone, near midnight).
+    cur.execute("SELECT (CURRENT_DATE + 1)::text")
+    future = cur.fetchone()[0]
     row, err = save(cur, SOC, ctx["acc"], 50000, "cash", "apartment", ctx["apts"][0],
                     created_by=ctx["admin"], receipt_date=future)
     assert row is None

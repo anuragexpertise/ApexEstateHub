@@ -7,7 +7,6 @@ Live tests for the guard-receipt and owner-payment hardening
 Every test runs inside a transaction that is rolled back.
 """
 import os
-from datetime import date
 
 import pytest
 
@@ -18,7 +17,6 @@ psycopg2 = pytest.importorskip("psycopg2")
 pytestmark = pytest.mark.skipif(not live_db_enabled(), reason=LIVE_DB_REASON)
 
 SOC = 1
-TODAY = date.today().isoformat()
 
 
 @pytest.fixture()
@@ -81,9 +79,9 @@ def w(cur):
 
 
 def save(cur, w, *, by, amount=500, mode="cash", role="apartment", entity=None, ref=None, name=None,
-         trx=None, particulars="gate collection", day=TODAY):
-    return attempt(cur, "SELECT * FROM fn_save_receipt(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                   (SOC, w["acc"], particulars, amount, entity, role, mode, day, by, ref, trx, name))
+         trx=None, particulars="gate collection", day=None):
+    return attempt(cur, "SELECT * FROM fn_save_receipt(%s,%s,%s,%s,%s,%s,%s,COALESCE(%s::date, CURRENT_DATE),%s,%s,%s,%s)",
+                   (SOC, w["acc"], particulars, amount, entity, role, mode, day, by, ref, trx, name))   # day None = the database's today
 
 
 # ── G1: what a guard may record ─────────────────────────────────────────────────────────────────
@@ -181,7 +179,7 @@ def test_every_receipt_is_audited_in_sql(cur, w):
 def test_guard_cash_handover_matches_or_is_disputed(cur, w):
     assert save(cur, w, by=w["guard"], entity=w["apt"], amount=300)[0]
     assert save(cur, w, by=w["guard"], entity=w["apt2"], amount=200, particulars="second")[0]
-    ok, rows = attempt(cur, "SELECT * FROM fn_guard_cash_handover_submit(%s,%s,%s,%s,%s)", (SOC, w["guard"], TODAY, 500, None))
+    ok, rows = attempt(cur, "SELECT * FROM fn_guard_cash_handover_submit(%s,%s,CURRENT_DATE,%s,%s)", (SOC, w["guard"], 500, None))
     assert ok, rows
     hid, expected, declared, diff, status = rows[0]
     assert (float(expected), float(diff), status) == (500.0, 0.0, "submitted")
@@ -190,7 +188,7 @@ def test_guard_cash_handover_matches_or_is_disputed(cur, w):
 
 def test_guard_cash_handover_with_a_shortfall_is_disputed_and_only_a_verifier_accepts(cur, w):
     assert save(cur, w, by=w["guard"], entity=w["apt"], amount=300)[0]
-    ok, rows = attempt(cur, "SELECT * FROM fn_guard_cash_handover_submit(%s,%s,%s,%s,%s)", (SOC, w["guard"], TODAY, 250, "short"))
+    ok, rows = attempt(cur, "SELECT * FROM fn_guard_cash_handover_submit(%s,%s,CURRENT_DATE,%s,%s)", (SOC, w["guard"], 250, "short"))
     hid, _e, _d, diff, status = rows[0]
     assert status == "disputed" and float(diff) == -50.0
     assert "Error" in q1(cur, "SELECT fn_guard_cash_handover_accept(%s,%s,%s)", (hid, w["guard"], SOC))
@@ -198,7 +196,7 @@ def test_guard_cash_handover_with_a_shortfall_is_disputed_and_only_a_verifier_ac
 
 
 def test_only_a_guard_can_submit_a_handover(cur, w):
-    ok, err = attempt(cur, "SELECT * FROM fn_guard_cash_handover_submit(%s,%s,%s,%s,%s)", (SOC, w["owner"], TODAY, 0, None))
+    ok, err = attempt(cur, "SELECT * FROM fn_guard_cash_handover_submit(%s,%s,CURRENT_DATE,%s,%s)", (SOC, w["owner"], 0, None))
     assert not ok and "security guard" in err
 
 

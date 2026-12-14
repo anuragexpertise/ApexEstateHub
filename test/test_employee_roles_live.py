@@ -339,8 +339,9 @@ def test_register_defaults_to_the_last_31_days(env):
 def test_a_real_clock_in_lands_in_the_register_with_no_extra_step(env):
     uid, code = _team_login(env, "staff")
     _clock(env, uid)
-    today = _rows(env, code, uid, date.today(), date.today())
+    day = env["db"]._execute("SELECT CURRENT_DATE AS d", fetch_one=True)["d"]     # the database's today, not Python's
+    today = _rows(env, code, uid, day, day)
     assert len(today) == 1 and today[0]["still_on_duty"] is True
     _clock(env, uid)
-    today = _rows(env, code, uid, date.today(), date.today())
+    today = _rows(env, code, uid, day, day)
     assert today[0]["still_on_duty"] is False and today[0]["last_out"] is not None

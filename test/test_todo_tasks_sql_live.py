@@ -3,7 +3,6 @@ fn_todo_tasks(society, user): who is asked to do what. Every test runs in a tran
 (the SQL is in database/estatehub.sql)
 """
 import os
-from datetime import date
 
 import pytest
 
@@ -13,7 +12,6 @@ psycopg2 = pytest.importorskip("psycopg2")
 pytestmark = pytest.mark.skipif(not live_db_enabled(), reason=LIVE_DB_REASON)
 
 SOC = 1
-TODAY = date.today().isoformat()
 
 
 @pytest.fixture()
@@ -34,6 +32,12 @@ def q1(cur, sql, params=()):
     cur.execute(sql, params)
     r = cur.fetchone()
     return r[0] if r else None
+
+
+def db_today(cur):
+    """The database's own CURRENT_DATE: what the SQL compares against. Python's date.today() can differ from it near
+    midnight or across time zones, which made these tests fail depending on when and where they ran."""
+    return q1(cur, "SELECT CURRENT_DATE::text")
 
 
 def tasks(cur, user):
@@ -141,13 +145,13 @@ def test_a_guard_is_asked_to_hand_over_cash_without_being_told_the_total(cur, w)
     raise_receipt(cur, w, w["guard"], w["apt"], amount=300)
     raise_receipt(cur, w, w["guard"], w["apt2"], amount=200, particulars="two")
     mine = [t for t in tasks(cur, w["guard"]) if t[1] == "submit_handover"]
-    assert len(mine) == 1 and mine[0][0] == f"handover_day:{TODAY}" and mine[0][5] is None and "2 cash receipt" in mine[0][4]
+    assert len(mine) == 1 and mine[0][0] == f"handover_day:{db_today(cur)}" and mine[0][5] is None and "2 cash receipt" in mine[0][4]
     assert "500" not in mine[0][3] + mine[0][4]
 
 
 def test_a_handover_moves_the_task_from_the_guard_to_the_admin(cur, w):
     raise_receipt(cur, w, w["guard"], w["apt"], amount=300)
-    cur.execute("SELECT handover_id, status FROM fn_guard_cash_handover_submit(%s,%s,%s,%s,NULL)", (SOC, w["guard"], TODAY, 250))
+    cur.execute("SELECT handover_id, status FROM fn_guard_cash_handover_submit(%s,%s,%s,%s,NULL)", (SOC, w["guard"], db_today(cur), 250))
     hid, status = cur.fetchone()
     assert status == "disputed"
     assert not [t for t in tasks(cur, w["guard"]) if t[1] == "submit_handover"]

@@ -22917,7 +22917,7 @@ CREATE UNIQUE INDEX uq_receipts_txn_ref ON receipts (society_id, lower(btrim(tra
     WHERE transaction_id IS NOT NULL AND btrim(transaction_id) <> '' AND status NOT IN ('cancelled', 'rejected');
 
 -- (G3) a guard hands the cash collected on a shift to the society; the system computes what it expected
-CREATE TABLE IF NOT EXISTS cash_handovers (
+CREATE TABLE cash_handovers (
     id            SERIAL PRIMARY KEY,
     society_id    INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
     guard_user_id INT NOT NULL REFERENCES users (id),
@@ -22933,7 +22933,7 @@ CREATE TABLE IF NOT EXISTS cash_handovers (
     accepted_at   TIMESTAMP,
     CONSTRAINT uq_cash_handover_shift UNIQUE (society_id, guard_user_id, shift_date)
 );
-CREATE INDEX IF NOT EXISTS idx_cash_handovers_society ON cash_handovers (society_id, shift_date);
+CREATE INDEX idx_cash_handovers_society ON cash_handovers (society_id, shift_date);
 
 -- (G3) pending receipts with their age, so a supervisor can see what has waited too long
 CREATE OR REPLACE VIEW v_pending_receipts_aged AS
@@ -23137,12 +23137,10 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_receipts_a_provisional ON receipts;
 CREATE TRIGGER trg_receipts_a_provisional
     BEFORE INSERT ON receipts
     FOR EACH ROW EXECUTE FUNCTION trg_receipts_provisional();
 
-DROP TRIGGER IF EXISTS trg_receipts_z_audit ON receipts;
 CREATE TRIGGER trg_receipts_z_audit
     AFTER INSERT OR UPDATE OF status ON receipts
     FOR EACH ROW EXECUTE FUNCTION trg_receipts_audit();
