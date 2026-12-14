@@ -10,7 +10,7 @@ only one portal is on screen at a time.
 from __future__ import annotations
 
 import dash_bootstrap_components as dbc
-from dash import html
+from dash import dcc, html
 
 from app.services import employee_attendance as ea
 
@@ -62,6 +62,17 @@ def attendance_panel(color: str, society_id, user_id) -> dbc.Card:
             html.Div([dbc.Button("Clock In", id="clock-in-btn", n_clicks=0, color="success", className="me-2"),
                       dbc.Button("Clock Out", id="clock-out-btn", n_clicks=0, color="danger")],
                      style={"textAlign": "center"}),
+            # Proof of presence (needed when the society sets attendance_proof_mode = 'required'). The patrol QR /
+            # NFC tag text arrives from the scanner or the phone's tag reader; GPS is read in the browser.
+            html.Hr(),
+            dcc.Store(id="attendance-geo", data=None),
+            html.Div([dbc.Button([html.I(className="fas fa-location-crosshairs me-2"), "Clock in with my location"],
+                                 id="clock-in-geo-btn", n_clicks=0, color="outline-success", size="sm")],
+                     style={"textAlign": "center", "marginBottom": "8px"}),
+            dbc.InputGroup([
+                dbc.Input(id="attendance-tag-input", placeholder="Patrol QR / NFC tag", size="sm"),
+                dbc.Button("Clock in with tag", id="clock-in-tag-btn", n_clicks=0, color="outline-success", size="sm"),
+            ], size="sm"),
         ]),
         style={"maxWidth": "420px", "margin": "0 auto", "borderTop": f"3px solid {color}"},
     )

@@ -66,6 +66,8 @@ def register_callbacks(app):
         "bank_reconcile_callbacks",   # 14a2. Bank Reconcile
         "assign_to_callbacks",        # 14b. Assign-To
         "concern_bid_callbacks",      # 14c. Concern Bid
+        "concern_resolve_callbacks",  # 14c2. Concern Resolve (remark + photo)
+        "attendance_proof_callbacks", # 14c3. Attendance proof (location / patrol-NFC tag)
         "invite_to_callbacks",        # 14d. Invite-To
         "drillin_callbacks",          # 14e. Drill-In (and pay dues)
         "channel_callbacks",          # 15. Channel

@@ -247,6 +247,16 @@ PROFILE_ACTIONS: dict[str, list[dict]] = {
             "roles": ["admin"],
         },
         {
+            "label": "Resolve for team",
+            "action_id": "resolve_on_behalf",
+            "target_card": None,          # opens the remark/photo modal
+            "icon": "fa-clipboard-check",
+            "color": "success",
+            # Supervisor / Admin: resolve on behalf of everyone still 'assigned'
+            # (shown only while a non-admin assignee is at 'assigned', renderers.py).
+            "roles": ["supervisor", "admin"],
+        },
+        {
             "label": "Close",
             "action_id": "close_concern",
             "target_card": None,          # server-side only — no navigation
@@ -258,7 +268,7 @@ PROFILE_ACTIONS: dict[str, list[dict]] = {
             # same precondition server-side — it used to render at every
             # stage and report "Concern closed" even on a concern with no
             # assignees, where the write matched nothing.
-            "roles": ["admin", "apartment"],   # Admin portal + Owner portal
+            "roles": ["admin", "apartment"],   # Admin portal + Owner portal (a supervisor cannot close)
         },
     ],
 

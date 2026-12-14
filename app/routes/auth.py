@@ -16,7 +16,13 @@ from flask_login import current_user, login_required, login_user, logout_user
 # generate_tokens(user_obj). generate_tokens_for takes (user_id, email, role, society_id), so every call here
 # raised TypeError (login and refresh answered 500 after the session was already created). generate_tokens(user)
 # is the User-taking wrapper and is what these routes need.
-from app.auth.jwt_handler import JWT_SECRET, _portal_kw, generate_tokens, token_required
+from app.auth.jwt_handler import (
+    JWT_SECRET,
+    _portal_kw,
+    generate_tokens,
+    issued_before_password_change,
+    token_required,
+)
 from app.models.user import User
 from app.security import portals as portal_choice
 from app.security.roles import portal_home
@@ -164,6 +170,10 @@ def refresh_token():
 
     if not user:
         return jsonify({'success': False, 'message': 'User not found'}), 401
+
+    # A password change or reset voids every refresh token issued before it (see jwt_handler.password_changed_epoch).
+    if issued_before_password_change(user.id, payload.get('iat')):
+        return jsonify({'success': False, 'message': 'Session ended - please sign in again'}), 401
 
     # user.role is already resolved by User.get() (admin + no society +
     # is_master_admin -> master). The old "no society => master" shortcut

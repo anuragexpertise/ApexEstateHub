@@ -9,6 +9,7 @@ from flask import jsonify, request
 
 from app.auth.token_blacklist import _exp_to_tstz, blacklist_token, is_blacklisted
 from app.models.user import User
+from database.db_manager import db
 
 log = logging.getLogger(__name__)
 
@@ -105,6 +106,39 @@ def verify_token(token):
         return {'error': 'Invalid token'}
 
 
+def password_changed_epoch(user_id):
+    """Whole seconds since the epoch (UTC) of the user's last password change, or None when there is no cutoff.
+
+    users.password_changed_at is stamped by the trg_users_password_changed trigger, so every writer is covered. It is
+    FLOORed, never rounded: a token is minted with a whole-second `iat`, and a sign-in half a second AFTER a change
+    must not be judged older than it. The price is that a token minted in the same second BEFORE the change survives.
+
+    A database that has not had the column added yet (run `alter_database.py --upsert`) has no cutoff; that is logged,
+    not raised, so a deploy that lands before the migration does not lock everybody out."""
+    try:
+        row = db._execute(
+            "SELECT FLOOR(EXTRACT(EPOCH FROM password_changed_at))::BIGINT AS changed FROM users WHERE id = %s",
+            (user_id,), fetch_one=True)
+    except Exception:  # noqa: BLE001
+        log.warning("password_changed_at lookup failed for user_id=%s; no cutoff applied", user_id, exc_info=True)
+        return None
+    changed = (row or {}).get('changed')
+    return int(changed) if changed is not None else None
+
+
+def issued_before_password_change(user_id, iat):
+    """True when a token minted at `iat` pre-dates the user's last password change, so it must be refused.
+
+    A token with no usable `iat` is treated as stale, but only for an account that has a cutoff at all."""
+    changed = password_changed_epoch(user_id)
+    if changed is None:
+        return False
+    try:
+        return int(iat) < changed
+    except (TypeError, ValueError):
+        return True
+
+
 def authenticate_bearer(token, expected_type='access'):
     """Resolve a bearer token to the CURRENT user, from the database.
 
@@ -131,6 +165,8 @@ def authenticate_bearer(token, expected_type='access'):
     user = User.get(user_id, **_portal_kw(payload))
     if user is None:
         return None, 'User not found'
+    if issued_before_password_change(user_id, payload.get('iat')):
+        return None, 'Token revoked'        # the password changed after this token was issued
     return user, None
 
 
@@ -149,6 +185,8 @@ def refresh_access_token(refresh_token):
     user = User.get(payload.get('user_id'), **_portal_kw(payload))
     if not user:
         return None, 'User not found'
+    if issued_before_password_change(user.id, payload.get('iat')):
+        return None, 'Token revoked'        # a refresh token must not outlive a password change
 
     # Rotate: retire the refresh token just used.
     if jti:

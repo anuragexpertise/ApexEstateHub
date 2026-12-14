@@ -66,6 +66,12 @@ CREATE TABLE societies (
         gate_logic IN ('entry', 'exit', 'both')
     ),
     duty_hrs VARCHAR(2) DEFAULT '8' CHECK (duty_hrs IN ('8', '12')),
+    -- Attendance proof. 'off' = the plain Clock In button still works (legacy); 'required' = a clock-in must carry proof:
+    -- the timed attendance QR, a patrol QR / NFC tag, or a GPS fix inside the geofence below (employee_attendance.py).
+    attendance_proof_mode VARCHAR(10) NOT NULL DEFAULT 'off' CHECK (attendance_proof_mode IN ('off', 'required')),
+    geofence_lat NUMERIC(10, 7),
+    geofence_lon NUMERIC(10, 7),
+    geofence_radius_m INT NOT NULL DEFAULT 150 CHECK (geofence_radius_m BETWEEN 20 AND 5000),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     gstin VARCHAR(15),
     registration_number VARCHAR(100),
@@ -324,6 +330,10 @@ CREATE TABLE users (
     -- admin for residents/vendors/guards), so this defaults to TRUE and is
     -- cleared by change_password() / reset_password().
     must_change_password BOOLEAN NOT NULL DEFAULT TRUE,
+    -- The moment password_hash last changed, stamped by trg_users_password_changed (below). A JWT whose `iat` is before
+    -- it is void (app/auth/jwt_handler.py), so a reset or change signs out every API/push client as well as every
+    -- trusted device. NULL = the password has not changed since this column existed: there is no cutoff.
+    password_changed_at TIMESTAMPTZ,
     -- FALSE = the login is switched off (e.g. a departed accountant): it cannot sign in and an open session ends.
     -- Not the same as locked_until, which a password reset clears.
     active BOOLEAN NOT NULL DEFAULT TRUE,
@@ -339,6 +349,24 @@ CREATE TABLE users (
 -- qr_version is a random 4-digit nonce, not a sequential counter, and
 -- only ever changes via an explicit admin revoke/reissue action — see
 -- app/services/qr_service.py revoke_and_reissue.
+
+-- Stamp users.password_changed_at whenever password_hash really changes. A trigger, not a line in each UPDATE, because
+-- there are several writers (self-service change, forgot-password reset, admin reset of a team login, the member /
+-- vendor / guard edit forms) and a future one must not be able to forget it. An UPDATE that names password_hash but
+-- leaves it unchanged does not stamp.
+CREATE OR REPLACE FUNCTION trg_users_password_changed() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.password_hash IS DISTINCT FROM OLD.password_hash THEN
+        NEW.password_changed_at := NOW();
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_users_password_changed
+BEFORE UPDATE OF password_hash ON users
+FOR EACH ROW EXECUTE FUNCTION trg_users_password_changed();
 
 -- Trusted devices for PIN / pattern sign-in. A PIN or pattern is only accepted together with a device token that was issued
 -- to THIS login after a password sign-in on that browser (httpOnly cookie "eh_device"); only a sha256 of the token is stored.
@@ -657,6 +685,20 @@ CREATE TABLE security_staff (
     -- updated_by kept: a guard can self-edit their own profile too.
     updated_by INT REFERENCES users (id)
 );
+
+-- Staff / security / supervisors supplied by a vendor agency. No row = employed directly by the society.
+-- role_code and entity_id are the gate_access convention: SEC -> security_staff.id, SPV/STF -> users.id.
+-- The agency (a vendors row) may read the attendance of its own people only (employee_attendance.agency_attendance).
+CREATE TABLE employee_agency (
+    id SERIAL PRIMARY KEY,
+    society_id INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    vendor_id INT NOT NULL REFERENCES vendors (id) ON DELETE CASCADE,
+    role_code VARCHAR(3) NOT NULL CHECK (role_code IN ('SEC', 'SPV', 'STF')),
+    entity_id INT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    UNIQUE (society_id, role_code, entity_id)
+);
+CREATE INDEX idx_employee_agency_vendor ON employee_agency (society_id, vendor_id);
 
 -- Direct employees for EPF/ESIC tracking (distinct from security_staff)
 CREATE TABLE employees (
@@ -1227,8 +1269,10 @@ CREATE TABLE concern_transitions (
     concern_id INT NOT NULL REFERENCES concerns (id) ON DELETE CASCADE,
     assignment_id INT REFERENCES concerns_assigns (id) ON DELETE SET NULL,
     society_id INT REFERENCES societies (id) ON DELETE CASCADE,
+    -- Must match concerns_assigns.role: SPV/STF were missing, so every
+    -- supervisor/staff transition raised CheckViolation AFTER the status write.
     entity_role VARCHAR(10) CHECK (
-        entity_role IN ('ADM', 'VND', 'SEC')
+        entity_role IN ('ADM', 'VND', 'SEC', 'SPV', 'STF')
     ),
     entity_id INT,
     from_state VARCHAR(20),
@@ -2430,7 +2474,13 @@ CREATE TABLE gate_access (
     time_in TIMESTAMP NOT NULL DEFAULT NOW(),
     time_out TIMESTAMP,
     created_by INT REFERENCES users (id),
-    updated_by INT
+    updated_by INT,
+    -- How an employee clock-in was proved: manual (button, legacy), qr (timed attendance QR), patrol (patrol QR),
+    -- nfc (patrol tag with nfc_enabled), geofence (GPS inside the society geofence), admin (recorded by an admin).
+    method VARCHAR(10) CHECK (method IN ('manual', 'qr', 'patrol', 'nfc', 'geofence', 'admin')),
+    proof_lat NUMERIC(10, 7),
+    proof_lon NUMERIC(10, 7),
+    patrol_location_id INT   -- patrol_locations.id (no FK: that table is created later in this file)
 );
 
 CREATE TABLE brought_forward (
@@ -4113,6 +4163,30 @@ CREATE INDEX idx_concerns_assigns_concern ON concerns_assigns (concern_id);
 CREATE INDEX idx_concerns_assigns_society ON concerns_assigns (society_id);
 
 CREATE INDEX idx_concerns_assigns_lookup ON concerns_assigns (society_id, role, entity_id);
+
+-- ════════════════════════════════════════════════════════════════════════
+-- concern_resolution_notes — the remark (and optional photo) a Staff /
+-- Supervisor attaches when marking their work resolved, or a Supervisor /
+-- Admin attaches when resolving on someone's behalf. The photo is kept in the
+-- row (re-encoded WebP, <=150 KB) and served only through the authenticated
+-- /concern-resolution/<id>/photo route — never from the public assets folder.
+-- ════════════════════════════════════════════════════════════════════════
+CREATE TABLE IF NOT EXISTS concern_resolution_notes (
+    id SERIAL PRIMARY KEY,
+    concern_id INT NOT NULL REFERENCES concerns (id) ON DELETE CASCADE,
+    assignment_id INT REFERENCES concerns_assigns (id) ON DELETE SET NULL,
+    society_id INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    author_id INT REFERENCES users (id),
+    author_role VARCHAR(10) NOT NULL CHECK (author_role IN ('ADM', 'SPV', 'STF', 'VND', 'SEC')),
+    on_behalf BOOLEAN NOT NULL DEFAULT FALSE,
+    remark TEXT NOT NULL CHECK (length(btrim(remark)) > 0),
+    photo BYTEA,
+    photo_mime VARCHAR(30),
+    photo_sha256 CHAR(64),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_concern_resolution_notes_concern
+    ON concern_resolution_notes (society_id, concern_id);
 
 CREATE INDEX idx_concerns_assigns_status ON concerns_assigns (concern_id, status);
 
@@ -13268,10 +13342,15 @@ LANGUAGE SQL STABLE AS $$
                     WHEN 'ADM' THEN COALESCE(u.name, u.email, 'Admin')
                     WHEN 'VND' THEN COALESCE(v.business_name, v.name, 'Vendor')
                     WHEN 'SEC' THEN COALESCE(s.name, 'Security')
+                    -- SPV / STF: entity_id is users.id, exactly as in fn_concern_assignments. Without these two
+                    -- branches the CASE is NULL, string_agg skips it, and "Assigned To" is blank for a concern whose
+                    -- only assignee is a Supervisor or Staff member.
+                    WHEN 'SPV' THEN COALESCE(u.name, u.email, 'Supervisor')
+                    WHEN 'STF' THEN COALESCE(u.name, u.email, 'Staff')
                 END, ', '
             )
             FROM concerns_assigns ca
-            LEFT JOIN users u ON u.id = ca.entity_id AND ca.role = 'ADM'
+            LEFT JOIN users u ON u.id = ca.entity_id AND ca.role IN ('ADM', 'SPV', 'STF')
             LEFT JOIN vendors v ON v.id = ca.entity_id AND ca.role = 'VND'
             LEFT JOIN security_staff s ON s.id = ca.entity_id AND ca.role = 'SEC'
             WHERE ca.concern_id = c.id

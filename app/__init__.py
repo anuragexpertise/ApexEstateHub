@@ -441,6 +441,10 @@ def create_app(config_name: str | None = None) -> Flask:
         app.register_blueprint(evidence_bp)
         from app.routes.document_routes import documents_bp
         app.register_blueprint(documents_bp)
+        from app.routes.concern_resolution_routes import concern_resolution_bp
+        app.register_blueprint(concern_resolution_bp)
+        from app.routes.attendance_routes import attendance_bp
+        app.register_blueprint(attendance_bp)
         log.info("Blueprints registered ✓")
     except Exception as exc:  # noqa: BLE001
         log.warning("Blueprint registration partial: %s", exc)

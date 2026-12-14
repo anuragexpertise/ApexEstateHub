@@ -2386,6 +2386,10 @@ def _render_profile_card_inner(card_id: str, title: str, icon: str,
         if act_id == "decline_concern_admin" and my_concern_status != "assigned": continue
         if act_id == "admin_resolve" and my_concern_status != "accepted": continue
         if act_id == "close_concern" and not can_close_concern: continue
+        if act_id == "resolve_on_behalf" and not any(
+            (x or {}).get("status") == "assigned" and (x or {}).get("role") != "ADM"
+            for x in _concern_assignments
+        ): continue
         # Picking someone is pointless once the work is done.
         if act_id in ("invite", "assign") and _concern_status in _CONCERN_FINAL_STAGES: continue
         if act_id == "subscribe_channel":
@@ -2409,6 +2413,19 @@ def _render_profile_card_inner(card_id: str, title: str, icon: str,
     # 4b: overall concern status banner
     _concern_banners = []
     if entity == "concern":
+        for _n in (record_dict.get("_resolution_notes") or []):
+            _who = _n.get("author_name") or _n.get("author_role")
+            _kids = [html.Div(html.Strong(
+                f"{_who}{' (on behalf of the team)' if _n.get('on_behalf') else ''} - resolution note"),
+                style={"marginBottom": "4px"}), html.Div(_n.get("remark") or "")]
+            if _n.get("has_photo"):
+                _kids.append(html.A(
+                    html.Img(src=f"/concern-resolution/{_n['id']}/photo", alt="Resolution photo",
+                             style={"maxWidth": "100%", "maxHeight": "220px", "borderRadius": "8px", "marginTop": "8px"}),
+                    href=f"/concern-resolution/{_n['id']}/photo", target="_blank"))
+            _concern_banners.append(dbc.Alert(_kids, color="light", style={
+                "fontSize": "12px", "padding": "8px 12px", "borderRadius": "8px",
+                "marginBottom": "8px", "borderColor": "#1a8f5a40"}))
         _stext, _scolor = _concern_status_banner_text(
             _concern_status, _concern_assignments, role,
         )

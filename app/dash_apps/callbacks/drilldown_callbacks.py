@@ -1318,6 +1318,11 @@ def register_drilldown_callbacks(app):
                 if role_code == "SEC" and not loaders.is_any_admin_accepted(int(pk), sid):
                     toast = {"_toast": {"type": "error", "message": "This concern hasn't been accepted by an admin yet"}}
                     return store, content, bc, {"display": "none"}, toast
+                if role_code in ("SPV", "STF"):
+                    # Staff / Supervisor resolve with a remark (+ photo): the modal does the write.
+                    trigger_data = {"action": "open_resolve_modal",
+                                    "params": {"concern_id": int(pk), "mode": "own"}}
+                    return no_update, no_update, no_update, no_update, trigger_data
                 actor_user_id = get_current_user_id()
                 ok, msg = loaders.resolve_concern_assignment(
                     int(pk), sid, role_code, int(caller_entity_id), resolved_by=actor_user_id,
@@ -1431,6 +1436,15 @@ def register_drilldown_callbacks(app):
                 content, bc, db_err = _render_current(store, auth)
                 kpi_style = {"display": "none"}
                 return store, content, bc, kpi_style, toast
+
+            # ── Resolve for team (Supervisor/Admin) — opens the remark/photo modal ─
+            elif action == "resolve_on_behalf" and entity == "concern":
+                if get_current_user_role() not in ("admin", "supervisor"):
+                    toast = {"_toast": {"type": "error", "message": "Only a supervisor or admin can resolve for the team"}}
+                    return store, content, bc, {"display": "none"}, toast
+                trigger_data = {"action": "open_resolve_modal",
+                                "params": {"concern_id": int(pk), "mode": "behalf"}}
+                return no_update, no_update, no_update, no_update, trigger_data
 
             # ── Closed (Admin/Owner) — close a concern for every assignee row ──────
             elif action == "close_concern" and entity == "concern":

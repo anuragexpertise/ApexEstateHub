@@ -170,6 +170,34 @@ TRIAGE_WHERE = (" AND c.status='open' AND NOT EXISTS (SELECT 1 FROM concerns_ass
 TRIAGE_ORDER = "c.created_at ASC"   # oldest first: the longest-waiting concern is at the top (Created column)
 
 
+# ── Staff / Supervisor concern scope (server-side; set from the session, never the browser) ──────────────────
+# Staff see only concerns they are assigned to (any status, so their finished work stays visible).
+# A supervisor sees what they hold a row on, what they assigned to others (they resolve on the team's behalf),
+# and the Needs Triage queue (open, nobody taken it on) which they must see to assign it.
+# Applied even when a card sets society_wide, which is meant for the all-concerns KPI total only.
+def team_scope_sql(role, user_id, alias="c"):
+    """(extra WHERE, params) limiting concerns for a staff/supervisor login; ('', []) for every other role."""
+    if role not in ("staff", "supervisor"):
+        return "", []
+    if not user_id:
+        return " AND FALSE", []          # a team login with no identity sees nothing, never everything
+    code = "STF" if role == "staff" else "SPV"
+    clause = (f" AND (EXISTS (SELECT 1 FROM concerns_assigns tsa WHERE tsa.concern_id={alias}.id "
+              f"AND tsa.role='{code}' AND tsa.entity_id=%s)")
+    params = [user_id]
+    if role == "supervisor":
+        clause += (f" OR EXISTS (SELECT 1 FROM concerns_assigns tsb WHERE tsb.concern_id={alias}.id AND tsb.assigned_by=%s)"
+                   f" OR ({alias}.status='open' AND NOT EXISTS (SELECT 1 FROM concerns_assigns tsc "
+                   f"WHERE tsc.concern_id={alias}.id AND tsc.status IN ('assigned','accepted','resolved')))")
+        params.append(user_id)
+    return clause + ")", params
+
+
+def _session_team_scope():
+    from app.security.audit_context import get_current_user_id, get_current_user_role
+    return team_scope_sql(get_current_user_role(), get_current_user_id())
+
+
 def _team_assignee_sql(filters: dict, assigned_status):
     """Extra WHERE + params narrowing concerns to the ones assigned to this supervisor / staff login."""
     extra, params = "", []
@@ -1291,6 +1319,9 @@ def _build_list_sql(entity: str, filters: dict, page: int = 1,
         t_extra, t_params = ("", []) if society_wide else _team_assignee_sql(filters, assigned_status)
         extra += t_extra
         params += t_params
+        sc_extra, sc_params = _session_team_scope()
+        extra += sc_extra
+        params += sc_params
         triage = bool(filters.get("triage")) and not society_wide
         if triage:
             extra += TRIAGE_WHERE
@@ -1938,6 +1969,9 @@ def load_list(
             t_extra, t_params = ("", []) if filters.get("society_wide") else _team_assignee_sql(filters, filters.get("assigned_status"))
             extra += t_extra
             params += t_params
+            sc_extra, sc_params = _session_team_scope()
+            extra += sc_extra
+            params += sc_params
             triage = bool(filters.get("triage")) and not filters.get("society_wide")
             if triage:
                 extra += TRIAGE_WHERE
@@ -2682,10 +2716,21 @@ def load_profile(entity_singular: str, pk, society_id=None, user_id=None) -> dic
             )
             profile = dict(r) if r else None
             if profile and pk:
+                sc_extra, sc_params = _session_team_scope()
+                if sc_extra and not db._execute(
+                    "SELECT 1 FROM concerns c WHERE c.id=%s AND c.society_id=%s" + sc_extra,
+                    tuple([pk, society_id] + sc_params), fetch_one=True,
+                ):
+                    return None          # not theirs: indistinguishable from a missing concern
                 assigns = db._execute(
                     "SELECT * FROM fn_concern_assignments(%s)", (pk,), fetch_all=True
                 ) or []
                 profile["_assignments"] = assigns
+                try:
+                    from app.services.concern_resolution import list_notes
+                    profile["_resolution_notes"] = list_notes(int(pk), society_id)
+                except Exception:  # noqa: BLE001 - table absent before the upgrade script has run
+                    profile["_resolution_notes"] = []
             return profile
 
         # ── SOCIETY / MASTER SOCIETY ─────────────────────────────────────────

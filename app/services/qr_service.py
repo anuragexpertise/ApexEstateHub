@@ -1143,7 +1143,7 @@ def validate_attendance_qr(issued_at: int, society_id: int, security_user_id: in
         if not on_duty:
             return {"status": "FAIL", "reason": "This account is inactive — contact the society admin", "gate_action": "deny"}
 
-    action = ea.toggle_duty(society_id, emp["code"], entity_id, security_user_id)
+    action = ea.toggle_duty(society_id, emp["code"], entity_id, security_user_id, method="qr")
     msg = "Clocked in" if action == "clock_in" else "Clocked out"
 
     return {

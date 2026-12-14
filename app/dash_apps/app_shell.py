@@ -1001,6 +1001,34 @@ def _concern_bid_modal() -> dbc.Modal:
     )
 
 
+def _concern_resolve_modal() -> dbc.Modal:
+    """Remark (required) + photo (optional) for Staff/Supervisor resolving their own work, or a Supervisor/Admin resolving for the team."""
+    return dbc.Modal(
+        [
+            dbc.ModalHeader(dbc.ModalTitle("Resolve concern"), close_button=True),
+            dbc.ModalBody(html.Div([
+                html.P("Describe what was done. A photo of the finished work helps.",
+                       className="text-muted", style={"fontSize": "13px"}),
+                dbc.Textarea(id="concern-resolve-remark", placeholder="Remark (required)", maxlength=1000,
+                             style={"minHeight": "90px"}),
+                dcc.Upload(
+                    id="concern-resolve-photo", accept="image/*", max_size=8 * 1024 * 1024, multiple=False,
+                    children=html.Div([html.I(className="fas fa-camera me-2"), "Add photo (tap to take or choose)"]),
+                    style={"border": "1px dashed #98a2b3", "borderRadius": "10px", "padding": "12px",
+                           "textAlign": "center", "marginTop": "10px", "cursor": "pointer", "fontSize": "13px"},
+                ),
+                html.Div(id="concern-resolve-photo-name", className="text-muted mt-1", style={"fontSize": "12px"}),
+                html.Div(id="concern-resolve-error", className="text-danger mt-2", style={"fontSize": "13px"}),
+            ])),
+            dbc.ModalFooter([
+                dbc.Button("Cancel", id="close-concern-resolve-modal", color="secondary", size="sm", outline=True),
+                dbc.Button("Mark resolved", id="concern-resolve-submit-btn", color="success"),
+            ]),
+        ],
+        id="concern-resolve-modal", size="md", is_open=False, centered=True, style={"zIndex": "20060"},
+    )
+
+
 def _privacy_modals() -> list:
     """DPDP: the notice every person accepts before their dashboard, and the Privacy & data rights panel (privacy_callbacks.py)."""
     return [
@@ -1279,6 +1307,7 @@ def shell_layout() -> html.Div:
             dcc.Store(id="bank-reconcile-picker-store", storage_type="memory", data=None),
             dcc.Store(id="assign-to-store",          storage_type="memory", data={"concern_id": None, "selected": {}, "active_role": None}),
             dcc.Store(id="concern-bid-store",        storage_type="memory", data={"concern_id": None}),
+            dcc.Store(id="concern-resolve-store",    storage_type="memory", data={"concern_id": None, "mode": None}),
             dcc.Store(id="invite-to-store",          storage_type="memory", data={"concern_id": None, "selected": {}, "active_role": None}),
             dcc.Store(id="drillin-store",             storage_type="memory",
                        data={"entity": None, "field": None, "config": None,
@@ -1442,6 +1471,7 @@ def shell_layout() -> html.Div:
 
             # ── Concern Bid modal (vendor: Save Bid action) ───────────────────────
             _concern_bid_modal(),
+            _concern_resolve_modal(),
 
             # ── Drill-In entity picker modal (New Receipt/Expense/Concern/…) ─────
             _drillin_modal(),
