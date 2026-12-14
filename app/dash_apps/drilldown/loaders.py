@@ -161,6 +161,60 @@ def list_assignable_security(society_id: int, search: str | None = None, concern
     return db._execute(sql, tuple(params), fetch_all=True) or []
 
 
+_TEAM_ASSIGNEE_FILTERS = (("spv_assignee_id", "SPV"), ("stf_assignee_id", "STF"))
+
+# Needs Triage: open concerns nobody has taken on yet. A concern a vendor has merely been invited to (or bid on) is
+# still waiting for a decision, so it stays in the queue; one with an assigned / accepted / resolved row is not.
+TRIAGE_WHERE = (" AND c.status='open' AND NOT EXISTS (SELECT 1 FROM concerns_assigns ca WHERE ca.concern_id=c.id "
+                "AND ca.status IN ('assigned','accepted','resolved'))")
+TRIAGE_ORDER = "c.created_at ASC"   # oldest first: the longest-waiting concern is at the top (Created column)
+
+
+def _team_assignee_sql(filters: dict, assigned_status):
+    """Extra WHERE + params narrowing concerns to the ones assigned to this supervisor / staff login."""
+    extra, params = "", []
+    for key, code in _TEAM_ASSIGNEE_FILTERS:
+        uid = filters.get(key)
+        if not uid:
+            continue
+        extra += f" AND EXISTS (SELECT 1 FROM concerns_assigns ca WHERE ca.concern_id=c.id AND ca.role='{code}' AND ca.entity_id=%s"
+        params.append(uid)
+        if assigned_status:
+            extra += " AND ca.status=%s"
+            params.append(assigned_status)
+        extra += ")"
+    return extra, params
+
+
+def _list_assignable_team_logins(role: str, society_id: int, search: str | None, concern_id: int | None) -> list[dict]:
+    """Team logins (users.role = supervisor / staff) assignable to concerns. concerns_assigns.entity_id is users.id
+    for these, as it is for admins. Disabled logins (users.active = FALSE) are never offered."""
+    assign_role = {"supervisor": "SPV", "staff": "STF"}[role]
+    sql = "SELECT u.id, u.name, u.email"
+    if concern_id:
+        sql += ", ca.status AS assign_status, ca.bid_amount AS assign_bid_amount"
+    sql += " FROM users u"
+    if concern_id:
+        sql += " LEFT JOIN concerns_assigns ca ON ca.entity_id = u.id AND ca.role=%s AND ca.concern_id=%s"
+    sql += " WHERE u.society_id=%s AND u.role=%s AND COALESCE(u.active, TRUE)=TRUE"
+    params: list = ([assign_role, concern_id] if concern_id else []) + [society_id, role]
+    if search:
+        sql += " AND (u.name ILIKE %s OR u.email ILIKE %s)"
+        params += [f"%{search}%", f"%{search}%"]
+    sql += " ORDER BY u.name"
+    return db._execute(sql, tuple(params), fetch_all=True) or []
+
+
+def list_assignable_supervisors(society_id: int, search: str | None = None, concern_id: int | None = None) -> list[dict]:
+    """Supervisor logins assignable to concerns. See list_assignable_admins() re: the optional `concern_id` enrichment."""
+    return _list_assignable_team_logins("supervisor", society_id, search, concern_id)
+
+
+def list_assignable_staff(society_id: int, search: str | None = None, concern_id: int | None = None) -> list[dict]:
+    """Staff logins assignable to concerns. See list_assignable_admins() re: the optional `concern_id` enrichment."""
+    return _list_assignable_team_logins("staff", society_id, search, concern_id)
+
+
 def humanize_assignment(row: dict) -> str:
     """Return human-readable label for an assignment row."""
     role = row.get("role", "")
@@ -171,6 +225,10 @@ def humanize_assignment(row: dict) -> str:
         return f"Vendor: {name}"
     if role == "SEC":
         return f"Security: {name}"
+    if role == "SPV":
+        return f"Supervisor: {name}"
+    if role == "STF":
+        return f"Staff: {name}"
     return name or f"{row.get('role')}-{row.get('entity_id')}"
 
 
@@ -1230,11 +1288,17 @@ def _build_list_sql(entity: str, filters: dict, page: int = 1,
             else:
                 extra += " AND ca.status != 'closed'"
             extra += ")"
+        t_extra, t_params = ("", []) if society_wide else _team_assignee_sql(filters, assigned_status)
+        extra += t_extra
+        params += t_params
+        triage = bool(filters.get("triage")) and not society_wide
+        if triage:
+            extra += TRIAGE_WHERE
         return (
             "SELECT c.*, a.flat_number FROM concerns c "
             "LEFT JOIN apartments a ON a.id = c.apartment_id AND a.society_id = c.society_id "
             "WHERE c.society_id=%s" + extra +
-            " ORDER BY c.created_at DESC LIMIT %s OFFSET %s",
+            " ORDER BY " + (TRIAGE_ORDER if triage else "c.created_at DESC") + " LIMIT %s OFFSET %s",
             tuple(params) + (page_size, offset),
         )
 
@@ -1869,11 +1933,19 @@ def load_list(
                 else:
                     extra += " AND ca.status != 'closed'"
                 extra += ")"
+            # Supervisor / staff "Assigned To Me" (SPV / STF rows, entity_id = users.id) and the supervisor's
+            # Needs Triage queue. Same helpers as _build_list_sql so the KPI badge, the rows and the count agree.
+            t_extra, t_params = ("", []) if filters.get("society_wide") else _team_assignee_sql(filters, filters.get("assigned_status"))
+            extra += t_extra
+            params += t_params
+            triage = bool(filters.get("triage")) and not filters.get("society_wide")
+            if triage:
+                extra += TRIAGE_WHERE
             rows = db._execute(
                 "SELECT c.*, a.flat_number FROM concerns c "
                 "LEFT JOIN apartments a ON a.id = c.apartment_id AND a.society_id = c.society_id "
                 "WHERE c.society_id=%s" + extra +
-                " ORDER BY c.created_at DESC LIMIT %s OFFSET %s",
+                " ORDER BY " + (TRIAGE_ORDER if triage else "c.created_at DESC") + " LIMIT %s OFFSET %s",
                 params + [page_size, offset], fetch_all=True,
             ) or []
             cnt = db._execute(

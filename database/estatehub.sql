@@ -1187,7 +1187,9 @@ CREATE TABLE concerns_assigns (
     id SERIAL PRIMARY KEY,
     concern_id INT NOT NULL REFERENCES concerns (id) ON DELETE CASCADE,
     society_id INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
-    role VARCHAR(10) NOT NULL CHECK (role IN ('ADM', 'VND', 'SEC')),
+    -- ADM / SPV / STF: entity_id is users.id (admin, supervisor and staff are login rows with no table of their own).
+    -- VND: vendors.id.  SEC: security_staff.id.
+    role VARCHAR(10) NOT NULL CHECK (role IN ('ADM', 'VND', 'SEC', 'SPV', 'STF')),
     entity_id INT NOT NULL,
     invited_by INT REFERENCES users (id),
     assigned_by INT REFERENCES users (id),
@@ -7420,6 +7422,28 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER payable_update_amount BEFORE UPDATE ON payables
 FOR EACH ROW EXECUTE FUNCTION trg_payable_update_amount();
 
+-- A shift that has become a payable cannot be moved or reassigned. The application checks this too
+-- (_save_security_roster), but a check followed by a separate UPDATE can lose a race with
+-- fn_auto_generate_payables, and a direct SQL edit skips the application altogether. attendance_status is
+-- deliberately not covered: the payables function itself flips it to 'present'.
+CREATE OR REPLACE FUNCTION trg_roster_locked_by_payable() RETURNS TRIGGER AS $$
+BEGIN
+    IF (NEW.security_id IS DISTINCT FROM OLD.security_id
+        OR NEW.roster_date IS DISTINCT FROM OLD.roster_date
+        OR NEW.shift_type IS DISTINCT FROM OLD.shift_type)
+       AND EXISTS (SELECT 1 FROM payables p WHERE p.roster_id = OLD.id) THEN
+        RAISE EXCEPTION 'This shift is already part of a payable run and cannot be changed'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS roster_locked_by_payable ON security_roster;
+CREATE TRIGGER roster_locked_by_payable
+    BEFORE UPDATE OF security_id, roster_date, shift_type ON security_roster
+    FOR EACH ROW EXECUTE FUNCTION trg_roster_locked_by_payable();
+
 -- fn_verify_payment: entry_side + TDS split
 -- ============================================
 -- Same two fixes as fn_save_expense: entry_side was entirely missing
@@ -13276,10 +13300,12 @@ LANGUAGE SQL STABLE AS $$
                WHEN 'ADM' THEN COALESCE(u.name, u.email, 'Admin')
                WHEN 'VND' THEN COALESCE(v.business_name, v.name, 'Vendor')
                WHEN 'SEC' THEN COALESCE(s.name, 'Security')
+               WHEN 'SPV' THEN COALESCE(u.name, u.email, 'Supervisor')
+               WHEN 'STF' THEN COALESCE(u.name, u.email, 'Staff')
            END,
            ca.status::VARCHAR(20), ca.bid_amount::NUMERIC(10,2)
     FROM concerns_assigns ca
-    LEFT JOIN users u ON u.id = ca.entity_id AND ca.role = 'ADM'
+    LEFT JOIN users u ON u.id = ca.entity_id AND ca.role IN ('ADM', 'SPV', 'STF')
     LEFT JOIN vendors v ON v.id = ca.entity_id AND ca.role = 'VND'
     LEFT JOIN security_staff s ON s.id = ca.entity_id AND ca.role = 'SEC'
     WHERE ca.concern_id = p_concern_id

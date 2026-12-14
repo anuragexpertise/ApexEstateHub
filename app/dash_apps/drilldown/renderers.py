@@ -2313,9 +2313,11 @@ def _render_profile_card_inner(card_id: str, title: str, icon: str,
     _concern_assignments = record_dict.get("_assignments") or []
     _concern_status = record_dict.get("status")
     my_concern_status = None
-    if entity == "concern" and role in ("vendor", "security", "admin"):
-        my_role_code = {"vendor": "VND", "security": "SEC", "admin": "ADM"}[role]
-        my_entity_id = auth_data.get("user_id") if role == "admin" else auth_data.get("linked_id")
+    if entity == "concern" and role in ("vendor", "security", "admin", "supervisor", "staff"):
+        my_role_code = {"vendor": "VND", "security": "SEC", "admin": "ADM", "supervisor": "SPV", "staff": "STF"}[role]
+        # admin, supervisor and staff are users rows (entity_id = users.id); vendor / security point at their own table
+        my_entity_id = (auth_data.get("user_id") if role in ("admin", "supervisor", "staff")
+                        else auth_data.get("linked_id"))
         for a in _concern_assignments:
             if a.get("role") == my_role_code and a.get("entity_id") == my_entity_id:
                 my_concern_status = a.get("status")

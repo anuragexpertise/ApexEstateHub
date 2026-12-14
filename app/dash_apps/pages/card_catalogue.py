@@ -510,6 +510,20 @@ KPI_CARDS = {
         "title": "Assigned To Me", "group": "Concerns",
     },
 
+    # Supervisor: the triage queue — open concerns nobody has taken on yet (loaders.TRIAGE_WHERE). Society-wide
+    # by design; the drill-down only opens for a caller holding concern.triage (_apply_portal_filters).
+    "kpi_concerns_triage": {
+        "query": """
+            SELECT COUNT(*) AS v FROM concerns c
+            WHERE c.society_id=%s AND c.status='open'
+              AND NOT EXISTS (SELECT 1 FROM concerns_assigns ca WHERE ca.concern_id=c.id
+                              AND ca.status IN ('assigned','accepted','resolved'))
+        """,
+        "params": 1, "format": "number",
+        "icon": "fa-inbox", "color": "#f59e0b",
+        "title": "Needs Triage", "group": "Concerns",
+    },
+
     # Vendor/Security: count of concerns_assigns rows this caller has been
     # INVITED to (not yet bid/declined). Real per-vendor/security count is
     # supplied via the role overrides in card_catalogue_callbacks.py.
@@ -1340,18 +1354,21 @@ DEFAULT_LAYOUTS = {
     # ── Supervisor: gate / security staff and day-to-day operations (no finance cards) ──────────────────────
     "supervisor": {
         "dashboard": ["kpi_security_on_duty", "kpi_security_off_duty", "kpi_gate_logs", "kpi_attendance_count",
-                      "kpi_concerns_not_closed", "kpi_events_total", "kpi_channels_pending"],
+                      "kpi_concerns_triage", "kpi_concerns_assigned", "kpi_concerns_not_closed", "kpi_events_total",
+                      "kpi_channels_pending"],
         "gate": ["kpi_security_on_duty", "kpi_security_off_duty", "kpi_gate_logs", "kpi_security_roster_count",
                  "kpi_attendance_count", "kpi_patrol_locations"],
         "users": ["kpi_security_total", "kpi_vendors_total", "kpi_apartments_total"],
-        "concerns": ["kpi_concerns_open", "kpi_concerns_not_closed", "kpi_concerns_total"],
+        "concerns": ["kpi_concerns_triage", "kpi_concerns_assigned", "kpi_concerns_resolved",
+                     "kpi_concerns_open", "kpi_concerns_not_closed", "kpi_concerns_total"],
         "events": ["kpi_events_total", "kpi_events_tickets"],
         "channels": ["kpi_channels_total", "kpi_channels_active", "kpi_channels_pending"],
     },
     # ── Staff: read-only operations view ────────────────────────────────────────────────────────────────────
     "staff": {
-        "dashboard": ["kpi_concerns_not_closed", "kpi_events_total", "kpi_channels_active"],
-        "concerns": ["kpi_concerns_open", "kpi_concerns_not_closed", "kpi_concerns_total"],
+        "dashboard": ["kpi_concerns_assigned", "kpi_concerns_not_closed", "kpi_events_total", "kpi_channels_active"],
+        "concerns": ["kpi_concerns_assigned", "kpi_concerns_resolved",
+                     "kpi_concerns_open", "kpi_concerns_not_closed", "kpi_concerns_total"],
         "events": ["kpi_events_total", "kpi_events_tickets"],
     },
     # ── Auditor: read-only books. "dashboard" is the Verify page (no cards); the rest are view-only drill-downs ─

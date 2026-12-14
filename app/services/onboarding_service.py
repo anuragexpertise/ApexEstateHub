@@ -2956,8 +2956,11 @@ _ROSTER_SQL = {
     "apartment": "SELECT flat_number AS k FROM apartments WHERE society_id=%s ORDER BY flat_number",
     "vendor": "SELECT id::text AS k FROM vendors WHERE society_id=%s AND active ORDER BY id",
     "security": "SELECT id::text AS k FROM security_staff WHERE society_id=%s AND active ORDER BY id",
-    "supervisor": "SELECT id::text AS k FROM employees WHERE society_id=%s AND is_active AND designation ILIKE 'supervisor%%' ORDER BY id",
-    "staff": "SELECT id::text AS k FROM employees WHERE society_id=%s AND is_active AND COALESCE(designation,'') NOT ILIKE 'supervisor%%' ORDER BY id",
+    # A supervisor or staff member IS a users row (users.role), the same row that logs in, clocks in and is assigned
+    # concerns. This used to read the employees table by a free-text designation, which nothing writes to, so the
+    # sealed count could disagree with the logins that actually exist.
+    "supervisor": "SELECT id::text AS k FROM users WHERE society_id=%s AND role='supervisor' AND COALESCE(active, TRUE) ORDER BY id",
+    "staff": "SELECT id::text AS k FROM users WHERE society_id=%s AND role='staff' AND COALESCE(active, TRUE) ORDER BY id",
 }
 
 

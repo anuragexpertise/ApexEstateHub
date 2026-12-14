@@ -448,6 +448,8 @@ def send_bulk_push(user_ids, title, body, url=None, society_id=None, background=
 
 
 _LINKED_ROLE = {"VND": "vendor", "SEC": "security"}
+# concerns_assigns roles whose entity_id already IS users.id (admin, supervisor and staff logins have no table of their own)
+_USER_ENTITY_ROLES = ("ADM", "SPV", "STF")
 
 
 def _resolve_linked_users(society_id, pairs):
@@ -557,8 +559,8 @@ def notify_concern_assigned(society_id, concern_id, concern_type, assignments):
     has been assigned to them.
 
     `assignments` is a list of (role, entity_id) tuples using the
-    concerns_assigns role codes: 'ADM' | 'VND' | 'SEC'. For 'ADM', entity_id
-    is already users.id. For 'VND'/'SEC', entity_id is vendors.id /
+    concerns_assigns role codes: 'ADM' | 'VND' | 'SEC' | 'SPV' | 'STF'. For 'ADM', 'SPV'
+    and 'STF', entity_id is already users.id. For 'VND'/'SEC', entity_id is vendors.id /
     security_staff.id and must be translated to the linked users.id
     (one batched lookup for all of them).
     """
@@ -572,7 +574,7 @@ def notify_concern_assigned(society_id, concern_id, concern_type, assignments):
     )
     user_ids, unresolved = [], 0
     for role, entity_id in assignments:
-        if role == "ADM":
+        if role in _USER_ENTITY_ROLES:
             user_id = entity_id  # concerns_assigns.entity_id IS users.id for admins
         elif role in _LINKED_ROLE:
             user_id = resolved.get((_LINKED_ROLE[role], str(entity_id)))
@@ -697,6 +699,17 @@ def notify_concern_resolved_by_security(society_id, apartment_id, concern_type):
     return send_bulk_push(targets, "✅ Security Resolved Concern", body, url="/dashboard/concerns", society_id=society_id)
 
 
+def notify_concern_resolved_by_team(society_id, apartment_id, concern_type, team_label="Staff"):
+    """A supervisor or staff member marked their own assignment resolved — notify admin + creator apartment."""
+    notify_kpi_update(society_id, "concerns")
+    targets = _concern_notify_targets(society_id, apartment_id)
+    if not targets:
+        return 0, 0
+    label = concern_type.replace('_', ' ').title() if concern_type else "Concern"
+    body = f"{team_label} marked the concern as resolved: {label}"
+    return send_bulk_push(targets, f"✅ {team_label} Resolved Concern", body, url="/dashboard/concerns", society_id=society_id)
+
+
 def notify_concern_closed(society_id, apartment_id, concern_type, assignments=None):
     """Admin/Owner closed a concern — notify admin, the creator apartment,
     and every assignee. `assignments` is the list of rows returned by
@@ -712,7 +725,7 @@ def notify_concern_closed(society_id, apartment_id, concern_type, assignments=No
     seen = set(targets)
     for a in assignments:
         role, entity_id = a.get("role"), a.get("entity_id")
-        if role == "ADM":
+        if role in _USER_ENTITY_ROLES:
             user_id = entity_id
         elif role in _LINKED_ROLE:
             user_id = resolved.get((_LINKED_ROLE[role], str(entity_id)))

@@ -226,6 +226,11 @@ DRILLDOWN_MAP: dict = {
         # Concerns workflow spec and card_catalogue.py's kpi_concerns_total.
         "filter": {"status": "all", "society_wide": True},
     },
+    # Supervisor's triage queue: open concerns nobody has taken on, oldest first (needs concern.triage).
+    "kpi_concerns_triage": {
+        "target": "list_concerns", "label": "Needs Triage",
+        "filter": {"triage": True},
+    },
     "kpi_concerns_assigned": {
         "target": "list_concerns", "label": "Assigned To Me",
         "filter": {"assigned_status": "assigned"},

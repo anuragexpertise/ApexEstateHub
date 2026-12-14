@@ -672,7 +672,7 @@ closing report and fund management cards. The XLS export calls the same check. E
 `("role", "*")` is the default for that role. Supervisor can edit only `security_roster`; accountant can add receipts,
 expenses and cashbook entries; auditor and staff have no write path. A save is refused unless `_perms_for` allows it.
 For sensitive actions the capability matrix in `authorization.py` adds a second check, for example
-`STAFF_ROSTER_MANAGE` (supervisor), `FINANCE_RECEIPT_PREPARE`, `FINANCE_POST` and `FINANCE_TAX_RATES_MANAGE`
+`STAFF_ROSTER_MANAGE` and `CONCERN_ASSIGN` (supervisor; assignees limited to Staff and Security), `FINANCE_RECEIPT_PREPARE`, `FINANCE_POST` and `FINANCE_TAX_RATES_MANAGE`
 (accountant), `AUDIT_VIEW` (auditor) and `POLL_VOTE` (owners). Staff holds no capability today.
 
 **Shadow and enforce modes.** Capabilities listed in `SHADOW_BY_DEFAULT` (`POLL_VOTE`, `GATE_VISITOR_PROCESS`,
@@ -684,12 +684,12 @@ Switch one action to enforce with `ESTATEHUB_AUTHZ_MODE_<ACTION>=enforce`, a who
 **Role filters (`_apply_portal_filters`).** Row scoping applied after the read scope:
 apartment sees its own `apartment_id`, the concerns it created and the tickets it bought; vendor sees rows for its own
 `vendor_id` and concerns assigned to it; security sees its own `security_id`, receipts it created and concerns assigned
-to it; admin may filter concerns by assignee. Supervisor, accountant, auditor and staff see the whole society, which is
+to it; admin may filter concerns by assignee. Concerns can be assigned to `ADM`, `VND`, `SEC`, `SPV` and `STF`; for `ADM`, `SPV` and `STF` the `entity_id` is `users.id`. Supervisor, accountant, auditor and staff see the whole society, which is
 why the read scope matters for them. `stamp_scope.py` applies the same ownership rule to "printed" and "emailed" stamps.
 
 **Roster and attendance.** A roster row can be created or changed only for a guard of the caller's own society, by an
 admin, master, or a supervisor holding `STAFF_ROSTER_MANAGE`; each change writes `roster.created` or `roster.edited`
-to the audit log, and a shift already used in a payable run cannot be edited. Guards, accountants, supervisors and
+to the audit log, and a shift already used in a payable run cannot be edited. That lock is enforced three times: a check before the write, the same condition inside the `UPDATE` (so a payable generated in between cannot slip past), and the `roster_locked_by_payable` trigger, which also stops direct SQL. Guards, accountants, supervisors and
 staff clock in and out from their portal or the gate QR (`employee_attendance.py`); the register and the roster feed
 `fn_auto_generate_payables` for guard pay.
 
@@ -709,7 +709,7 @@ only. General Body and Managing Committee resolution tallies are derived from th
 | | Supervisor | Accountant | Auditor | Staff |
 |---|---|---|---|---|
 | Reads | gate, security, roster, concerns, events, channels, apartments, vendors | books, dues, apartments, vendors, security | books, receipts, expenses, financials | concerns, events, ticket items, channels |
-| Writes | roster only | receipts, expenses, cashbook entries, TDS/GST rates (with the treasurer rule) | nothing; runs and stores the eight checks | nothing |
+| Writes | roster; assigns and resolves concerns | receipts, expenses, cashbook entries, TDS/GST rates (with the treasurer rule) | nothing; runs and stores the eight checks | resolves a concern assigned to them |
 | Verifies | none | other people's receipts and expenses | none | none |
 | Exports | redacted | redacted | redacted, watermarked | redacted |
 | Login lifetime | until deactivated | until deactivated | until deactivated (expiry is a planned change) | until deactivated |
@@ -851,16 +851,21 @@ For the society's accountant login. Prepare and post, but do not approve, revers
 ### 4.7 Supervisor Portal
 For the society's supervisor login, focused on the gate and field staff.
 
-**Tabs:** Dashboard · Gate & Security · Users · Concerns · Events · Channels
+**Tabs:** Dashboard · Gate & Security · Users · Concerns · Events · Channels · Attendance
 
-- Gate and security oversight, user lists, assigned concerns, events and channels.
+- Gate and security oversight, user lists, concerns, events and channels.
+- **Attendance:** the supervisor clocks in and out here, like every employee login (`employee_attendance.py`). The tab is not a KPI page: `supervisor_portal_page` renders `attendance_panel` directly for `/dashboard/supervisor-attendance`, so it has no entry in `_EMPLOYEE_TABS`. Accountant and Staff have the same tab.
+- **Needs Triage:** the first Concerns card (also on the dashboard) counts open concerns nobody has taken on, and opens them oldest first. A concern with an assigned, accepted or resolved assignee is out of the queue; one a vendor was only invited to or has bid on stays in it. The drill-down needs `concern.triage`, checked on the server (`_apply_portal_filters`), so a forged `triage` filter is dropped for anyone without it. Open a concern from the queue to assign it.
+- **Assigned To Me / Resolved:** Supervisor and Staff both get these cards. They count the person's own `SPV` / `STF` rows in `concerns_assigns` and open the matching list; the counts are cached per person.
+- **Concerns:** the supervisor can assign a concern to **Staff** and **Security** (not to an admin, vendor or another supervisor) and resolve a concern assigned to them.
+- A supervisor is an employee login (`users.role = 'supervisor'`) with a wider capability set than staff. It has no other identity record; onboarding counts and DPDP handling both read that same row.
 
 ### 4.8 Staff Portal
 For general society staff.
 
 **Tabs:** Dashboard · Concerns · Events
 
-- Read concerns, events, event ticket items and channels, and keep own attendance. No write path and no financial or enrolment surface; see *Access control layers*.
+- Read concerns, events, event ticket items and channels, keep own attendance, and mark a concern resolved when it has been assigned to them (own `STF` row only). No other write path and no financial or enrolment surface; see *Access control layers*.
 
 ### 4.9 Auditor Portal
 Read-only verification for the statutory/internal auditor.
@@ -3012,7 +3017,8 @@ The Secretary holds `roles.manage` and `enrollment.commit`, but the committee an
 
 | Name of Workflow | Sequence of Interaction | Goal and guard |
 |---|---|---|
-| **Daily read-only view** ✅ | Staff Dashboard → Concerns, Events (and alert channels) | The capability set is empty. No write workflow exists yet; each will get its own capability when built (`authorization.py`) |
+| **Daily read-only view** ✅ | Staff Dashboard → Concerns, Events (and alert channels) | The capability set is empty; each write workflow will get its own capability when built (`authorization.py`) |
+| **Resolve my concern** ✅ | Concerns → a concern assigned to me by the Supervisor or Admin → Resolved | Own `STF` row only, from `assigned`; self-service, so no capability is needed. Staff cannot assign |
 
 #### Supervisor
 
@@ -3020,7 +3026,10 @@ The Secretary holds `roles.manage` and `enrollment.commit`, but the committee an
 |---|---|---|
 | **Set the shift roster** ✅ | Gate & Security → shift roster → New / Edit | The only thing a supervisor writes (`security_roster`) |
 | **Watch the gate** ✅ | Gate logs, visitors, patrol locations, who is on duty | View only |
-| **Watch the society** ✅ | Concerns, Events, Alert Channels; Users (security, vendors, apartments) | View only. No finance entity is listed |
+| **Watch the society** ✅ | Concerns, Events, Alert Channels; Users (security, vendors, apartments) | View only. No finance entity is listed. Phone and email are shown on screen because resolving a concern needs them; exports are redacted |
+| **Assign a concern** ✅ | Concerns → open a concern → Assign → pick Staff (STF) and/or Security (SEC) → Submit | `concern.assign`. The server refuses any other role, and a supervisor cannot remove an admin's or vendor's existing assignment (`plan_assignment_changes`) |
+| **Resolve my concern** ✅ | Concerns → a concern assigned to me → Resolved | Own `SPV` row only, from `assigned`. Unlike Security, no admin "accepted" step is needed |
+| **Clock in / out** ✅ | Attendance | Own attendance only |
 
 #### Accountant
 
@@ -3142,7 +3151,7 @@ The following tables map every user-reachable workflow in the application, organ
 
 1. **Owner pre-registration of visitors has no screen.** The route `app/routes/presumed_visitor.py` imports `current_user`, is registered in `app/__init__.py`, and works as an API; but no screen calls it. It checks `role = apartment` only, although its message says owners only, so a family, tenant or visitor login can also pre-register. Decide whether that is intended. Security's presumed-visitor list reads existing `visitors` rows (it no longer repeats a visitor once per login of the flat).
 2. **Family and bills.** The matrix in §4.3 says a family member can view bills. In the code, `finance.self.view` is held by owners and vendors only, while the sidebar and drill-down blank the money tabs for tenants and visitors only. Decide which is intended. The gate-alert callback checks `role = apartment`, and `respond_to_alert` then requires the caller to be an `apartment` login of that alert's flat and society (any resident type; Security cannot). An alert not linked to a flat is refused.
-3. **Supervisor.** Holds `concern.triage` and `gate.visitor.process`, but its concern and visitor screens are view-only.
+3. **Supervisor.** ~~Held `gate.visitor.process`~~ removed (the gate is Security's job). Holds `concern.triage` (the Needs Triage queue), `concern.assign` and `staff.roster.manage`.
 4. **Secretary.** Holds `roles.manage` and `enrollment.commit`, while the committee and team-login services accept only the society Admin.
 5. **Office-bearer powers.** `authorization.py` grants the President, Secretary and Committee concern, poll, channel and event capabilities, and the Treasurer reverse and reconcile. The screens confirmed for them are the signing panels, the governance tabs, the FY lock and the tax-rate screens. The Owner-portal concern, poll and event screens were not traced to these capabilities.
 6. **§4 tab lists.** The tab lists in §4.2 to §4.5 are older than `ROLE_CONFIG` in `app/dash_apps/app_shell.py`. §23 follows `ROLE_CONFIG`.

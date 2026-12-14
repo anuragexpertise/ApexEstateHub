@@ -199,8 +199,10 @@ DEFAULT_CAPABILITIES: dict[str, frozenset[str]] = {
         Cap.FINANCE_RECEIPT_PREPARE, Cap.FINANCE_PAYMENT_PREPARE,
         Cap.FINANCE_POST, Cap.REPORT_EXPORT, Cap.FINANCE_TAX_RATES_MANAGE,
     }),
-    # Supervises gate, security and housekeeping staff and the concerns they work. No finance powers.
-    SUPERVISOR: frozenset({Cap.CONCERN_TRIAGE, Cap.GATE_VISITOR_PROCESS, Cap.STAFF_ROSTER_MANAGE}),
+    # Supervises gate, security and housekeeping staff and the concerns they work. No finance powers. Visitor
+    # handling is the guard's job (SECURITY_STAFF), not the supervisor's, so there is no gate.visitor.process here.
+    # concern.assign is limited at the call site to Staff and Security assignees (assign_to_callbacks.py).
+    SUPERVISOR: frozenset({Cap.CONCERN_TRIAGE, Cap.CONCERN_ASSIGN, Cap.STAFF_ROSTER_MANAGE}),
     # Day-to-day employee: read-only today (concerns, events, alert channels). Staff-specific write workflows get
     # their own capability here when they exist; nothing is granted speculatively.
     STAFF: frozenset(),

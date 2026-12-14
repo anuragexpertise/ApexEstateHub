@@ -164,7 +164,9 @@ PROFILE_ACTIONS: dict[str, list[dict]] = {
             "target_card": "form_concern_edit",
             "icon": "fa-user-check",
             "color": "warning",
-            "roles": ["admin", "apartment"],   # Admin portal + Owner portal
+            # Admin portal + Owner portal. The Supervisor assigns too, but only to Staff and Security
+            # (assign_to_callbacks.ROLES_ASSIGNABLE_BY enforces that on the server).
+            "roles": ["admin", "apartment", "supervisor"],
         },
         {
             "label": "Bid",
@@ -206,7 +208,9 @@ PROFILE_ACTIONS: dict[str, list[dict]] = {
             # renderers.py / loaders.is_any_admin_accepted). Checking the
             # admin row alone used to offer the button to guards who had
             # never been assigned, or had already resolved.
-            "roles": ["vendor", "security"],
+            # Supervisor and Staff portals: same button for their OWN assigned row (SPV / STF, entity_id =
+            # users.id). No admin 'accepted' step is required for them, unlike Security.
+            "roles": ["vendor", "security", "supervisor", "staff"],
         },
         {
             "label": "Accept",

@@ -23,6 +23,8 @@ from app.dash_apps.drilldown.loaders import (
     get_concern_assignments,
     list_assignable_admins,
     list_assignable_security,
+    list_assignable_staff,
+    list_assignable_supervisors,
     list_assignable_vendors,
 )
 from app.security.audit_context import (
@@ -41,7 +43,38 @@ PORTAL_ROLE_LABEL = {
     "ADM": "Admin",
     "VND": "Vendor",
     "SEC": "Security",
+    "SPV": "Supervisor",
+    "STF": "Staff",
 }
+
+# Order of the selector cards in the modal (app_shell.py renders one card per entry).
+ASSIGN_ROLES = ("ADM", "VND", "SEC", "SPV", "STF")
+_CARD_COLOR = {"ADM": "primary", "VND": "success", "SEC": "warning", "SPV": "danger", "STF": "info"}
+
+# Who may assign whom. Admin and the resident who raised the concern (checked separately) may pick anyone; a
+# supervisor hands work to the floor staff and the guards only, never to an admin, a vendor or another supervisor.
+ROLES_ASSIGNABLE_BY = {
+    "admin": frozenset(ASSIGN_ROLES),
+    "apartment": frozenset(ASSIGN_ROLES),
+    "supervisor": frozenset({"STF", "SEC"}),
+}
+
+
+def plan_assignment_changes(caller_role, prior_by_key, selected_keys):
+    """Work out what a submit may change. Pure, so it can be tested without Dash or a database.
+
+    prior_by_key   {"SEC-3": "assigned", ...} the concern's rows now
+    selected_keys  {"SEC-3", "STF-9", ...}    what the modal posted (it starts out holding every existing row)
+
+    Returns (to_delete, to_insert, refused). Only keys whose role the caller may assign are considered, so a
+    supervisor who leaves an admin's or a vendor's row ticked-off by default cannot remove it, and one who posts a
+    forged key for a role outside their remit gets it refused instead of silently written."""
+    allowed = ROLES_ASSIGNABLE_BY.get(caller_role, frozenset())
+    role_of = lambda k: str(k).split("-", 1)[0]  # noqa: E731
+    prior = {k for k in prior_by_key if role_of(k) in allowed}
+    selected = {k for k in selected_keys if role_of(k) in allowed}
+    refused = sorted(k for k in selected_keys if role_of(k) not in allowed and k not in prior_by_key)
+    return prior - selected, selected - prior, refused
 
 
 # Human labels for the concerns_assigns.status enrichment optionally
@@ -78,6 +111,18 @@ def _stage_badge(row: dict):
      })
 
 
+def _load_rows(role, society_id, search, concern_id):
+    if role == "ADM":
+        return list_assignable_admins(society_id, search, concern_id=concern_id)
+    if role == "VND":
+        return list_assignable_vendors(society_id, search, concern_id=concern_id)
+    if role == "SPV":
+        return list_assignable_supervisors(society_id, search, concern_id=concern_id)
+    if role == "STF":
+        return list_assignable_staff(society_id, search, concern_id=concern_id)
+    return list_assignable_security(society_id, search, concern_id=concern_id)
+
+
 def _render_assign_item(row: dict, role: str, selected: bool, view: str = "list") -> html.Div:
     """Render a single assignable entity item."""
     stage_badge = _stage_badge(row)
@@ -86,6 +131,11 @@ def _render_assign_item(row: dict, role: str, selected: bool, view: str = "list"
         sub = row.get("email", "")
         icon = "fas fa-user-shield"
         color = "#1d74d8"
+    elif role in ("SPV", "STF"):
+        label = row.get("name") or row.get("email") or PORTAL_ROLE_LABEL[role]
+        sub = row.get("email", "")
+        icon = "fas fa-user-tie" if role == "SPV" else "fas fa-user"
+        color = "#ea580c" if role == "SPV" else "#0891b2"
     elif role == "VND":
         label = row.get("business_name") or row.get("name", "Vendor")
         sub = row.get("mobile", "")
@@ -242,11 +292,11 @@ def register_assign_to_callbacks(app):
             # Re-filtering whatever list is already open; if no card has
             # been picked yet there's nothing to filter.
             role = store.get("active_role")
-            if role not in ("ADM", "VND", "SEC"):
+            if role not in ROLES_ASSIGNABLE_BY.get(get_current_user_role(), ()):
                 raise PreventUpdate
         elif isinstance(triggered, dict) and triggered.get("type") == "assign-card":
             role = triggered.get("role")
-            if role not in ("ADM", "VND", "SEC"):
+            if role not in ROLES_ASSIGNABLE_BY.get(get_current_user_role(), ()):
                 raise PreventUpdate
             store["active_role"] = role
         else:
@@ -267,23 +317,18 @@ def register_assign_to_callbacks(app):
             # branch crashed instead of showing the auth message.
             return (
                 html.P("Not authenticated.", style={"color": "#de5c52"}),
-                [no_update, no_update, no_update], [no_update, no_update, no_update], no_update,
+                [no_update] * len(ASSIGN_ROLES), [no_update] * len(ASSIGN_ROLES), no_update,
             )
 
         s = (search or "").strip() or None
         concern_id = store.get("concern_id")
         try:
-            if role == "ADM":
-                rows = list_assignable_admins(society_id, s, concern_id=concern_id)
-            elif role == "VND":
-                rows = list_assignable_vendors(society_id, s, concern_id=concern_id)
-            else:
-                rows = list_assignable_security(society_id, s, concern_id=concern_id)
+            rows = _load_rows(role, society_id, s, concern_id)
         except Exception as e:  # noqa: BLE001
             # Same fix — see note above.
             return (
                 html.P(f"Error loading list: {e}", style={"color": "#de5c52"}),
-                [no_update, no_update, no_update], [no_update, no_update, no_update], no_update,
+                [no_update] * len(ASSIGN_ROLES), [no_update] * len(ASSIGN_ROLES), no_update,
             )
 
         # Card highlight reflects the active role directly, not accumulated
@@ -291,9 +336,9 @@ def register_assign_to_callbacks(app):
         # least once in the session, both stayed highlighted forever.
         card_colors = []
         card_outlines = []
-        for card_role in ("ADM", "VND", "SEC"):
+        for card_role in ASSIGN_ROLES:
             if card_role == role:
-                card_colors.append("primary" if role == "ADM" else "success" if role == "VND" else "warning")
+                card_colors.append(_CARD_COLOR[role])
                 card_outlines.append(False)
             else:
                 card_colors.append("secondary")
@@ -336,6 +381,8 @@ def register_assign_to_callbacks(app):
         eid = triggered.get("entity_id")
         if not role or eid is None:
             raise PreventUpdate
+        if role not in ROLES_ASSIGNABLE_BY.get(get_current_user_role(), ()):
+            raise PreventUpdate
 
         store = dict(store or {})
         selected = dict(store.get("selected", {}))
@@ -366,16 +413,11 @@ def register_assign_to_callbacks(app):
         # new checked/border state immediately.
         list_children = no_update
         society_id = get_current_society_id()
-        if role in ("ADM", "VND", "SEC") and society_id:
+        if role in ASSIGN_ROLES and society_id:
             s = (search or "").strip() or None
             concern_id = store.get("concern_id")
             try:
-                if role == "ADM":
-                    rows = list_assignable_admins(society_id, s, concern_id=concern_id)
-                elif role == "VND":
-                    rows = list_assignable_vendors(society_id, s, concern_id=concern_id)
-                else:
-                    rows = list_assignable_security(society_id, s, concern_id=concern_id)
+                rows = _load_rows(role, society_id, s, concern_id)
                 items = [_render_assign_item(r, role, selected.get(f"{role}-{r.get('id')}", False), view=store.get("view", "list")) for r in rows]
                 list_children = html.Div(items, style={"maxHeight": "400px", "overflowY": "auto"}) if rows else html.P(
                     f"No {PORTAL_ROLE_LABEL[role].lower()}s found.", className="text-muted text-center", style={"padding": "30px"},
@@ -439,8 +481,8 @@ def register_assign_to_callbacks(app):
         # write arbitrary concerns_assigns rows. Mirrors the check already
         # used by close_concern's handler. See Concerns_Workflow_Review.md §3.1.
         caller_role = get_current_user_role()
-        if caller_role not in ("admin", "apartment"):
-            return False, {"type": "error", "message": "Only Admin or the concern creator can assign this concern."}, no_update, no_update, no_update
+        if caller_role not in ("admin", "apartment", "supervisor"):
+            return False, {"type": "error", "message": "Only Admin, the Supervisor or the concern creator can assign this concern."}, no_update, no_update, no_update
         if caller_role == "apartment":
             concern_owner_row = db._execute(
                 "SELECT created_by FROM concerns WHERE id=%s AND society_id=%s",
@@ -460,7 +502,7 @@ def register_assign_to_callbacks(app):
         # society first (a forged concern id from another tenant is "not found").
         # A resident creator keeps the legacy ownership path above; that
         # exception is recorded in docs/authz_manifest.json.
-        if caller_role == "admin":
+        if caller_role in ("admin", "supervisor"):
             _decision, _ = authorize_resource(Cap.CONCERN_ASSIGN, "concern", "concerns", concern_id)
             if blocks(_decision):
                 return False, {"type": "error", "message": "You do not have permission to assign this concern."}, no_update, no_update, no_update
@@ -481,8 +523,12 @@ def register_assign_to_callbacks(app):
                 prior_keys = set(prior_by_key.keys())
 
                 selected_keys = {k for k, v in selected.items() if v}
-                to_delete = prior_keys - selected_keys
-                to_insert = selected_keys - prior_keys
+                # The caller's role decides which rows they may touch (a supervisor: Staff and Security only).
+                to_delete, to_insert, refused = plan_assignment_changes(caller_role, prior_by_key, selected_keys)
+                if refused:
+                    return (False,
+                            {"type": "error", "message": "You are not allowed to assign: " + ", ".join(refused)},
+                            no_update, no_update, no_update)
 
                 # Unchecking someone must not silently erase committed work —
                 # only rows still in-flight (invited, bid_submitted, assigned,

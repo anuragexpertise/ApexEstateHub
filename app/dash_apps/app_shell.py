@@ -710,6 +710,8 @@ def _assign_to_modal() -> dbc.Modal:
                                "marginBottom": "12px"},
                     ),
                     # ── Entity-type selector cards ──────────────────────────────
+                    # One card per concerns_assigns role. A Supervisor can only use SEC and STF; the server refuses the
+                    # rest (assign_to_callbacks.ROLES_ASSIGNABLE_BY) so hiding them here would add nothing.
                     dbc.Row([
                         dbc.Col([
                             dbc.Button(
@@ -717,27 +719,45 @@ def _assign_to_modal() -> dbc.Modal:
                                 id={"type": "assign-card", "role": "ADM"},
                                 color="primary", outline=True,
                                 size="lg", className="w-100 py-3",
-                                style={"fontSize": "16px", "fontWeight": "700", "borderRadius": "10px"},
+                                style={"fontSize": "14px", "fontWeight": "700", "borderRadius": "10px"},
                             ),
-                        ], width=4),
+                        ], xs=6, md=True, className="mb-2"),
                         dbc.Col([
                             dbc.Button(
                                 [html.I(className="fas fa-truck me-2"), "VND"],
                                 id={"type": "assign-card", "role": "VND"},
                                 color="success", outline=True,
                                 size="lg", className="w-100 py-3",
-                                style={"fontSize": "16px", "fontWeight": "700", "borderRadius": "10px"},
+                                style={"fontSize": "14px", "fontWeight": "700", "borderRadius": "10px"},
                             ),
-                        ], width=4),
+                        ], xs=6, md=True, className="mb-2"),
                         dbc.Col([
                             dbc.Button(
                                 [html.I(className="fas fa-shield-alt me-2"), "SEC"],
                                 id={"type": "assign-card", "role": "SEC"},
                                 color="warning", outline=True,
                                 size="lg", className="w-100 py-3",
-                                style={"fontSize": "16px", "fontWeight": "700", "borderRadius": "10px"},
+                                style={"fontSize": "14px", "fontWeight": "700", "borderRadius": "10px"},
                             ),
-                        ], width=4),
+                        ], xs=6, md=True, className="mb-2"),
+                        dbc.Col([
+                            dbc.Button(
+                                [html.I(className="fas fa-user-tie me-2"), "SPV"],
+                                id={"type": "assign-card", "role": "SPV"},
+                                color="danger", outline=True,
+                                size="lg", className="w-100 py-3",
+                                style={"fontSize": "14px", "fontWeight": "700", "borderRadius": "10px"},
+                            ),
+                        ], xs=6, md=True, className="mb-2"),
+                        dbc.Col([
+                            dbc.Button(
+                                [html.I(className="fas fa-user me-2"), "STF"],
+                                id={"type": "assign-card", "role": "STF"},
+                                color="info", outline=True,
+                                size="lg", className="w-100 py-3",
+                                style={"fontSize": "14px", "fontWeight": "700", "borderRadius": "10px"},
+                            ),
+                        ], xs=6, md=True, className="mb-2"),
                     ], className="mb-3"),
 
                     # ── Search + view toggle ────────────────────────────────────

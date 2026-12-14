@@ -55,6 +55,8 @@ BREACH_STATUS = ("open", "investigating", "remediated", "closed")
 
 # Person role used by _person(): map login role -> person role, falling back to
 # the user_type column (owner / family / tenant / visitor).
+# A supervisor is an employee with a wider capability set, not a different kind of person: it maps to "staff" so its
+# data is handled, and its exports redacted (read_scope.REDACTED_EXPORT_ROLES), exactly as staff's are.
 ROLE_MAP = {"apartment": None, "vendor": "vendor", "security": "security", "accountant": "staff", "supervisor": "staff",
             "staff": "staff", "auditor": "adviser", "adviser": "adviser", "admin": "admin"}
 

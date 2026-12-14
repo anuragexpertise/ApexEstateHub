@@ -112,6 +112,9 @@ SCOPED_CARD_IDS = {
     "admin": {
         "kpi_concerns_assigned",
     },
+    # Supervisor / staff: their own concerns_assigns rows (SPV / STF, entity_id = users.id)
+    "supervisor": {"kpi_concerns_assigned", "kpi_concerns_resolved"},
+    "staff": {"kpi_concerns_assigned", "kpi_concerns_resolved"},
     "apartment": {
         "kpi_apartments_dues", "kpi_receivables_total", "kpi_advance_credits",
         "kpi_my_pending_dues", "kpi_my_overdue_dues", "kpi_receipts_month",
@@ -381,6 +384,17 @@ def register_card_catalogue_callbacks(app):
                 }
                 return overrides.get(card_id)
 
+            if role in ("supervisor", "staff") and own_user_id:
+                code = "SPV" if role == "supervisor" else "STF"
+                return {
+                    card: (
+                        ("SELECT COUNT(*)::INT AS v FROM concerns_assigns "
+                         "WHERE society_id=%s AND role=%s AND entity_id=%s AND status=%s"),
+                        (sid, code, own_user_id, status),
+                    )
+                    for card, status in (("kpi_concerns_assigned", "assigned"), ("kpi_concerns_resolved", "resolved"))
+                }.get(card_id)
+
             if role == "apartment" and apt_id:
                 overrides = {
                     # dues / receivables scoped to this apartment
@@ -615,6 +629,7 @@ def register_card_catalogue_callbacks(app):
             apt_id if role == "apartment"
             else vendor_id if role == "vendor"
             else sec_id if role == "security"
+            else own_user_id if role in ("supervisor", "staff")   # personal counts: never share a cache entry
             else None
         )
 

@@ -1111,9 +1111,9 @@ def register_drilldown_callbacks(app):
             # (assign_to_callbacks.py) — this check just stops the modal
             # from opening at all for a concern the owner doesn't own.
             elif action == "assign" and entity == "concern":
-                role = get_current_user_role()  
-                if role not in ("admin", "apartment"):
-                    toast = {"_toast": {"type": "error", "message": "Only Admin or the concern creator can assign this concern"}}
+                role = get_current_user_role()
+                if role not in ("admin", "apartment", "supervisor"):
+                    toast = {"_toast": {"type": "error", "message": "Only Admin, the Supervisor or the concern creator can assign this concern"}}
                     return store, content, bc, {"display": "none"}, toast
                 if role == "apartment":
                     concern_row = db._execute(
@@ -1302,10 +1302,12 @@ def register_drilldown_callbacks(app):
             #    here and mirrored in renderers.py.
             elif action == "vendor_resolve" and entity == "concern":
                 role = get_current_user_role()
-                caller_entity_id = get_current_linked_id()
-                role_code = {"vendor": "VND", "security": "SEC"}.get(role)
+                role_code = {"vendor": "VND", "security": "SEC", "supervisor": "SPV", "staff": "STF"}.get(role)
+                # Supervisor and staff logins have no table of their own: their concerns_assigns.entity_id is users.id.
+                caller_entity_id = (get_current_user_id() if role_code in ("SPV", "STF")
+                                    else get_current_linked_id())
                 if not role_code or not caller_entity_id:
-                    toast = {"_toast": {"type": "error", "message": "Only the assigned vendor or security staff can resolve this"}}
+                    toast = {"_toast": {"type": "error", "message": "Only the person this concern is assigned to can resolve it"}}
                     return store, content, bc, {"display": "none"}, toast
                 own_status = loaders.get_concern_assignment_status(
                     int(pk), sid, role_code, int(caller_entity_id),
@@ -1330,6 +1332,11 @@ def register_drilldown_callbacks(app):
                             if role_code == "SEC":
                                 PushService.notify_concern_resolved_by_security(
                                     sid, concern_row.get("apartment_id"), concern_row.get("concern_type"),
+                                )
+                            elif role_code in ("SPV", "STF"):
+                                PushService.notify_concern_resolved_by_team(
+                                    sid, concern_row.get("apartment_id"), concern_row.get("concern_type"),
+                                    "Supervisor" if role_code == "SPV" else "Staff",
                                 )
                             else:
                                 PushService.notify_concern_resolved_by_vendor(
@@ -7081,7 +7088,9 @@ def _save_security_roster(db, d, sid, is_edit, pk):
 
     # Supervisors act through the capability matrix; admin and master are already gated by _perms_for.
     if get_current_user_role() not in ("admin", "master"):
-        if not check(Cap.STAFF_ROSTER_MANAGE, "security_roster", pk, target_society_id=sid).allowed:
+        # The policy's resource type for this capability is "staff_roster" (authorization._RES). It was passed as
+        # "security_roster", which the policy rejects as an unknown resource type, so every supervisor write was denied.
+        if not check(Cap.STAFF_ROSTER_MANAGE, "staff_roster", pk, target_society_id=sid).allowed:
             return False, "You are not allowed to change the roster", None
 
     # The guard must belong to THIS society. The table's FK only points at security_staff(id), so without
@@ -7111,13 +7120,23 @@ def _save_security_roster(db, d, sid, is_edit, pk):
             )
             if locked:
                 return False, "This shift is already part of a payable run and cannot be changed", None
-            db._execute(
+            # The lock is part of the UPDATE itself, not only the SELECT above: payables can be generated between
+            # the two statements (each db._execute commits on its own), and the SELECT alone would then let a paid
+            # shift be moved. The database trigger roster_locked_by_payable is the last line behind this.
+            updated = db._execute(
                 "UPDATE security_roster SET security_id=%s, roster_date=%s, shift_type=%s "
-                " WHERE id=%s AND society_id=%s",
-                (security_id, roster_date, shift_type, pk, sid),
+                " WHERE id=%s AND society_id=%s "
+                "   AND NOT EXISTS (SELECT 1 FROM payables p WHERE p.roster_id = security_roster.id) "
+                "RETURNING id",
+                (security_id, roster_date, shift_type, pk, sid), fetch_one=True,
             )
+            if not updated:
+                return False, "This shift is already part of a payable run and cannot be changed", None
         except Exception as e:
-            if "duplicate key" in str(e).lower() or "unique" in str(e).lower():
+            low = str(e).lower()
+            if "payable run" in low:
+                return False, "This shift is already part of a payable run and cannot be changed", None
+            if "duplicate key" in low or "unique" in low:
                 return False, "This guard already has a shift assigned on that date", None
             raise
         audit_event("roster.edited", "security_roster", pk, society_id=sid,
@@ -7304,10 +7323,25 @@ def _apply_portal_filters(filters: dict, auth: dict) -> dict:
     role = get_current_user_role()
     f = dict(filters)
     f["portal_role"] = role   # server-set (overwrites anything the browser sent); the receipts loader keys on it
+    # The browser may send "triage"; only a caller holding concern.triage keeps it (Needs Triage queue).
+    f.pop("triage", None)
+    f.pop("spv_assignee_id", None)   # set below from the session, never taken from the browser
+    f.pop("stf_assignee_id", None)
+    if filters.get("triage") and role in ("supervisor", "admin"):
+        from app.security.authorization import Cap
+        from app.security.service_guard import check
+        if check(Cap.CONCERN_TRIAGE, "concern", None, target_society_id=get_current_society_id()).allowed:
+            f["triage"] = True
     if role == "admin":
         adm_user_id = get_current_user_id()
         if adm_user_id and filters.get("assigned_status"):
             f["adm_assignee_id"] = adm_user_id
+    elif role in ("supervisor", "staff"):
+        # Supervisor / staff are users rows: concerns_assigns.entity_id = users.id (roles SPV / STF). Same rule
+        # as admin: the "Assigned To Me" KPIs pass assigned_status; plain browsing stays society-wide.
+        team_user_id = get_current_user_id()
+        if team_user_id and filters.get("assigned_status"):
+            f["spv_assignee_id" if role == "supervisor" else "stf_assignee_id"] = team_user_id
     if role == "apartment":
         apt_id = get_current_linked_id()
         if apt_id:

@@ -28,7 +28,7 @@ not in force is refused (`fn_adviser_in_force`).
 | `committee_member` | concern triage/assign |
 | `treasurer` | payment approve/reverse, reconcile, period close, report export, tax rates |
 | `accountant` (the society's CA) | receipt/payment prepare, post, report export, tax rates |
-| `supervisor` | concern triage, gate visitor, staff roster (no finance) |
+| `supervisor` | concern triage and assign (to staff and security), staff roster (no finance, no gate visitor) |
 | `staff` | none (read-only UI) |
 | `auditor` (default role) | `AUDIT_VIEW`, `REPORT_EXPORT` only |
 | `resident_owner` | self view, own finance, poll vote |
