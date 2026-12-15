@@ -4171,7 +4171,7 @@ CREATE INDEX idx_concerns_assigns_lookup ON concerns_assigns (society_id, role, 
 -- row (re-encoded WebP, <=150 KB) and served only through the authenticated
 -- /concern-resolution/<id>/photo route — never from the public assets folder.
 -- ════════════════════════════════════════════════════════════════════════
-CREATE TABLE IF NOT EXISTS concern_resolution_notes (
+CREATE TABLE concern_resolution_notes (
     id SERIAL PRIMARY KEY,
     concern_id INT NOT NULL REFERENCES concerns (id) ON DELETE CASCADE,
     assignment_id INT REFERENCES concerns_assigns (id) ON DELETE SET NULL,
@@ -4185,7 +4185,7 @@ CREATE TABLE IF NOT EXISTS concern_resolution_notes (
     photo_sha256 CHAR(64),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS idx_concern_resolution_notes_concern
+CREATE INDEX idx_concern_resolution_notes_concern
     ON concern_resolution_notes (society_id, concern_id);
 
 CREATE INDEX idx_concerns_assigns_status ON concerns_assigns (concern_id, status);
@@ -7513,7 +7513,6 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-DROP TRIGGER IF EXISTS roster_locked_by_payable ON security_roster;
 CREATE TRIGGER roster_locked_by_payable
     BEFORE UPDATE OF security_id, roster_date, shift_type ON security_roster
     FOR EACH ROW EXECUTE FUNCTION trg_roster_locked_by_payable();

@@ -3123,6 +3123,12 @@ def register_drilldown_callbacks(app):
         sid = get_current_society_id()
         if not sid:
             return no_update
+        # This writes the society's tax records. The button only appears on the FY Closing card, but a callback can be
+        # posted to directly, so the server decides who may: the admin session (committee seats ride it) and the CA's
+        # accountant login. Residents, vendors, guards, staff, supervisors, auditors, advisers and the platform
+        # operator never mark a return filed.
+        if get_current_user_role() not in ("admin", "accountant"):
+            return no_update
         import datetime
         today = today_ist()
         month_start = today.replace(day=1)
@@ -3132,6 +3138,9 @@ def register_drilldown_callbacks(app):
             "WHERE society_id = %s AND liability_date >= %s AND liability_date <= %s AND NOT gstr_filed",
             (today, sid, month_start.isoformat(), month_end.isoformat()),
         )
+        from app.security.service_guard import audit_event as _audit_event
+        _audit_event("rcm.gstr_filed", "rcm_liability", month_start.strftime("%Y-%m"),
+                     after={"gstr_filed_date": today.isoformat()}, society_id=sid, source="drilldown")
         return "success"
 
     # ── Vendor Pass type card selection ──────────────────────────────────

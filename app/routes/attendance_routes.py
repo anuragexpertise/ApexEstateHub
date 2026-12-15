@@ -42,13 +42,20 @@ def _cell(v) -> str:
     return "'" + t if t[:1] in ("=", "+", "-", "@") else t
 
 
-@attendance_bp.route("/attendance.csv")
-def attendance_csv():
+def _agency_scope():
+    """(society_id, vendor_id) of the signed-in agency, from the server session. 401 with no session, 403 for any
+    role but a vendor with a linked vendor record."""
     if get_current_user_id() is None:
         abort(401)
     sid, vid = get_current_society_id(), get_current_linked_id()
     if get_current_user_role() != "vendor" or not sid or not vid:
         abort(403)
+    return sid, vid
+
+
+@attendance_bp.route("/attendance.csv")
+def attendance_csv():
+    sid, vid = _agency_scope()
     rows = ea.agency_attendance(int(sid), int(vid), _day("from"), _day("to"))
     out = io.StringIO()
     w = csv.writer(out)

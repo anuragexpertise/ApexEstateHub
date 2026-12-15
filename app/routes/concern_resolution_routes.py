@@ -31,13 +31,19 @@ def may_view(role, user_id, linked_id, row) -> bool:
     return False
 
 
-@concern_resolution_bp.route("/<int:note_id>/photo")
-def photo(note_id: int):
+def _session_scope():
+    """(user_id, society_id) of the signed-in user, from the server session; 401 with no session."""
     uid = get_current_user_id()
     sid = get_current_society_id()
     if uid is None or not sid:
         abort(401)
-    row = cr.get_photo(note_id, int(sid))
+    return uid, int(sid)
+
+
+@concern_resolution_bp.route("/<int:note_id>/photo")
+def photo(note_id: int):
+    uid, sid = _session_scope()
+    row = cr.get_photo(note_id, sid)
     if not row:
         abort(404)
     if not may_view(get_current_user_role(), uid, get_current_linked_id(), row):

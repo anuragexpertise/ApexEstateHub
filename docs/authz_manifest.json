@@ -65,6 +65,14 @@
     "callback:assign_to_callbacks.py::toggle_selection": {
       "classification": "unclassified"
     },
+    "callback:attendance_proof_callbacks.py::clock_in_with_location": {
+      "classification": "legacy-gated",
+      "reason": "Session-guarded (@require_session). Self-service clock-in: society and user come from the server session, never auth-store, and employee_attendance.clock_in refuses any login that is not one of this society's active employees and verifies the proof (geofence fix) on the server. Not 'action' because it is self-service, so no policy action applies yet."
+    },
+    "callback:attendance_proof_callbacks.py::clock_in_with_tag": {
+      "classification": "legacy-gated",
+      "reason": "Session-guarded (@require_session). Self-service clock-in: society and user come from the server session, never auth-store, and employee_attendance.clock_in refuses any login that is not one of this society's active employees and verifies the proof (NFC / patrol tag) on the server. Not 'action' because it is self-service, so no policy action applies yet."
+    },
     "callback:auditor_callbacks.py::load_resolutions": {
       "classification": "legacy-gated"
     },
@@ -193,6 +201,22 @@
     },
     "callback:concern_bid_callbacks.py::submit_bid": {
       "classification": "unclassified"
+    },
+    "callback:concern_resolve_callbacks.py::close_resolve_modal": {
+      "classification": "exempt",
+      "reason": "Session-guarded (@require_session). Only sets the resolve modal's is_open to False; reads and writes no data."
+    },
+    "callback:concern_resolve_callbacks.py::open_resolve_modal": {
+      "classification": "exempt",
+      "reason": "Session-guarded (@require_session). Only opens the resolve modal and keeps the concern id and mode in a client store; reads and writes no data. Nothing in that store is trusted: submit_resolve takes role and society from the server session and the service re-checks them."
+    },
+    "callback:concern_resolve_callbacks.py::show_photo_name": {
+      "classification": "exempt",
+      "reason": "Session-guarded (@require_session). Echoes the chosen file name back into the modal; reads and writes no data."
+    },
+    "callback:concern_resolve_callbacks.py::submit_resolve": {
+      "classification": "legacy-gated",
+      "reason": "Session-guarded (@require_session). Role, society and user come from the server session. concern_resolution.resolve_on_behalf refuses any role outside BEHALF_ROLES (admin, supervisor) and resolve_own refuses any role outside SELF_ROLES (STF, SPV); both scope every row by society_id, and resolve_own only touches the caller's own assignment (entity_id = user). The 'behalf' or 'own' mode arrives from a client store, but a forged mode only meets the service's role check. Not 'action' because the role sets are coarse and no policy action covers it yet."
     },
     "callback:customize_callbacks.py::capture_order": {
       "classification": "exempt",
@@ -911,6 +935,22 @@
       "classification": "exempt",
       "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
     },
+    "callback:portal_callbacks.py::choose_portal": {
+      "classification": "legacy-gated",
+      "reason": "Session-guarded (@require_session). Moves the signed-in login between the Owner and Admin portals. The choice is only a request: portals.switch_portal re-resolves it against committee_offices on the server and refuses Admin unless a seat is held today; identity comes from the server session. Not 'action' because it confers nothing beyond what the committee seat already does."
+    },
+    "callback:portal_callbacks.py::mark_switchable": {
+      "classification": "exempt",
+      "reason": "Session-guarded (@require_session). Reads whether this login has two portals (resolved on the server) and returns a CSS class and tooltip; writes nothing."
+    },
+    "callback:portal_callbacks.py::show_portal_choice": {
+      "classification": "exempt",
+      "reason": "Session-guarded (@require_session). Only opens the which-portal question from the portal_prompt flag in auth-store. The flag grants nothing: the answer goes through choose_portal, which re-checks the committee seat on the server. Reads and writes no data."
+    },
+    "callback:portal_callbacks.py::toggle_portal": {
+      "classification": "legacy-gated",
+      "reason": "Session-guarded (@require_session). Moves the signed-in login between the Owner and Admin portals. The choice is only a request: portals.switch_portal re-resolves it against committee_offices on the server and refuses Admin unless a seat is held today; identity comes from the server session. Not 'action' because it confers nothing beyond what the committee seat already does."
+    },
     "callback:privacy_callbacks.py::privacy_accept": {
       "classification": "exempt",
       "reason": "Session-guarded (@require_session). Reads and writes only the signed-in user's own rows (identity from the server session, never the browser); no other person's data is reachable."
@@ -1219,6 +1259,10 @@
     "route:api.py::get_society": {
       "classification": "unclassified"
     },
+    "route:attendance_routes.py::attendance_csv": {
+      "classification": "legacy-gated",
+      "reason": "Server session required (401) and limited to the vendor role with a linked vendor (403). Society and vendor id come from the server session, so an agency can only export its own people's attendance (employee_attendance.agency_attendance(society, vendor)). Cells that start with = + - @ are neutralised against spreadsheet-formula injection. Not 'action' because the role set is coarse and no policy action covers it yet."
+    },
     "route:auth.py::check_auth": {
       "classification": "unclassified"
     },
@@ -1237,8 +1281,16 @@
     "route:auth.py::subscribe_push": {
       "classification": "unclassified"
     },
+    "route:auth.py::switch_portal": {
+      "classification": "legacy-gated",
+      "reason": "@token_required (JWT). Returns a fresh token pair carrying the portal choice. portals.switch_portal re-checks the committee seat in the database and refuses Admin (403) unless a seat is held today; the user comes from the verified token, and the request body only names the wanted portal."
+    },
     "route:auth.py::unsubscribe_push": {
       "classification": "unclassified"
+    },
+    "route:concern_resolution_routes.py::photo": {
+      "classification": "legacy-gated",
+      "reason": "Server session required (401). The photo is looked up by (note id, society from the session), so another society's note is a 404; may_view() then allows only admin and supervisor, the note's author, and the apartment that raised the concern (403 otherwise). Served private, no-store, nosniff. Not 'action' because access is by role and ownership, not a named capability."
     },
     "route:document_routes.py::document_file": {
       "classification": "legacy-gated"

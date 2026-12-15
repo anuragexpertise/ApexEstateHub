@@ -468,3 +468,76 @@ def build_principal(user_row: Mapping[str, Any], assignments: Iterable[Assignmen
 def capability_matrix() -> dict[str, list[str]]:
     """Stable, sorted role -> capabilities view for review/CI snapshotting."""
     return {r: sorted(c) for r, c in sorted(DEFAULT_CAPABILITIES.items())}
+
+
+# ── CRUD view: new / view / edit / delete ────────────────────────────────────
+# The portals speak CRUD (renderers._PORTAL_PERMS decides which buttons a session role sees); this module speaks named
+# capabilities. CAP_VERBS is the bridge: every capability is classed under the CRUD verb(s) it covers, so the two
+# vocabularies can be compared in review and in CI instead of drifting apart unnoticed.
+#
+#   new     creates a record                       view    reads or previews one without changing it
+#   edit    changes a record                       delete  withdraws a record. In a ledger that is a REVERSAL, never a
+#                                                          row delete, so finance.reverse is the only "delete" capability
+#   act     a state transition that is not plain create/edit: approve, post, close, reconcile, vote, process a gate pass
+CRUD_VERBS = ("new", "view", "edit", "delete", "act")
+
+CAP_VERBS: dict[str, frozenset[str]] = {
+    Cap.ROLES_MANAGE:             frozenset({"new", "edit"}),    # grant, change and end a role assignment
+    Cap.RESIDENT_SELF_VIEW:       frozenset({"view"}),
+    Cap.RESIDENT_SELF_UPDATE:     frozenset({"edit"}),
+    Cap.FINANCE_SELF_VIEW:        frozenset({"view"}),
+    Cap.CONCERN_CREATE:           frozenset({"new"}),
+    Cap.CONCERN_TRIAGE:           frozenset({"edit"}),
+    Cap.CONCERN_ASSIGN:           frozenset({"edit"}),
+    Cap.CONCERN_BID_SUBMIT:       frozenset({"new"}),
+    Cap.POLL_MANAGE:              frozenset({"new", "edit"}),
+    Cap.POLL_VOTE:                frozenset({"act"}),
+    Cap.CHANNEL_MANAGE:           frozenset({"new", "edit"}),
+    Cap.CHANNEL_SUBSCRIBE:        frozenset({"new"}),
+    Cap.ENROLLMENT_VALIDATE:      frozenset({"view"}),           # dry-run preview of an upload; writes nothing
+    Cap.ENROLLMENT_COMMIT:        frozenset({"new"}),
+    Cap.GATE_VISITOR_PROCESS:     frozenset({"act"}),
+    Cap.VISITOR_REGISTER:         frozenset({"new"}),
+    Cap.EVENT_MANAGE:             frozenset({"new", "edit"}),
+    Cap.EVENT_TICKET_PURCHASE:    frozenset({"new"}),
+    Cap.NOTIFICATION_SELF_READ:   frozenset({"view"}),
+    Cap.VENDOR_SELF_VIEW:         frozenset({"view"}),
+    Cap.VENDOR_SELF_UPDATE:       frozenset({"edit"}),
+    Cap.FINANCE_RECEIPT_PREPARE:  frozenset({"new"}),
+    Cap.FINANCE_PAYMENT_PREPARE:  frozenset({"new"}),
+    Cap.FINANCE_PAYMENT_APPROVE:  frozenset({"act"}),
+    Cap.FINANCE_POST:             frozenset({"act"}),
+    Cap.FINANCE_REVERSE:          frozenset({"delete"}),
+    Cap.FINANCE_RECONCILE:        frozenset({"act"}),
+    Cap.FINANCE_PERIOD_CLOSE:     frozenset({"act"}),
+    Cap.REPORT_EXPORT:            frozenset({"view"}),
+    Cap.FINANCE_TAX_RATES_MANAGE: frozenset({"new", "edit"}),
+    Cap.AUDIT_VIEW:               frozenset({"view"}),
+    Cap.STAFF_ROSTER_MANAGE:      frozenset({"new", "edit"}),
+    Cap.PLATFORM_RULES_MANAGE:    frozenset({"new", "edit"}),
+    Cap.PLATFORM_SQL_INSPECT:     frozenset({"view"}),
+}
+assert set(CAP_VERBS) == set(CAPABILITIES), "every capability must be classed under a CRUD verb"
+assert all(v and v <= set(CRUD_VERBS) for v in CAP_VERBS.values()), "CAP_VERBS holds an unknown or empty verb set"
+
+
+def crud_matrix() -> dict[str, dict[str, list[str]]]:
+    """role -> CRUD verb -> sorted capabilities, for review and CI snapshotting.
+
+    Mirrors what capabilities_of() grants at runtime: every society role also holds the baseline capability, the
+    platform operator does not. An empty list is an explicit "this role cannot do that", so a missing grant (for
+    example, no role but the Treasurer can reverse a posted entry) is visible at a glance."""
+    out: dict[str, dict[str, list[str]]] = {}
+    for role, caps in sorted(DEFAULT_CAPABILITIES.items()):
+        granted = set(caps) | (set() if role == PLATFORM_OPERATOR else _BASELINE)
+        row: dict[str, list[str]] = {verb: [] for verb in CRUD_VERBS}
+        for cap in sorted(granted):
+            for verb in sorted(CAP_VERBS[cap]):
+                row[verb].append(cap)
+        out[role] = row
+    return out
+
+
+def roles_with_verb(verb: str) -> list[str]:
+    """Roles that hold at least one capability under `verb` (unknown verb -> none)."""
+    return sorted(r for r, row in crud_matrix().items() if row.get(verb))
