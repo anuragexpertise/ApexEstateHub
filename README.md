@@ -520,6 +520,7 @@ Relevant suites include `test_accounting_integrity_live`, `test_scenario_b_recei
 5. [Portal Data Scoping](#5-portal-data-scoping)
 6. [Drill-Down Navigation Engine](#6-drill-down-navigation-engine)
 7. [Authentication, Roles & Security](#7-authentication-roles--security)
+    - [7A. Capabilities and Permissions](#7a-capabilities-and-permissions)
 8. [KPI Dashboard System](#8-kpi-dashboard-system)
 9. [Financial Module](#9-financial-module)
 10. [Pay Dues — Five Paths](#10-pay-dues--five-paths)
@@ -1256,6 +1257,80 @@ Only these are reachable without a login, and each is deliberately narrow:
 * The login/reset endpoints themselves.
 
 ---
+
+## 7A. Capabilities and Permissions
+
+EstateHub is a Society Management WebApp for India. The default legal regime is `UP_AOA_2010`; other regimes are
+selected per society (`society_legal_regime`). Who may do what is decided in layers, each with a single source:
+
+| Layer | Question it answers | Where |
+|---|---|---|
+| Capabilities | May this login perform this action at all? Enforced server-side. | `app/security/authorization.py` (`Cap`, `DEFAULT_CAPABILITIES`, `capability_matrix()`), `service_guard.py` |
+| Screen verbs | Which of **new / view / edit / delete** buttons and which sidebar tabs does a role see? | `app/security/ui_permissions.py`, `_PORTAL_PERMS` in `drilldown/renderers.py`, `crud_matrix()` |
+| Maker / checker | Who must approve what somebody else made? | `app/security/maker_checker.py` (policy table; see status below) |
+
+### Who is who
+
+- **Master** registers a new society on the Master portal. **Admin** (the society's own login) onboards it and seats the committee.
+- **Core committee** = President, Secretary, Treasurer (statutory). **Vice-President** and **Joint Secretary** are optional;
+  other members sit as Working Committee members. Seats are recorded in `committee_offices` (`committee_service.appoint`).
+- Core officers have an **Owner portal** (their flat) and an **Admin portal** (committee work).
+- **Admin login = President.** Once a President is seated, the society's own admin login holds the same powers
+  (`committee_service.sync_admin_president`); it is revoked if the presidency falls vacant. In sign-offs the two logins are
+  **one seat**: the admin login can never be the second signee next to the President.
+- **Vice-President** acts as President, and **Joint Secretary** as Secretary, **only while the principal is absent** (seat vacant
+  or declared absent). Otherwise they are ordinary committee members.
+- All sitting committee members may vote in **Board Meeting / Working Committee** polls.
+- **Accountant** is subordinate to the Treasurer; **Supervisor** is subordinate to the Secretary. Escalation goes up, never sideways.
+- Other portals: Owner (owner / family / tenant / visitor), Vendor, Security, Staff, CA, Auditor.
+
+### Maker / checker
+
+Every transaction and day-to-day activity has a maker and, unless marked *none*, a checker. **Core** = any of President,
+Secretary, Treasurer. **System** = programmed by the application. A maker never checks their own entry. "2 signees" means two
+*other* Core seats must sign.
+
+**Receipts**
+
+| Maker | Creation checker | Reversal checker | Example |
+|---|---|---|---|
+| Owner / Security | Accountant or Core | Accountant or Core | parking, breakage / other fines, event tickets |
+| Accountant | Treasurer or Core | Treasurer or Core | NOC issued |
+| President / Secretary / Treasurer | none | Core, 2 signees | fines |
+| System | none | none | maintenance dues |
+
+**Expenses**
+
+| Maker | Creation checker | Reversal checker | Example |
+|---|---|---|---|
+| Security / Supervisor | Accountant | Accountant | |
+| Accountant | Treasurer or Core | Treasurer or Core | |
+| President / Secretary / Treasurer | Core, 2 signees | Core, 2 signees | assets, deposits |
+| System | none | none | salaries, admin callbacks |
+
+**Non-financial (any activity)**
+
+| Maker | Checker |
+|---|---|
+| Owner / Vendor / Security / Staff | Supervisor |
+| Supervisor | Secretary or Core |
+| Accountant | Treasurer or Core |
+| President / Secretary / Treasurer | Core, 2 signees |
+
+If the primary checker's role is not filled (no Accountant, no Supervisor) the superior may check instead.
+
+### Implementation status (honest)
+
+- **Enforced today:** capability checks on server callbacks; screen verbs and sidebar from the capability policy; committee seating
+  with bye-law 7 checks; admin = President role sync; existing database separation of duties
+  (`fn_receipt_verifier_error`, `fn_verify_expense`: verifier must be an active admin or accountant and not the creator).
+- **Specified and unit-tested, not yet enforced:** the whole maker/checker table above, including deputy powers
+  and two-signee sign-off (`maker_checker.may_check`, `signoff_complete`, `needs_checker`). `maker_checker.KNOWN_DIVERGENCES`
+  lists each place where current behaviour differs; `test/test_maker_checker.py` pins the table.
+- **Not built yet:** committee-only poll audience (polls are `no_dues` / `all_members`), reversal approval flow, Admin-first
+  landing for core officers, and the checker step for non-financial activities.
+
+Change a rule in `maker_checker.RULES` and its test together; the README table above must match.
 
 ## 8. KPI Dashboard System
 

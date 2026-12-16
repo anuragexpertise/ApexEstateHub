@@ -24,30 +24,48 @@ OWN, SEC_G, VEN, STF, SYS = A(10, mc.OWNER), A(11, mc.SECURITY), A(12, mc.VENDOR
 
 @pytest.mark.parametrize("activity", [mc.RECEIPT, mc.EXPENSE])
 @pytest.mark.parametrize("action", [mc.CREATE, mc.REVERSE])
-def test_second_line_accountant_and_system_are_checked_by_treasurer_or_core(activity, action):
-    for maker in (ACC, SYS):
-        for ok in (TRE, SEC, PRE):
-            assert mc.may_check(F, activity, action, maker, ok)
-        for no in (SUP, OWN, WM, VP, JS, SEC_G):
-            assert not mc.may_check(F, activity, action, maker, no)
-        assert not mc.may_check(F, activity, action, maker, ACC)  # not even a second accountant
+def test_accountant_made_entries_are_checked_by_treasurer_or_core(activity, action):
+    for ok in (TRE, SEC, PRE):
+        assert mc.may_check(F, activity, action, ACC, ok)
+    for no in (SUP, OWN, WM, VP, JS, SEC_G, ACC):
+        assert not mc.may_check(F, activity, action, ACC, no)
 
 
 @pytest.mark.parametrize("action", [mc.CREATE, mc.REVERSE])
-def test_receipts_by_owner_or_security_are_checked_by_the_accountant_only(action):
+def test_receipts_by_owner_or_security_are_checked_by_the_accountant_or_core(action):
     for maker in (OWN, SEC_G):
-        assert mc.may_check(F, mc.RECEIPT, action, maker, ACC)
-        for no in (TRE, SEC, PRE, SUP, WM, VEN):
+        for ok in (ACC, TRE, SEC, PRE):
+            assert mc.may_check(F, mc.RECEIPT, action, maker, ok)
+        for no in (SUP, WM, VEN, VP, JS):
             assert not mc.may_check(F, mc.RECEIPT, action, maker, no)
 
 
 @pytest.mark.parametrize("action", [mc.CREATE, mc.REVERSE])
-def test_expenses_by_security_or_supervisor_are_checked_by_the_accountant(action):
+def test_expenses_by_security_or_supervisor_are_checked_by_the_accountant_only(action):
     for maker in (SEC_G, SUP):
         assert mc.may_check(F, mc.EXPENSE, action, maker, ACC)
         assert not mc.may_check(F, mc.EXPENSE, action, maker, TRE)
-    # an owner raises receipts, not expenses
-    assert not mc.may_check(F, mc.EXPENSE, mc.CREATE, OWN, ACC)
+    assert not mc.may_check(F, mc.EXPENSE, mc.CREATE, OWN, ACC)   # an owner raises receipts, not expenses
+
+
+@pytest.mark.parametrize("activity", [mc.RECEIPT, mc.EXPENSE])
+@pytest.mark.parametrize("action", [mc.CREATE, mc.REVERSE])
+def test_system_postings_have_no_checker(activity, action):
+    assert mc.needs_checker(F, activity, action, SYS) is False
+    assert mc.signoff_complete(F, activity, action, SYS, [])
+    for c in (ACC, TRE, PRE):
+        assert not mc.may_check(F, activity, action, SYS, c)        # nothing to check
+
+
+def test_officer_made_receipts_and_expenses():
+    assert mc.needs_checker(F, mc.RECEIPT, mc.CREATE, P_) is False       # fines post at once
+    assert mc.signoff_complete(F, mc.RECEIPT, mc.CREATE, P_, [])
+    for act, action in ((mc.RECEIPT, mc.REVERSE), (mc.EXPENSE, mc.CREATE), (mc.EXPENSE, mc.REVERSE)):
+        assert mc.needs_checker(F, act, action, P_) is True
+        assert not mc.signoff_complete(F, act, action, P_, [S_])
+        assert mc.signoff_complete(F, act, action, P_, [S_, T_])
+        assert not mc.signoff_complete(F, act, action, P_, [S_, ACC, SUP])
+        assert not mc.signoff_complete(F, act, action, P_, [P_, S_])     # the maker cannot sign
 
 
 def test_non_financial_matrix():
@@ -68,8 +86,8 @@ def test_nobody_checks_their_own_entry():
 
 
 def test_unlisted_makers_are_denied_not_guessed():
-    for maker in (A(3, None, mc.TREASURER), A(4, None, mc.SECRETARY), A(5, None, mc.PRESIDENT), A(20, None)):
-        assert mc.checkers_for(F, mc.RECEIPT, mc.CREATE, maker) == frozenset()
+    for maker in (A(20, None), VEN, STF, A(8, None, mc.WORKING_MEMBER)):          # no working function and no Core seat, or not a financial maker
+        assert mc.needs_checker(F, mc.RECEIPT, mc.CREATE, maker) is None
         for checker in (ACC, TRE, SEC, PRE, SUP):
             assert not mc.may_check(F, mc.RECEIPT, mc.CREATE, maker, checker)
     # financial work made by an officer acting as the office: the table is silent, so denied
@@ -77,11 +95,11 @@ def test_unlisted_makers_are_denied_not_guessed():
 
 # ── escalation ───────────────────────────────────────────────────────────────
 def test_escalation_goes_up_only_when_the_primary_is_missing():
-    assert not mc.may_check(F, mc.RECEIPT, mc.CREATE, OWN, TRE)
-    assert mc.may_check(F, mc.RECEIPT, mc.CREATE, OWN, TRE, primary_available=False)
-    assert mc.may_check(F, mc.RECEIPT, mc.CREATE, OWN, PRE, primary_available=False)
-    assert not mc.may_check(F, mc.RECEIPT, mc.CREATE, OWN, SUP, primary_available=False)   # never sideways
-    assert not mc.may_check(F, mc.RECEIPT, mc.CREATE, OWN, WM, primary_available=False)
+    assert not mc.may_check(F, mc.EXPENSE, mc.CREATE, SEC_G, TRE)
+    assert mc.may_check(F, mc.EXPENSE, mc.CREATE, SEC_G, TRE, primary_available=False)
+    assert mc.may_check(F, mc.EXPENSE, mc.CREATE, SEC_G, PRE, primary_available=False)
+    assert not mc.may_check(F, mc.EXPENSE, mc.CREATE, SEC_G, SUP, primary_available=False)   # never sideways
+    assert not mc.may_check(F, mc.EXPENSE, mc.CREATE, SEC_G, WM, primary_available=False)
     assert mc.may_check(N, "x", mc.ANY, OWN, SEC, primary_available=False)
     assert not mc.may_check(N, "x", mc.ANY, OWN, TRE, primary_available=True)
     assert mc.may_check(N, "x", mc.ANY, OWN, TRE, primary_available=False)  # Core is a superior of the Supervisor
@@ -136,7 +154,7 @@ def test_core_officers_land_on_admin_everyone_else_on_owner():
 # ── the table itself ─────────────────────────────────────────────────────────
 def test_the_table_has_exactly_the_specified_rows():
     fin = [r for r in mc.RULES if r.domain == F]
-    assert len(fin) == 8 and len([r for r in mc.RULES if r.domain == N]) == 4
+    assert len(fin) == 16 and len([r for r in mc.RULES if r.domain == N]) == 4
     for a, b in itertools.combinations(mc.RULES, 2):
         assert a != b
 

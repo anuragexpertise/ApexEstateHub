@@ -1321,8 +1321,58 @@ S += [Table(sign, colWidths=[10 * mm, 34 * mm, 104 * mm, 30 * mm], style=table_s
         "Treasurer sign and file, and from the CA holding copies of the anchor heads.", "S"),
       PageBreak()]
 
-# ============================ 9. RESIDENT EXPERIENCE ============================
-S += sect("10", "Resident Experience", "Routine queries become self-service — from a phone.", "mobile-screen", TEAL)
+# ============================ 10. CAPABILITIES & PERMISSIONS ============================
+S += sect("10", "Capabilities &amp; Permissions",
+          "Who may act, who must check, and who stands in when an office-bearer is away.",
+          "user-shield", INDIGO)
+S += [P("EstateHub is built for Indian societies and ships with the <b>UP AOA 2010</b> regime as its default; other "
+        "regimes are chosen per society. The Master registers the society, and the society's Admin onboards it and "
+        "seats the committee. Capabilities are granted by office, checked on the server, and never taken from the "
+        "browser."), Spacer(1, 3 * mm)]
+S += [P("The committee and its deputies", "H2x")]
+com = [["", P("OFFICE", "TH"), P("PORTALS", "TH"), P("POWERS", "TH")],
+       [P(ic("landmark", INDIGO, 10), "TBC"), P("<b>President, Secretary, Treasurer</b> (statutory) — the <b>Core</b>", "TB"),
+        P("Admin and Owner", "TB"),
+        P("Run the society. The society's own Admin login is equivalent to the President once one is seated, and counts "
+          "as the same seat in a sign-off", "TB")],
+       [P(ic("user-check", BLUE, 10), "TBC"), P("<b>Vice-President, Joint Secretary</b> (optional)", "TB"),
+        P("Owner; Admin powers only in absence", "TB"),
+        P("The Vice-President acts as President, and the Joint Secretary as Secretary, only while that seat is vacant or "
+          "the holder is absent", "TB")],
+       [P(ic("users", TEAL, 10), "TBC"), P("<b>Working Committee members</b>", "TB"),
+        P("Owner", "TB"),
+        P("Vote in Board Meeting and Working Committee polls", "TB")],
+       [P(ic("calculator", GREEN, 10), "TBC"), P("<b>Accountant</b> and <b>Supervisor</b>", "TB"),
+        P("Own portals", "TB"),
+        P("The Accountant answers to the Treasurer, the Supervisor to the Secretary. If a role is unfilled, work moves "
+          "up to the superior, never sideways", "TB")]]
+S += [Table(com, colWidths=[10 * mm, 52 * mm, 34 * mm, 82 * mm], style=table_style()),
+      Spacer(1, 4 * mm)]
+S += [P("Maker and checker", "H2x"),
+      P("Every transaction and day-to-day activity has a maker and, where it matters, a different person who checks it. "
+        "<b>Core</b> means any of President, Secretary, Treasurer. <b>System</b> means posted by the application. Nobody checks "
+        "their own entry. “2 signees” means two <i>other</i> Core seats.", "S"),
+      Spacer(1, 1 * mm)]
+mc = [[P("MAKER", "TH"), P("RECEIPT (CREATE / REVERSE)", "TH"), P("EXPENSE (CREATE / REVERSE)", "TH"), P("OTHER ACTIVITY", "TH")],
+      [P("<b>Owner / Security</b>", "TB"), P("Accountant or Core", "TB"), P("Security: Accountant", "TB"),
+       P("Supervisor", "TB")],
+      [P("<b>Supervisor</b>", "TB"), P("—", "TB"), P("Accountant", "TB"), P("Secretary or Core", "TB")],
+      [P("<b>Vendor / Staff</b>", "TB"), P("—", "TB"), P("—", "TB"), P("Supervisor", "TB")],
+      [P("<b>Accountant</b>", "TB"), P("Treasurer or Core", "TB"), P("Treasurer or Core", "TB"), P("Treasurer or Core", "TB")],
+      [P("<b>President / Secretary / Treasurer</b>", "TB"),
+       P("Creation: none (e.g. fines). Reversal: Core, 2 signees", "TB"),
+       P("Core, 2 signees (e.g. assets, deposits)", "TB"), P("Core, 2 signees", "TB")],
+      [P("<b>System</b>", "TB"), P("None (e.g. maintenance dues)", "TB"), P("None (e.g. salaries)", "TB"), P("—", "TB")]]
+S += [Table(mc, colWidths=[40 * mm, 46 * mm, 46 * mm, 46 * mm], style=table_style()),
+      Spacer(1, 3 * mm),
+      P("<b>Where this stands.</b> Today the live posting path requires an Admin or Accountant to verify a receipt or "
+        "expense and refuses the maker as verifier whenever another verifier exists (a sole verifier is allowed but "
+        "flagged for audit). The full table above is specified and covered by automated tests; making every row "
+        "binding in the live posting path is the next step.", "S"),
+      PageBreak()]
+
+# ============================ 11. RESIDENT EXPERIENCE ============================
+S += sect("11", "Resident Experience", "Routine queries become self-service — from a phone.", "mobile-screen", TEAL)
 res = [
     ("Know your dues", "See pending dues, payment history and your own ledger passbook.", TEAL, "wallet"),
     ("Raise a concern", "Submit and track complaints in real time; invite vendors or be assigned directly.", CORAL, "comments"),
@@ -1339,7 +1389,7 @@ S += [Spacer(1, 6 * mm),
       Spacer(1, 10 * mm)]
 
 # ============================ 10. ADOPTION ROADMAP ============================
-S += sect("11", "Adoption Roadmap", "From paper to platform in 30 days.", "rocket", GREEN)
+S += sect("12", "Adoption Roadmap", "From paper to platform in 30 days.", "rocket", GREEN)
 S += [StepFlow([("building", "WEEK 1", "Society details, logo and signing setup", "Setup Wizard • Image upload"),
                 ("id-card", "WEEK 2", "Bulk enrol apartments, vendors and security (XLSX)", "Bulk CSV enrol"),
                 ("qrcode", "WEEK 3", "Issue QR passes; onboard security; invite owners", "QR modal • Security portal"),
@@ -1351,7 +1401,7 @@ S += [StepFlow([("building", "WEEK 1", "Society details, logo and signing setup"
       PageBreak()]
 
 # ============================ 11. PLANS & CALL TO ACTION ============================
-S += sect("12", "Plans &amp; Call to Action", "Simple, society-sized pricing. Every plan includes role-scoped portals, "
+S += sect("13", "Plans &amp; Call to Action", "Simple, society-sized pricing. Every plan includes role-scoped portals, "
                                           "signed QR gate access and the full statutory engine.", "handshake", GOLD)
 S += grid([("STARTER", "<b>₹ TBD</b><br/>Smaller communities<br/><br/>Core administration<br/>Resident self-service", TEAL, "seedling"),
            ("PROFESSIONAL", "<b>₹ TBD</b><br/>Growing societies<br/><br/>Financial workflows<br/>Gate + concerns + reports", BLUE, "building"),
@@ -1372,7 +1422,7 @@ S += [Spacer(1, 5 * mm), P("Request a live demonstration", "H2x"),
       PageBreak()]
 
 # ============================ 12. FAQ ============================
-S += sect("13", "Frequently Asked Questions", "Straight answers for committees evaluating the platform.",
+S += sect("14", "Frequently Asked Questions", "Straight answers for committees evaluating the platform.",
           "circle-question", INDIGO)
 faqs = [
     ("Our committee is not tech-savvy.", "Role-based screens and a guided Setup Wizard; adoption begins with controlled, 30-day onboarding."),

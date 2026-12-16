@@ -5,8 +5,11 @@ Maker / checker policy for EstateHub (UP_AOA_2010 default), as ONE reviewed tabl
 Who may CHECK (verify / approve) what somebody else MADE:
 
   FINANCIAL (receipt / expense, creation / reversal)
-      maker Owner or Security           -> checker Accountant        (expenses: maker Security or Supervisor)
-      maker Accountant or the System    -> checker Treasurer or Core
+      receipts: Owner / Security -> Accountant or Core; Accountant -> Treasurer or Core;
+                President / Secretary / Treasurer -> none on creation, two other Core seats on reversal;
+                System -> none
+      expenses: Security / Supervisor -> Accountant; Accountant -> Treasurer or Core;
+                President / Secretary / Treasurer -> two other Core seats (create and reverse); System -> none
   NON-FINANCIAL (any other activity)
       maker Owner / Vendor / Security / Staff -> checker Supervisor
       maker Supervisor                         -> checker Secretary or Core
@@ -59,7 +62,7 @@ class Rule:
     action: str                 # CREATE | REVERSE | ANY
     makers: frozenset
     checkers: frozenset         # function names (ACCOUNTANT, SUPERVISOR), offices, or CORE
-    signees: int = 1            # how many distinct checkers must sign
+    signees: int = 1            # how many distinct checkers must sign; 0 = no checker (posts at once)
 
 
 CORE_MAKER = "core_officer"   # President / Secretary / Treasurer acting as the office (Actor.function None)
@@ -70,13 +73,26 @@ def _r(domain, activity, action, makers, checkers, signees=1) -> Rule:
 
 
 _BOTH = (CREATE, REVERSE)
+NONE = ()   # no checker: posts at once (signees=0)
 RULES: tuple[Rule, ...] = tuple(
-    # financial, first line: the front line makes, the Accountant checks
-    [_r(FINANCIAL, RECEIPT, a, (OWNER, SECURITY), (ACCOUNTANT,)) for a in _BOTH]
+    # ── receipts ──
+    # front line (parking, breakage / other fines, event tickets): the Accountant or any Core officer checks
+    [_r(FINANCIAL, RECEIPT, a, (OWNER, SECURITY), (ACCOUNTANT, CORE)) for a in _BOTH]
+    # the Accountant's own receipts (e.g. NOC issued): Treasurer or Core checks
+    + [_r(FINANCIAL, RECEIPT, a, (ACCOUNTANT,), (TREASURER, CORE)) for a in _BOTH]
+    # an officer's receipts (e.g. fines): creation needs no checker, reversal needs two other Core seats
+    + [_r(FINANCIAL, RECEIPT, CREATE, (CORE_MAKER,), NONE, signees=0),
+       _r(FINANCIAL, RECEIPT, REVERSE, (CORE_MAKER,), (CORE,), signees=2)]
+    # programmed by the application (e.g. maintenance dues): no checker
+    + [_r(FINANCIAL, RECEIPT, a, (SYSTEM,), NONE, signees=0) for a in _BOTH]
+    # ── expenses ──
     + [_r(FINANCIAL, EXPENSE, a, (SECURITY, SUPERVISOR), (ACCOUNTANT,)) for a in _BOTH]
-    # financial, second line: the Accountant (or the system itself) makes, Treasurer / Core checks
-    + [_r(FINANCIAL, act, a, (SYSTEM, ACCOUNTANT), (TREASURER, CORE)) for act in (RECEIPT, EXPENSE) for a in _BOTH]
-    # non-financial
+    + [_r(FINANCIAL, EXPENSE, a, (ACCOUNTANT,), (TREASURER, CORE)) for a in _BOTH]
+    # an officer's expenses (buying assets, deposits): two other Core seats
+    + [_r(FINANCIAL, EXPENSE, a, (CORE_MAKER,), (CORE,), signees=2) for a in _BOTH]
+    # programmed by the application (salaries, admin callbacks): no checker
+    + [_r(FINANCIAL, EXPENSE, a, (SYSTEM,), NONE, signees=0) for a in _BOTH]
+    # ── non-financial ──
     + [_r(NON_FINANCIAL, ANY, ANY, (OWNER, VENDOR, SECURITY, STAFF), (SUPERVISOR,)),
        _r(NON_FINANCIAL, ANY, ANY, (SUPERVISOR,), (SECRETARY, CORE)),
        _r(NON_FINANCIAL, ANY, ANY, (ACCOUNTANT,), (TREASURER, CORE)),
@@ -124,8 +140,8 @@ def is_core(actor: Actor, absent=frozenset(), president_seated: bool = True) -> 
 def _maker_class(maker: Actor, domain: str = NON_FINANCIAL) -> str | None:
     if maker.function in (OWNER, VENDOR, SECURITY, STAFF, ACCOUNTANT, SUPERVISOR, SYSTEM):
         return maker.function
-    # An officer acting AS the office (no other function) is a Core maker; only the non-financial table names one.
-    if maker.function is None and domain == NON_FINANCIAL and _eff(maker) & CORE_OFFICES:
+    # An officer acting AS the office (no other function) is a Core maker.
+    if maker.function is None and _eff(maker) & CORE_OFFICES:
         return CORE_MAKER
     return None
 
@@ -168,7 +184,7 @@ def may_check(domain: str, activity: str, action: str, maker: Actor, checker: Ac
     if maker.user_id is not None and maker.user_id == checker.user_id:
         return False
     rule = rule_for(domain, activity, action, maker)
-    if rule is None:
+    if rule is None or rule.signees == 0:      # unlisted: deny; no-checker rows: there is nobody to check
         return False
     if rule.signees > 1:
         # the maker's own seat can never sign for them, even from a second login (the admin login of a President)
@@ -183,6 +199,13 @@ def may_check(domain: str, activity: str, action: str, maker: Actor, checker: Ac
     return False
 
 
+def needs_checker(domain: str, activity: str, action: str, maker: Actor) -> bool | None:
+    """False for the rows the spec marks 'Checker: None' (System postings; an officer's own receipt creation: the
+    entry posts at once, with the audit trail). None when the table has no row for this maker (deny)."""
+    rule = rule_for(domain, activity, action, maker)
+    return None if rule is None else rule.signees > 0
+
+
 def signoff_complete(domain: str, activity: str, action: str, maker: Actor, signers, *,
                      absent=frozenset(), primary_available: bool = True) -> bool:
     """True when enough DISTINCT checkers have signed. For the two-signee rule (President / Secretary / Treasurer as
@@ -191,6 +214,8 @@ def signoff_complete(domain: str, activity: str, action: str, maker: Actor, sign
     rule = rule_for(domain, activity, action, maker)
     if rule is None:
         return False
+    if rule.signees == 0:
+        return True
     valid = [s for s in signers if may_check(domain, activity, action, maker, s,
                                              absent=absent, primary_available=primary_available)]
     if rule.signees <= 1:
@@ -232,12 +257,14 @@ KNOWN_DIVERGENCES = (
     "fn_receipt_verifier_error / fn_verify_expense accept only users.role admin or accountant as the checker: a Treasurer "
     "or Core officer acting in the Admin portal passes only because the session role is 'admin'; there is no check "
     "that the checker is the table's class for that maker.",
+    "No row of the table is enforced: System postings (dues, salaries) and an officer's own receipt creation should post "
+    "with no checker, but fn_verify_receipt / fn_verify_expense still demand an admin or accountant.",
     "No reversal path checks a maker/checker pair: receipts and expenses are cancelled through loaders.delete_entity "
     "and nothing requires a second person (finance.reverse is held only by the treasurer and is not enforced there).",
     "Vice President and Joint Secretary seats confer plain committee_member; no code gives them the principal's "
     "powers while the principal is absent.",
     "Non-financial activities have no maker/checker step at all (Supervisor, Accountant and two-signee Core rules are "
-    "not enforced anywhere yet). The table is silent on FINANCIAL work made by a President / Secretary / Treasurer.",
+    "not enforced anywhere yet).",
     "Polls have open_to no_dues|all_members only: there is no committee-only audience for Board / Working "
     "Committee polls.",
     "portals.resolve_portal always opens the Owner portal first (Owner is the 'safe default'); the spec wants a core "
