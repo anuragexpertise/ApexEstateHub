@@ -325,17 +325,12 @@ def _perms_for(role: str, entity: str, user_type: str | None = None) -> set[str]
         if _may_edit_tax_rates_cached():
             perms |= {"view", "edit", "new"}
 
-    if role == "apartment":
-        if user_type == "visitor":
-            if entity == "concerns":
-                perms = set()  # No view or new
-            elif entity in ("receivables", "payables", "cashbook", "financials", "receipts", "apartment_users"):
-                perms = set()
-        elif user_type == "tenant":  # noqa: SIM102
-            if entity in ("receivables", "payables", "cashbook", "financials", "receipts"):
-                perms = set()
-                
-    return perms
+    # What a tenant or visitor does not see, and which capability policy verbs the server would refuse this person:
+    # both live in app/security/ui_permissions.py so the sidebar and these buttons cannot drift from the policy.
+    from app.security import ui_permissions as _uip
+    if role == "apartment" and _uip.entity_hidden_for(user_type, entity):
+        return set()
+    return _uip.apply_policy(role, entity, perms)
 
 # ── Human-readable FK resolution ────────────────────────────────────────
 # Prefer a joined alias from the row (e.g. fn_apt_charges returns

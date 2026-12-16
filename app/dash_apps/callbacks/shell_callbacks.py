@@ -253,6 +253,7 @@ def _make_nav_items(role, society_id, pathname, user_type=None):
     Build sidebar nav using dcc.Link — History API push, no page reload,
     all stores survive tab clicks, auth-store stays populated.
     """
+    from app.security import ui_permissions as _uip
     is_master = role == "master"
     key   = "master" if is_master else (role or "admin")
     cfg   = ROLE_CONFIG.get(key, ROLE_CONFIG["admin"])
@@ -261,20 +262,10 @@ def _make_nav_items(role, society_id, pathname, user_type=None):
     for tab in cfg["tabs"]:
         href      = tab["href"]
         
-        # User Type Permissions Filtering for Apartment Portal
-        if role == "apartment":
-            if user_type in ("tenant", "visitor"):  # noqa: SIM102
-                # Hide financial tabs
-                if any(x in href for x in ("owner-financials", "owner-receipts", "owner-cashbook", "owner-charges")):
-                    continue
-            if user_type == "visitor":  # noqa: SIM102
-                # Hide concerns
-                if "owner-concerns" in href:
-                    continue
-            if user_type != "owner":  # noqa: SIM102
-                # Hide polls
-                if "owner-polls" in href:
-                    continue
+        # What a tenant, family member or visitor does not see in the Owner portal: one table shared with the
+        # list/profile permissions (app/security/ui_permissions.py).
+        if role == "apartment" and _uip.tab_hidden_for(user_type, href):
+            continue
 
         label     = tab["label"]
         is_active = bool(pathname and href.rstrip("/") in pathname)
