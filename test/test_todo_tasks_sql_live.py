@@ -66,7 +66,9 @@ def w(cur):
         g[off], g[off + "_apt"] = cur.fetchone()
     g["acc"] = one("""SELECT a.id FROM accounts a WHERE a.society_id=%s AND a.drcr_account='Cr' AND a.is_active
                       AND NOT EXISTS (SELECT 1 FROM accounts c WHERE c.parent_account_id=a.id) ORDER BY a.id LIMIT 1""", (SOC,))
+    cur.execute("SELECT set_config('estatehub.mc_maintenance', 'on', TRUE)")      # a bulk clean-up is maintenance, not a reversal
     cur.execute("UPDATE receipts SET status='cancelled' WHERE society_id=%s AND status='pending'", (SOC,))   # a clean slate
+    cur.execute("SELECT set_config('estatehub.mc_maintenance', 'off', TRUE)")
     cur.execute("UPDATE receivables SET status='pending', reported_amount=NULL WHERE society_id=%s AND status='unverified'", (SOC,))
     return g
 
@@ -99,10 +101,17 @@ def test_an_owners_payment_report_is_titled_as_one(cur, w):
     assert t[1] == "verify_owner_payment" and "UTR-TODO-1" in t[4] and float(t[5]) == 900.0
 
 
+def _secretary_absent(cur):
+    cur.execute("INSERT INTO committee_absences (society_id, office_code, start_date, reason) VALUES (%s,'secretary',CURRENT_DATE,'on leave')", (SOC,))
+
+
 def test_a_receipt_for_an_office_bearers_flat_goes_to_the_officers_not_the_admin(cur, w):
     rid = raise_receipt(cur, w, w["treasurer"], w["treasurer_apt"])
     assert f"receipt:{rid}" not in keys(cur, w["admin"])
-    assert f"receipt:{rid}" in keys(cur, w["secretary"]) and f"receipt:{rid}" in keys(cur, w["joint_secretary"])
+    assert f"receipt:{rid}" in keys(cur, w["secretary"])
+    assert f"receipt:{rid}" not in keys(cur, w["joint_secretary"])     # a deputy only while the Secretary is absent
+    _secretary_absent(cur)
+    assert f"receipt:{rid}" in keys(cur, w["joint_secretary"])
     assert f"receipt:{rid}" not in keys(cur, w["treasurer"])           # never their own
 
 
@@ -110,8 +119,11 @@ def test_a_receipt_raised_by_an_admin_for_their_own_flat_goes_to_all_three_offic
     cur.execute("UPDATE users SET linked_id=%s WHERE id=%s", (w["apt"], w["admin"]))
     cur.execute("SELECT receipt_id FROM fn_pay_apartment_dues_fifo(%s,%s,'cash',%s,'own flat')", (w["apt"], 500, w["admin"]))
     rid = cur.fetchone()[0]
-    for officer in ("treasurer", "secretary", "joint_secretary"):
+    for officer in ("treasurer", "secretary"):
         assert f"receipt:{rid}" in keys(cur, w[officer]), officer
+    assert f"receipt:{rid}" not in keys(cur, w["joint_secretary"])     # a deputy only while the Secretary is absent
+    _secretary_absent(cur)
+    assert f"receipt:{rid}" in keys(cur, w["joint_secretary"])
     assert f"receipt:{rid}" not in keys(cur, w["admin"])
 
 

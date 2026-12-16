@@ -1321,14 +1321,27 @@ If the primary checker's role is not filled (no Accountant, no Supervisor) the s
 
 ### Implementation status (honest)
 
-- **Enforced today:** capability checks on server callbacks; screen verbs and sidebar from the capability policy; committee seating
-  with bye-law 7 checks; admin = President role sync; existing database separation of duties
-  (`fn_receipt_verifier_error`, `fn_verify_expense`: verifier must be an active admin or accountant and not the creator).
-- **Specified and unit-tested, not yet enforced:** the whole maker/checker table above, including deputy powers
-  and two-signee sign-off (`maker_checker.may_check`, `signoff_complete`, `needs_checker`). `maker_checker.KNOWN_DIVERGENCES`
-  lists each place where current behaviour differs; `test/test_maker_checker.py` pins the table.
-- **Not built yet:** committee-only poll audience (polls are `no_dues` / `all_members`), reversal approval flow, Admin-first
-  landing for core officers, and the checker step for non-financial activities.
+- **Enforced for receipts and expenses** once a Core office is seated (`fn_mc_enforced`; before that the onboarding admin works
+  under the older rules). The pure table (`app/security/maker_checker.py`) is the specification; `database/estatehub.sql` enforces
+  it next to the data (`fn_mc_rules()`, `fn_mc_check_error`, `fn_mc_gate_expense`, `fn_mc_reversal_gate`), and
+  `app/services/maker_checker_service.py` is the Python door. `test_maker_checker_sql_parity.py` fails if the SQL table and
+  `RULES` differ; `test_maker_checker_sql_live.py` exercises the enforcement against PostgreSQL.
+  - `fn_receipt_verifier_error` and `fn_verify_expense` accept only the checker class the table names for that maker; the older,
+    more specific refusals (own flat, officer policy) still show first.
+  - Two or more **different Core seats** sign where the table says so (an officer's expense; any expense or reversal above the
+    society's approval threshold, `expense_approval_policy`). One person counts once; the admin login and the President are one
+    seat; the maker's own seat can never sign. If too few seats exist the spend is flagged `MC_QUORUM_SHORT` for ratification.
+  - **Deputies**: Vice-President acts as President, Joint Secretary as Secretary, only while the seat is vacant or a declared
+    absence (`committee_absences`) covers the date.
+  - **Conflict of interest**: nobody from the maker's flat, or the flat the entry is for, checks it.
+  - **Reversal** is a request (`mc_reversal_requests`) a checker approves; a confirmed entry is reversed by a contra journal, a
+    pending one is voided; trigger `trg_mc_reversal_required` refuses any cancel without an approved request. Nothing is deleted.
+- **Not enforced yet:** the non-financial checker step, committee-only poll audience, Admin-first landing for core officers, a
+  reversal-reason box and approvals inbox on the list screen, and password-confirmed signatures on the new sign-offs.
+  `maker_checker.KNOWN_DIVERGENCES` lists each gap.
+
+Upgrading a live database: `python database/alter_database.py --upsert --dry-run`, then `--upsert`, then
+`python database/app_role.py --apply`.
 
 Change a rule in `maker_checker.RULES` and its test together; the README table above must match.
 

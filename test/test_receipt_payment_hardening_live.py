@@ -334,9 +334,14 @@ def test_a_receipt_raised_by_the_treasurer_goes_to_the_secretary_or_joint_secret
     assert "separation of duties" in cur.fetchone()[0]
     cur.execute("SELECT fn_receipt_verifier_error(%s,%s,%s,'officer',%s)", (SOC, w["acct"], w["treasurer"], rid))
     assert "treasurer, secretary or joint secretary" in cur.fetchone()[0]
-    for officer in (w["secretary"], w["joint_secretary"]):
-        cur.execute("SELECT fn_receipt_verifier_error(%s,%s,%s,'officer',%s)", (SOC, officer, w["treasurer"], rid))
-        assert cur.fetchone()[0] is None
+    cur.execute("SELECT fn_receipt_verifier_error(%s,%s,%s,'officer',%s)", (SOC, w["secretary"], w["treasurer"], rid))
+    assert cur.fetchone()[0] is None
+    # the Joint Secretary has the Secretary's powers only while the Secretary is absent (maker/checker deputy rule)
+    cur.execute("SELECT fn_receipt_verifier_error(%s,%s,%s,'officer',%s)", (SOC, w["joint_secretary"], w["treasurer"], rid))
+    assert cur.fetchone()[0] is not None
+    cur.execute("INSERT INTO committee_absences (society_id, office_code, start_date, reason) VALUES (%s,'secretary',CURRENT_DATE,'on leave')", (SOC,))
+    cur.execute("SELECT fn_receipt_verifier_error(%s,%s,%s,'officer',%s)", (SOC, w["joint_secretary"], w["treasurer"], rid))
+    assert cur.fetchone()[0] is None
 
 
 def test_an_ordinary_owner_payment_is_still_verified_by_the_admin(cur, w):

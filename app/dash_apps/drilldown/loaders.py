@@ -3106,6 +3106,17 @@ def check_noc_eligibility(apartment_id: int) -> dict:
 # DELETE ENTITY
 # ════════════════════════════════════════════════════════════════════════════
 
+def _mcs_reversal_gate(entity_plural, pk, society_id, actor_id, reason):
+    """loaders -> maker_checker_service.reversal_gate, passing 'owner' when the session is in the Owner portal."""
+    from app.security.audit_context import get_current_user_role
+    from app.services import maker_checker_service as _mcs
+    # The list screen has no reason box yet: record that plainly so the checker sees the request has no stated reason
+    # (the service refuses a reason under 10 characters). A screen that collects one passes it as `reason`.
+    reason = (reason or "").strip() or "Reversal requested from the list screen; no reason was typed"
+    return _mcs.reversal_gate(entity_plural, pk, society_id, actor_id, reason,
+                              acting_as="owner" if get_current_user_role() == "apartment" else None)
+
+
 def delete_entity(entity_plural: str, pk, society_id=None, reason: str | None = None) -> tuple[bool, str]:
     # NOTE (2026-09 bugfix, unrelated to the admin-only created_by/updated_by
     # removal elsewhere in this codebase): apartments, receipts, expenses,
@@ -3186,6 +3197,11 @@ def delete_entity(entity_plural: str, pk, society_id=None, reason: str | None = 
                 lock = db._execute("SELECT fn_check_fy_lock(%s, CURRENT_DATE) AS m", (society_id,), fetch_one=True)
                 if lock and lock.get("m"):
                     return False, lock["m"]
+            # Maker / checker: a reversal is a REQUEST a checker approves (database: fn_mc_reversal_gate; the cancel
+            # below is refused by trigger unless it is approved). Once approved the checker's click runs it.
+            proceed, gate_msg = _mcs_reversal_gate("receipts", pk, society_id, _upd_by, reason)
+            if not proceed:
+                return False, gate_msg
             db._execute(
                 "UPDATE receipts SET status='cancelled' "
                 "WHERE id=%s AND society_id=%s AND status IN ('pending','confirmed')",
@@ -3228,6 +3244,11 @@ def delete_entity(entity_plural: str, pk, society_id=None, reason: str | None = 
                 lock = db._execute("SELECT fn_check_fy_lock(%s, CURRENT_DATE) AS m", (society_id,), fetch_one=True)
                 if lock and lock.get("m"):
                     return False, lock["m"]
+            # Maker / checker: a reversal is a REQUEST a checker approves (database: fn_mc_reversal_gate; the cancel
+            # below is refused by trigger unless it is approved). Once approved the checker's click runs it.
+            proceed, gate_msg = _mcs_reversal_gate("expenses", pk, society_id, _upd_by, reason)
+            if not proceed:
+                return False, gate_msg
             db._execute(
                 "UPDATE expenses SET status='cancelled' "
                 "WHERE id=%s AND society_id=%s AND status IN ('pending','confirmed')",

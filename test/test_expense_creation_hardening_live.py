@@ -99,13 +99,23 @@ def test_h1_verifier_must_belong_to_the_society(cur, ctx):
 
 # ── EXP-H2: maker-checker ────────────────────────────────────────────────────────────────────────────────────────
 def test_h2_creator_cannot_verify_own_expense(cur, ctx):
-    r = save(cur, ctx)
-    msg = verify(cur, r["expense_id"], ctx["admin"])
+    # maker/checker table: an Accountant's expense is checked by the Treasurer or Core (the admin login is the President's seat)
+    r = save(cur, ctx, by=ctx["accountant"])
+    msg = verify(cur, r["expense_id"], ctx["accountant"])
     assert "separation of duties" in msg.lower(), msg
-    assert verify(cur, r["expense_id"], ctx["accountant"]).lower().startswith("verified")
+    assert verify(cur, r["expense_id"], ctx["admin"]).lower().startswith("verified")
+
+
+def test_h2_an_officers_own_expense_needs_two_other_core_seats(cur, ctx):
+    # a President / Secretary / Treasurer as maker (here the society admin login = the President's seat)
+    r = save(cur, ctx)
+    assert "separation of duties" in verify(cur, r["expense_id"], ctx["admin"]).lower()
+    assert "core" in verify(cur, r["expense_id"], ctx["accountant"]).lower()        # the Accountant cannot stand in for Core
 
 
 def test_h2_sole_verifier_may_but_is_flagged(cur, ctx):
+    # before any Core office is seated (onboarding) the older rule applies: the sole admin may self-verify, flagged
+    cur.execute("UPDATE committee_offices SET status='ended', ended_at=NOW() WHERE society_id=%s", (SOC,))
     cur.execute("UPDATE users SET active=false WHERE society_id=%s AND id<>%s AND role IN ('admin','accountant')", (SOC, ctx["admin"]))
     r = save(cur, ctx)
     assert verify(cur, r["expense_id"], ctx["admin"]).lower().startswith("verified")
@@ -153,8 +163,8 @@ def test_m9_neft_rtgs_imps_recordable_and_clear_errors(cur, ctx):
 
 
 def test_m9_verify_writes_the_mode_back(cur, ctx):
-    r = save(cur, ctx, mode="bank", ref="UTR-M")
-    assert verify(cur, r["expense_id"], ctx["accountant"], mode="upi").lower().startswith("verified")
+    r = save(cur, ctx, mode="bank", ref="UTR-M", by=ctx["accountant"])
+    assert verify(cur, r["expense_id"], ctx["admin"], mode="upi").lower().startswith("verified")
     cur.execute("SELECT mode FROM expenses WHERE id=%s", (r["expense_id"],))
     row_mode = cur.fetchone()["mode"]
     cur.execute("SELECT DISTINCT mode FROM transactions WHERE source_table='expenses' AND source_id=%s", (r["expense_id"],))

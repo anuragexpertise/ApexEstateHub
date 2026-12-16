@@ -6210,6 +6210,7 @@ DECLARE
     v_number VARCHAR(64);
     v_limit_msg TEXT;
     v_other_checkers INT;
+    v_mc_err TEXT;
 BEGIN
     -- EXP-H1: when the caller's society is supplied (the application always supplies it) the expense must belong
     -- to it; an expense of another society looks exactly like a missing one. p_society_id stays optional only for
@@ -6250,6 +6251,16 @@ BEGIN
             VALUES (v_rec.society_id, 'SELF_VERIFIED_EXPENSE', 'expenses', v_rec.id,
                     'Expense created and verified by the same user; the society has no other active verifier.')
             ON CONFLICT (source_table, source_id, rule_code) DO NOTHING;
+        END IF;
+
+        -- Maker / checker table (see fn_mc_rules): the checker must be of the class the table names for THIS maker,
+        -- and where several different Core seats must sign (an officer made it, or it is above the approval
+        -- threshold) the signature is recorded and the expense posts only when enough seats have signed.
+        v_mc_err := fn_mc_gate_expense(v_rec.society_id, v_rec.id, p_confirmed_by);
+        IF v_mc_err IS NOT NULL THEN
+            expense_id := p_expense_id; receipt_number := v_rec.receipt_number;
+            msg := 'Error: ' || v_mc_err;
+            RETURN NEXT; RETURN;
         END IF;
     END IF;
 
@@ -22972,10 +22983,26 @@ DECLARE
     v_coffice  VARCHAR(30);
     v_eligible INT;
     v_others   INT;
+    v_mc       TEXT;
+    v_apt      INT;
+    v_hint     TEXT;
 BEGIN
     SELECT u.role, u.active INTO v_role, v_active FROM users u WHERE u.id = p_verifier AND u.society_id = p_society_id;
     IF NOT FOUND OR NOT COALESCE(v_active, FALSE) THEN
         RETURN 'the verifier is not an active admin or accountant of this society';
+    END IF;
+
+    -- Maker / checker table (fn_mc_rules): the verifier must be of the class the table names for whoever raised this
+    -- receipt. A receipt paid for a flat is the OWNER's, even when its raiser also holds an office. A receipt with
+    -- no raiser (the system) is an automatic posting and is left to the rules below. The answer is held in v_mc and
+    -- returned LAST, so the older, more specific refusals below (own flat, officer policy) are still the ones shown.
+    IF p_creator IS NOT NULL THEN
+        IF p_receipt_id IS NOT NULL THEN
+            SELECT CASE WHEN r.role = 'apartment' THEN r.entity_id END, CASE WHEN r.role = 'apartment' THEN 'owner' END
+              INTO v_apt, v_hint FROM receipts r WHERE r.id = p_receipt_id;
+        END IF;
+        v_mc := fn_mc_check_error(p_society_id, p_creator, p_verifier, 'financial', 'receipt', 'create', NULL, v_apt,
+                                  CASE WHEN v_hint = 'owner' THEN 'owner' END);
     END IF;
 
     IF COALESCE(p_policy, 'standard') = 'officer' THEN
@@ -23000,7 +23027,7 @@ BEGIN
             IF v_coffice IS NOT NULL AND v_voffice NOT IN ('secretary', 'joint_secretary') THEN
                 RETURN 'a receipt raised by the treasurer must be verified by the secretary or joint secretary';
             END IF;
-            RETURN NULL;
+            RETURN v_mc;
         END IF;
         -- nobody eligible is seated: fall back to the standard rule rather than lock the receipt for ever
     END IF;
@@ -23021,7 +23048,7 @@ BEGIN
             ON CONFLICT (source_table, source_id, rule_code) DO NOTHING;
         END IF;
     END IF;
-    RETURN NULL;
+    RETURN v_mc;
 END;
 $$;
 
@@ -26167,3 +26194,557 @@ VALUES (
         DATE '1860-01-01',
         'Central Acts that bind every society whatever its state: Income-tax Act, CGST Act, RERA, labour laws'
     ) ON CONFLICT (code) DO NOTHING;
+
+
+-- ═══════════════════════════════════════════════════════════════════════════════════════════════════════
+-- MAKER / CHECKER (UP_AOA_2010 default). app/security/maker_checker.py is the SPECIFICATION; fn_mc_rules() below is
+-- generated from its RULES and test/test_maker_checker_sql_live.py fails when the two differ. Enforced next to the
+-- data: fn_verify_expense / fn_receipt_verifier_error ask fn_mc_check_error, and a receipt or expense can only be
+-- cancelled (reversed) through fn_mc_reversal_gate (trigger trg_mc_reversal_required).
+-- Until a Core office (President / Secretary / Treasurer) is seated nothing here applies (fn_mc_enforced): the
+-- onboarding admin works under the older rules, exactly as before.
+-- ═══════════════════════════════════════════════════════════════════════════════════════════════════════
+
+-- A declared absence (leave, illness, travel) lets the deputy stand in: Vice President for the President, Joint
+-- Secretary for the Secretary. A vacant seat counts as absent without any row here.
+CREATE TABLE committee_absences (
+    id             SERIAL PRIMARY KEY,
+    society_id     INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    office_code    VARCHAR(30) NOT NULL CHECK (office_code IN ('president', 'vice_president', 'secretary',
+                                                               'joint_secretary', 'treasurer', 'working_committee_member')),
+    start_date     DATE NOT NULL,
+    end_date       DATE,
+    reason         TEXT NOT NULL,
+    resolution_ref VARCHAR(255),
+    declared_by    INT REFERENCES users (id),
+    created_at     TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT ck_committee_absence_dates CHECK (end_date IS NULL OR end_date >= start_date)
+);
+CREATE INDEX idx_committee_absences_lookup ON committee_absences (society_id, office_code, start_date);
+
+-- A reversal of a receipt or expense is a REQUEST that a checker approves. Nothing is deleted: a confirmed entry is
+-- reversed by a contra journal (kind 'contra'), a pending one is voided (kind 'void').
+CREATE TABLE mc_reversal_requests (
+    id            SERIAL PRIMARY KEY,
+    society_id    INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    resource_type VARCHAR(20) NOT NULL CHECK (resource_type IN ('receipts', 'expenses')),
+    resource_id   INT NOT NULL,
+    kind          VARCHAR(10) NOT NULL CHECK (kind IN ('void', 'contra')),
+    reason        TEXT NOT NULL,
+    amount        NUMERIC(15, 2) NOT NULL,
+    maker_class   VARCHAR(20) NOT NULL,
+    requested_by  INT NOT NULL REFERENCES users (id),
+    requested_at  TIMESTAMP NOT NULL DEFAULT NOW(),
+    status        VARCHAR(10) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'executed', 'rejected')),
+    approved_at   TIMESTAMP,
+    executed_at   TIMESTAMP,
+    decided_by    INT REFERENCES users (id),
+    decision_note TEXT
+);
+CREATE UNIQUE INDEX uq_mc_reversal_open ON mc_reversal_requests (resource_type, resource_id)
+    WHERE status IN ('pending', 'approved');
+CREATE INDEX idx_mc_reversal_society ON mc_reversal_requests (society_id, status, requested_at);
+
+-- One signature per person per thing. `seat` is the Core seat the signature counts for: the President's login and
+-- the society admin login share one seat, and one person holding two offices signs once.
+CREATE TABLE mc_signoffs (
+    id            SERIAL PRIMARY KEY,
+    society_id    INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    resource_type VARCHAR(20) NOT NULL CHECK (resource_type IN ('receipts', 'expenses')),
+    resource_id   INT NOT NULL,
+    action        VARCHAR(10) NOT NULL CHECK (action IN ('create', 'reverse')),
+    request_id    INT REFERENCES mc_reversal_requests (id) ON DELETE CASCADE,
+    user_id       INT NOT NULL REFERENCES users (id),
+    seat          VARCHAR(30) NOT NULL,
+    signed_at     TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX uq_mc_signoff_user ON mc_signoffs (resource_type, resource_id, action, user_id, COALESCE(request_id, 0));
+CREATE UNIQUE INDEX uq_mc_signoff_seat ON mc_signoffs (resource_type, resource_id, action, seat, COALESCE(request_id, 0));
+
+-- The table. Rows: (domain, activity, action, maker_class, checker classes, distinct signees). 0 signees = no checker.
+-- Checker classes: accountant, supervisor, treasurer, secretary, core (any of President / Secretary / Treasurer).
+CREATE OR REPLACE FUNCTION fn_mc_rules()
+RETURNS TABLE (domain TEXT, activity TEXT, action TEXT, maker_class TEXT, checker_classes TEXT[], signees INT)
+LANGUAGE sql IMMUTABLE AS $$
+    SELECT * FROM (VALUES
+        ('financial', 'receipt', 'create', 'owner', ARRAY['accountant', 'core']::TEXT[], 1),
+        ('financial', 'receipt', 'create', 'security', ARRAY['accountant', 'core']::TEXT[], 1),
+        ('financial', 'receipt', 'reverse', 'owner', ARRAY['accountant', 'core']::TEXT[], 1),
+        ('financial', 'receipt', 'reverse', 'security', ARRAY['accountant', 'core']::TEXT[], 1),
+        ('financial', 'receipt', 'create', 'accountant', ARRAY['core', 'treasurer']::TEXT[], 1),
+        ('financial', 'receipt', 'reverse', 'accountant', ARRAY['core', 'treasurer']::TEXT[], 1),
+        ('financial', 'receipt', 'create', 'core_officer', ARRAY[]::TEXT[], 0),
+        ('financial', 'receipt', 'reverse', 'core_officer', ARRAY['core']::TEXT[], 2),
+        ('financial', 'receipt', 'create', 'system', ARRAY[]::TEXT[], 0),
+        ('financial', 'receipt', 'reverse', 'system', ARRAY[]::TEXT[], 0),
+        ('financial', 'expense', 'create', 'security', ARRAY['accountant']::TEXT[], 1),
+        ('financial', 'expense', 'create', 'supervisor', ARRAY['accountant']::TEXT[], 1),
+        ('financial', 'expense', 'reverse', 'security', ARRAY['accountant']::TEXT[], 1),
+        ('financial', 'expense', 'reverse', 'supervisor', ARRAY['accountant']::TEXT[], 1),
+        ('financial', 'expense', 'create', 'accountant', ARRAY['core', 'treasurer']::TEXT[], 1),
+        ('financial', 'expense', 'reverse', 'accountant', ARRAY['core', 'treasurer']::TEXT[], 1),
+        ('financial', 'expense', 'create', 'core_officer', ARRAY['core']::TEXT[], 2),
+        ('financial', 'expense', 'reverse', 'core_officer', ARRAY['core']::TEXT[], 2),
+        ('financial', 'expense', 'create', 'system', ARRAY[]::TEXT[], 0),
+        ('financial', 'expense', 'reverse', 'system', ARRAY[]::TEXT[], 0),
+        ('non_financial', 'any', 'any', 'owner', ARRAY['supervisor']::TEXT[], 1),
+        ('non_financial', 'any', 'any', 'security', ARRAY['supervisor']::TEXT[], 1),
+        ('non_financial', 'any', 'any', 'staff', ARRAY['supervisor']::TEXT[], 1),
+        ('non_financial', 'any', 'any', 'vendor', ARRAY['supervisor']::TEXT[], 1),
+        ('non_financial', 'any', 'any', 'supervisor', ARRAY['core', 'secretary']::TEXT[], 1),
+        ('non_financial', 'any', 'any', 'accountant', ARRAY['core', 'treasurer']::TEXT[], 1),
+        ('non_financial', 'any', 'any', 'core_officer', ARRAY['core']::TEXT[], 2)
+    ) AS t (domain, activity, action, maker_class, checker_classes, signees)
+$$;
+
+-- users.role -> the working function the table names (an 'admin' login acts through an office, so no function).
+CREATE OR REPLACE FUNCTION fn_mc_function(p_role TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE p_role WHEN 'apartment' THEN 'owner' WHEN 'security' THEN 'security' WHEN 'accountant' THEN 'accountant'
+                       WHEN 'supervisor' THEN 'supervisor' WHEN 'staff' THEN 'staff' WHEN 'vendor' THEN 'vendor' END
+$$;
+
+CREATE OR REPLACE FUNCTION fn_mc_core_of(p_offices TEXT[]) RETURNS TEXT[] LANGUAGE sql IMMUTABLE AS $$
+    SELECT COALESCE(array_agg(DISTINCT o ORDER BY o), ARRAY[]::TEXT[])
+      FROM unnest(COALESCE(p_offices, ARRAY[]::TEXT[])) o WHERE o IN ('president', 'secretary', 'treasurer')
+$$;
+
+-- Enforcement starts when any Core seat is filled.
+CREATE OR REPLACE FUNCTION fn_mc_enforced(p_society_id INT, p_asof DATE DEFAULT CURRENT_DATE) RETURNS BOOLEAN
+LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (SELECT 1 FROM committee_offices o
+                    WHERE o.society_id = p_society_id AND o.status = 'active'
+                      AND o.office_code IN ('president', 'secretary', 'treasurer')
+                      AND o.term_start <= p_asof AND (o.term_end IS NULL OR o.term_end >= p_asof))
+$$;
+
+-- Offices whose holder cannot act today: seat vacant, or a declared absence covers the date.
+CREATE OR REPLACE FUNCTION fn_mc_absent_offices(p_society_id INT, p_asof DATE DEFAULT CURRENT_DATE) RETURNS TEXT[]
+LANGUAGE sql STABLE AS $$
+    SELECT COALESCE(array_agg(DISTINCT x.c), ARRAY[]::TEXT[]) FROM (
+        SELECT c FROM unnest(ARRAY['president', 'vice_president', 'secretary', 'joint_secretary', 'treasurer',
+                                   'working_committee_member']) AS c
+         WHERE NOT EXISTS (SELECT 1 FROM committee_offices o
+                            WHERE o.society_id = p_society_id AND o.office_code = c AND o.status = 'active'
+                              AND o.term_start <= p_asof AND (o.term_end IS NULL OR o.term_end >= p_asof))
+        UNION
+        SELECT a.office_code FROM committee_absences a
+         WHERE a.society_id = p_society_id AND a.start_date <= p_asof AND (a.end_date IS NULL OR a.end_date >= p_asof)
+    ) x
+$$;
+
+-- The seats a login may act under today: its own; the principal's for a deputy whose principal is absent; and the
+-- President's for the society's own admin login (no seat of its own) once a President is seated.
+CREATE OR REPLACE FUNCTION fn_mc_effective_offices(p_society_id INT, p_user_id INT, p_asof DATE DEFAULT CURRENT_DATE)
+RETURNS TEXT[] LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_held TEXT[];
+    v_abs  TEXT[];
+    v_out  TEXT[];
+BEGIN
+    IF p_user_id IS NULL THEN RETURN ARRAY[]::TEXT[]; END IF;
+    SELECT COALESCE(array_agg(DISTINCT o.office_code), ARRAY[]::TEXT[]) INTO v_held
+      FROM committee_offices o
+     WHERE o.society_id = p_society_id AND o.user_id = p_user_id AND o.status = 'active'
+       AND o.term_start <= p_asof AND (o.term_end IS NULL OR o.term_end >= p_asof);
+    v_abs := fn_mc_absent_offices(p_society_id, p_asof);
+    v_out := v_held;
+    IF 'vice_president' = ANY (v_held) AND 'president' = ANY (v_abs) AND NOT ('president' = ANY (v_held)) THEN
+        v_out := array_append(v_out, 'president');
+    END IF;
+    IF 'joint_secretary' = ANY (v_held) AND 'secretary' = ANY (v_abs) AND NOT ('secretary' = ANY (v_held)) THEN
+        v_out := array_append(v_out, 'secretary');
+    END IF;
+    IF cardinality(v_held) = 0
+       AND EXISTS (SELECT 1 FROM users u WHERE u.id = p_user_id AND u.society_id = p_society_id AND u.role = 'admin'
+                      AND u.linked_id IS NULL AND NOT u.is_master_admin)
+       AND EXISTS (SELECT 1 FROM committee_offices o
+                    WHERE o.society_id = p_society_id AND o.office_code = 'president' AND o.status = 'active'
+                      AND o.term_start <= p_asof AND (o.term_end IS NULL OR o.term_end >= p_asof)) THEN
+        v_out := array_append(v_out, 'president');
+    END IF;
+    RETURN v_out;
+END;
+$$;
+
+-- The flat a login belongs to (conflict of interest: nobody from the maker's flat, or the flat an entry is for, checks).
+CREATE OR REPLACE FUNCTION fn_mc_user_apartment(p_society_id INT, p_user_id INT) RETURNS INT LANGUAGE sql STABLE AS $$
+    SELECT COALESCE(
+        (SELECT u.linked_id FROM users u WHERE u.id = p_user_id AND u.society_id = p_society_id
+            AND u.role IN ('apartment', 'admin') AND u.linked_id IS NOT NULL),
+        (SELECT o.apartment_id FROM committee_offices o
+          WHERE o.society_id = p_society_id AND o.user_id = p_user_id AND o.status = 'active' ORDER BY o.id LIMIT 1))
+$$;
+
+-- The maker class of a login. p_hint 'owner' = acting as an owner (Owner portal).
+-- No user = an automatic posting ('system': maintenance dues, salaries, scheduled callbacks).
+CREATE OR REPLACE FUNCTION fn_mc_maker_class(p_society_id INT, p_user_id INT, p_hint TEXT DEFAULT NULL) RETURNS TEXT
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_role TEXT;
+    v_fn   TEXT;
+BEGIN
+    IF p_user_id IS NULL THEN RETURN 'system'; END IF;
+    SELECT u.role INTO v_role FROM users u WHERE u.id = p_user_id AND u.society_id = p_society_id;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+    IF p_hint = 'owner' THEN RETURN 'owner'; END IF;
+    v_fn := fn_mc_function(v_role);
+    IF v_fn IS NOT NULL THEN RETURN v_fn; END IF;
+    IF cardinality(fn_mc_core_of(fn_mc_effective_offices(p_society_id, p_user_id))) > 0 THEN RETURN 'core_officer'; END IF;
+    IF v_role = 'admin' THEN RETURN 'owner'; END IF;      -- a committee member without a Core seat acts as an owner
+    RETURN NULL;
+END;
+$$;
+
+-- The table's row for this maker, tightened by the amount ladder (expense_approval_policy): a financial expense, or
+-- any financial reversal, above the threshold needs min_signers distinct Core seats, whoever made it.
+CREATE OR REPLACE FUNCTION fn_mc_rule(p_domain TEXT, p_activity TEXT, p_action TEXT, p_maker_class TEXT,
+                                      p_amount NUMERIC, p_society_id INT)
+RETURNS TABLE (checkers TEXT[], signees INT) LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    r       RECORD;
+    v_thr   NUMERIC;
+    v_min   INT;
+BEGIN
+    SELECT x.checker_classes, x.signees INTO r
+      FROM fn_mc_rules() x
+     WHERE x.domain = p_domain AND x.activity IN (p_activity, 'any') AND x.action IN (p_action, 'any')
+       AND x.maker_class = p_maker_class
+     LIMIT 1;
+    IF NOT FOUND THEN RETURN; END IF;
+    checkers := r.checker_classes;
+    signees  := r.signees;
+    IF p_domain = 'financial' AND p_amount IS NOT NULL AND p_maker_class <> 'system'
+       AND (p_activity = 'expense' OR p_action = 'reverse') THEN
+        SELECT p.threshold, p.min_signers INTO v_thr, v_min FROM expense_approval_policy p WHERE p.society_id = p_society_id;
+        v_thr := COALESCE(v_thr, 20000);
+        v_min := COALESCE(v_min, 2);
+        IF p_amount > v_thr AND (GREATEST(signees, v_min) > signees OR checkers <> ARRAY['core']::TEXT[]) THEN
+            checkers := ARRAY['core']::TEXT[];
+            signees  := GREATEST(signees, v_min);
+        END IF;
+    END IF;
+    RETURN NEXT;
+END;
+$$;
+
+-- Are there enough Core seats, other than the maker's, to give p_needed signatures? A deputy fills an absent
+-- principal's seat. When not, the caller flags it and the spend is ratified by the general body within 90 days.
+CREATE OR REPLACE FUNCTION fn_mc_quorum_ok(p_society_id INT, p_maker INT, p_needed INT) RETURNS BOOLEAN
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_abs   TEXT[] := fn_mc_absent_offices(p_society_id);
+    v_seats TEXT[];
+BEGIN
+    SELECT COALESCE(array_agg(DISTINCT s), ARRAY[]::TEXT[]) INTO v_seats FROM (
+        SELECT o.office_code AS s FROM committee_offices o
+         WHERE o.society_id = p_society_id AND o.status = 'active' AND o.office_code IN ('president', 'secretary', 'treasurer')
+           AND o.term_start <= CURRENT_DATE AND (o.term_end IS NULL OR o.term_end >= CURRENT_DATE)
+        UNION
+        SELECT CASE o.office_code WHEN 'vice_president' THEN 'president' ELSE 'secretary' END
+          FROM committee_offices o
+         WHERE o.society_id = p_society_id AND o.status = 'active' AND o.office_code IN ('vice_president', 'joint_secretary')
+           AND o.term_start <= CURRENT_DATE AND (o.term_end IS NULL OR o.term_end >= CURRENT_DATE)
+           AND (CASE o.office_code WHEN 'vice_president' THEN 'president' ELSE 'secretary' END) = ANY (v_abs)
+    ) q;
+    RETURN cardinality(ARRAY(SELECT unnest(v_seats) EXCEPT
+                             SELECT unnest(fn_mc_core_of(fn_mc_effective_offices(p_society_id, p_maker))))) >= p_needed;
+END;
+$$;
+
+-- May p_checker verify / approve what p_maker made? NULL = yes, otherwise the reason. Mirrors may_check() in Python.
+--   * a maker never checks their own entry, nor anyone from the maker's flat, nor from the flat the entry is for;
+--   * a row with 0 signees has NO checker: the maker (or the system) posts it, and a Core seat may as a backstop;
+--   * escalation goes UP (Accountant -> Core, Supervisor -> Core), never sideways, and only when nobody holds the role;
+--   * when two or more Core seats must sign, the maker's own seat can never be one of them.
+CREATE OR REPLACE FUNCTION fn_mc_check_error(
+    p_society_id INT, p_maker INT, p_checker INT, p_domain TEXT, p_activity TEXT, p_action TEXT,
+    p_amount NUMERIC DEFAULT NULL, p_subject_apartment INT DEFAULT NULL, p_maker_class TEXT DEFAULT NULL
+) RETURNS TEXT LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_mclass  TEXT;
+    v_rule    RECORD;
+    v_ceff    TEXT[];
+    v_meff    TEXT[];
+    v_capt    INT;
+    v_w       TEXT;
+    v_ok      BOOLEAN := FALSE;
+    v_cfn     TEXT;
+BEGIN
+    IF NOT fn_mc_enforced(p_society_id) THEN RETURN NULL; END IF;
+    v_mclass := COALESCE(p_maker_class, fn_mc_maker_class(p_society_id, p_maker));
+    IF v_mclass IS NULL THEN
+        RETURN 'the maker/checker table has no row for the person who made this entry';
+    END IF;
+    SELECT * INTO v_rule FROM fn_mc_rule(p_domain, p_activity, p_action, v_mclass, p_amount, p_society_id);
+    IF NOT FOUND THEN
+        RETURN 'the maker/checker table has no row for this activity';
+    END IF;
+    v_ceff := fn_mc_effective_offices(p_society_id, p_checker);
+    IF v_rule.signees = 0 THEN
+        IF p_maker IS NULL OR p_checker IS NOT DISTINCT FROM p_maker OR cardinality(fn_mc_core_of(v_ceff)) > 0 THEN
+            RETURN NULL;
+        END IF;
+        RETURN 'this entry needs no checker: it is posted by whoever made it, or by a Core officer';
+    END IF;
+    IF p_maker IS NOT NULL AND p_checker IS NOT DISTINCT FROM p_maker THEN
+        RETURN 'separation of duties - you cannot check an entry you made';
+    END IF;
+    v_capt := fn_mc_user_apartment(p_society_id, p_checker);
+    IF v_capt IS NOT NULL AND (v_capt IS NOT DISTINCT FROM fn_mc_user_apartment(p_society_id, p_maker)
+                               OR v_capt IS NOT DISTINCT FROM p_subject_apartment) THEN
+        RETURN 'conflict of interest - nobody from the maker''s flat, or the flat this entry is for, may check it';
+    END IF;
+    IF v_rule.signees > 1 THEN
+        v_meff := fn_mc_effective_offices(p_society_id, p_maker);
+        IF cardinality(ARRAY(SELECT unnest(fn_mc_core_of(v_meff)) INTERSECT SELECT unnest(fn_mc_core_of(v_ceff)))) > 0 THEN
+            RETURN 'the maker''s own seat cannot sign for them, even from a second login';
+        END IF;
+    END IF;
+    v_cfn := fn_mc_function((SELECT u.role FROM users u WHERE u.id = p_checker AND u.society_id = p_society_id AND u.active));
+    FOREACH v_w IN ARRAY v_rule.checkers LOOP
+        IF (v_w = 'core' AND cardinality(fn_mc_core_of(v_ceff)) > 0)
+           OR (v_w IN ('president', 'vice_president', 'secretary', 'joint_secretary', 'treasurer') AND v_w = ANY (v_ceff))
+           OR (v_w IN ('accountant', 'supervisor') AND v_cfn = v_w) THEN
+            v_ok := TRUE;
+        END IF;
+    END LOOP;
+    -- the Accountant / Supervisor is missing altogether: the superior (any Core seat) may check instead
+    IF NOT v_ok AND cardinality(fn_mc_core_of(v_ceff)) > 0 THEN
+        FOREACH v_w IN ARRAY v_rule.checkers LOOP
+            IF v_w IN ('accountant', 'supervisor')
+               AND NOT EXISTS (SELECT 1 FROM users u WHERE u.society_id = p_society_id AND u.active AND u.role = v_w) THEN
+                v_ok := TRUE;
+            END IF;
+        END LOOP;
+    END IF;
+    IF v_ok THEN RETURN NULL; END IF;
+    RETURN 'this entry must be checked by: ' || array_to_string(v_rule.checkers, ' or ');
+END;
+$$;
+
+-- Record p_user's signature on a resource and say whether enough DISTINCT Core seats have now signed.
+-- Returns (signed, needed, have, msg). One person counts once, and the President's login and the admin login share a seat.
+CREATE OR REPLACE FUNCTION fn_mc_sign(p_society_id INT, p_type TEXT, p_id INT, p_action TEXT, p_request INT,
+                                      p_user INT, p_needed INT)
+RETURNS TABLE (have INT, complete BOOLEAN, msg TEXT) LANGUAGE plpgsql AS $$
+DECLARE
+    v_seat  TEXT;
+BEGIN
+    SELECT s INTO v_seat FROM unnest(fn_mc_core_of(fn_mc_effective_offices(p_society_id, p_user))) s
+     WHERE NOT EXISTS (SELECT 1 FROM mc_signoffs m
+                        WHERE m.resource_type = p_type AND m.resource_id = p_id AND m.action = p_action
+                          AND COALESCE(m.request_id, 0) = COALESCE(p_request, 0) AND m.seat = s)
+       AND NOT EXISTS (SELECT 1 FROM mc_signoffs m
+                        WHERE m.resource_type = p_type AND m.resource_id = p_id AND m.action = p_action
+                          AND COALESCE(m.request_id, 0) = COALESCE(p_request, 0) AND m.user_id = p_user)
+     ORDER BY CASE s WHEN 'president' THEN 1 WHEN 'secretary' THEN 2 ELSE 3 END LIMIT 1;
+    IF v_seat IS NOT NULL THEN
+        INSERT INTO mc_signoffs (society_id, resource_type, resource_id, action, request_id, user_id, seat)
+        VALUES (p_society_id, p_type, p_id, p_action, p_request, p_user, v_seat);
+    END IF;
+    SELECT COUNT(DISTINCT m.seat)::INT INTO have FROM mc_signoffs m
+     WHERE m.resource_type = p_type AND m.resource_id = p_id AND m.action = p_action
+       AND COALESCE(m.request_id, 0) = COALESCE(p_request, 0);
+    complete := have >= p_needed;
+    msg := CASE WHEN complete THEN '' WHEN v_seat IS NULL AND NOT EXISTS (
+                    SELECT 1 FROM mc_signoffs m WHERE m.resource_type = p_type AND m.resource_id = p_id
+                       AND m.action = p_action AND COALESCE(m.request_id, 0) = COALESCE(p_request, 0) AND m.user_id = p_user)
+                THEN 'your Core seat has already signed'
+                ELSE format('%s of %s different Core seats have signed; %s more needed', have, p_needed, p_needed - have) END;
+    RETURN NEXT;
+END;
+$$;
+
+-- fn_verify_expense: may this checker post this expense now? NULL = yes. Where the table asks for two or more
+-- different Core seats (a President / Secretary / Treasurer made it, or it is above the approval threshold) this
+-- records the checker's signature and answers yes only once enough seats have signed.
+CREATE OR REPLACE FUNCTION fn_mc_gate_expense(p_society_id INT, p_expense_id INT, p_checker INT) RETURNS TEXT
+LANGUAGE plpgsql AS $$
+DECLARE
+    e       RECORD;
+    v_class TEXT;
+    v_rule  RECORD;
+    v_err   TEXT;
+    v_sig   RECORD;
+BEGIN
+    IF NOT fn_mc_enforced(p_society_id) THEN RETURN NULL; END IF;
+    SELECT x.user_id, x.amount INTO e FROM expenses x WHERE x.id = p_expense_id AND x.society_id = p_society_id;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+    v_class := fn_mc_maker_class(p_society_id, e.user_id);
+    v_err := fn_mc_check_error(p_society_id, e.user_id, p_checker, 'financial', 'expense', 'create', e.amount, NULL, v_class);
+    IF v_err IS NOT NULL THEN RETURN v_err; END IF;
+    SELECT * INTO v_rule FROM fn_mc_rule('financial', 'expense', 'create', v_class, e.amount, p_society_id);
+    IF v_rule.signees <= 1 THEN RETURN NULL; END IF;
+    IF NOT fn_mc_quorum_ok(p_society_id, e.user_id, v_rule.signees) THEN
+        INSERT INTO compliance_flags (society_id, rule_code, source_table, source_id, detail)
+        VALUES (p_society_id, 'MC_QUORUM_SHORT', 'expenses', p_expense_id,
+                format('%s Core seats must sign but fewer are available besides the maker; ratify at a general body within 90 days.',
+                       v_rule.signees))
+        ON CONFLICT (source_table, source_id, rule_code) DO NOTHING;
+        RETURN NULL;
+    END IF;
+    SELECT * INTO v_sig FROM fn_mc_sign(p_society_id, 'expenses', p_expense_id, 'create', NULL, p_checker, v_rule.signees);
+    IF v_sig.complete THEN RETURN NULL; END IF;
+    RETURN v_sig.msg;
+END;
+$$;
+
+-- The one door for reversing a receipt or expense. Returns (proceed, msg, request_id).
+--   * not enforced yet (no Core seat): proceed, as before;
+--   * first call (the maker): a request is recorded and, unless the table says no checker, proceed = FALSE;
+--   * later call by a checker: validated like fn_mc_check_error, signature recorded, and proceed = TRUE once the
+--     table's signees are met - the request is then 'approved' for 10 minutes and trg_mc_reversal_required lets the
+--     one cancelling UPDATE through. A stale request (older than 7 days) is flagged for the Core.
+CREATE OR REPLACE FUNCTION fn_mc_reversal_gate(p_society_id INT, p_type TEXT, p_id INT, p_actor INT, p_reason TEXT,
+                                               p_hint TEXT DEFAULT NULL)
+RETURNS TABLE (proceed BOOLEAN, msg TEXT, request_id INT) LANGUAGE plpgsql AS $$
+DECLARE
+    v_activity TEXT := CASE p_type WHEN 'receipts' THEN 'receipt' WHEN 'expenses' THEN 'expense' END;
+    v_status   TEXT;
+    v_amount   NUMERIC;
+    v_subject  INT;
+    v_req      mc_reversal_requests%ROWTYPE;
+    v_class    TEXT;
+    v_rule     RECORD;
+    v_err      TEXT;
+    v_sig      RECORD;
+BEGIN
+    request_id := NULL;
+    IF v_activity IS NULL THEN proceed := FALSE; msg := 'only receipts and expenses are reversed here'; RETURN NEXT; RETURN; END IF;
+    IF p_type = 'receipts' THEN
+        SELECT r.status, r.amount, CASE WHEN r.role = 'apartment' THEN r.entity_id END INTO v_status, v_amount, v_subject
+          FROM receipts r WHERE r.id = p_id AND r.society_id = p_society_id;
+    ELSE
+        SELECT x.status, x.amount, NULL::INT INTO v_status, v_amount, v_subject
+          FROM expenses x WHERE x.id = p_id AND x.society_id = p_society_id;
+    END IF;
+    IF v_status IS NULL THEN proceed := FALSE; msg := 'entry not found'; RETURN NEXT; RETURN; END IF;
+    IF NOT fn_mc_enforced(p_society_id) THEN proceed := TRUE; msg := ''; RETURN NEXT; RETURN; END IF;
+    IF v_status NOT IN ('pending', 'confirmed') THEN
+        proceed := FALSE; msg := format('a %s entry cannot be reversed', v_status); RETURN NEXT; RETURN;
+    END IF;
+
+    SELECT * INTO v_req FROM mc_reversal_requests q
+     WHERE q.resource_type = p_type AND q.resource_id = p_id AND q.status IN ('pending', 'approved') FOR UPDATE;
+
+    IF NOT FOUND THEN
+        IF length(btrim(COALESCE(p_reason, ''))) < 10 THEN
+            proceed := FALSE; msg := 'give a reason of at least 10 characters'; RETURN NEXT; RETURN;
+        END IF;
+        v_class := fn_mc_maker_class(p_society_id, p_actor, p_hint);
+        IF v_class IS NULL THEN
+            proceed := FALSE; msg := 'the maker/checker table has no row for you as a maker'; RETURN NEXT; RETURN;
+        END IF;
+        SELECT * INTO v_rule FROM fn_mc_rule('financial', v_activity, 'reverse', v_class, v_amount, p_society_id);
+        IF NOT FOUND THEN
+            proceed := FALSE; msg := 'the maker/checker table has no row for this reversal'; RETURN NEXT; RETURN;
+        END IF;
+        INSERT INTO mc_reversal_requests (society_id, resource_type, resource_id, kind, reason, amount, maker_class,
+                                          requested_by, status, approved_at)
+        VALUES (p_society_id, p_type, p_id, CASE v_status WHEN 'pending' THEN 'void' ELSE 'contra' END,
+                btrim(p_reason), v_amount, v_class, p_actor,
+                CASE WHEN v_rule.signees = 0 THEN 'approved' ELSE 'pending' END,
+                CASE WHEN v_rule.signees = 0 THEN NOW() END)
+        RETURNING id INTO request_id;
+        IF v_rule.signees = 0 THEN proceed := TRUE; msg := ''; RETURN NEXT; RETURN; END IF;
+        proceed := FALSE;
+        msg := format('Reversal requested. It must be checked by %s%s.', array_to_string(v_rule.checkers, ' or '),
+                      CASE WHEN v_rule.signees > 1 THEN format(' (%s different Core seats)', v_rule.signees) ELSE '' END);
+        RETURN NEXT; RETURN;
+    END IF;
+
+    request_id := v_req.id;
+    IF v_req.status = 'approved' THEN
+        proceed := (v_req.requested_by = p_actor OR cardinality(fn_mc_core_of(fn_mc_effective_offices(p_society_id, p_actor))) > 0);
+        msg := CASE WHEN proceed THEN '' ELSE 'this reversal is already approved and waits to be executed' END;
+        RETURN NEXT; RETURN;
+    END IF;
+    IF v_req.requested_by = p_actor THEN
+        proceed := FALSE; msg := 'your reversal request is waiting for its checker'; RETURN NEXT; RETURN;
+    END IF;
+    IF v_req.requested_at < NOW() - INTERVAL '7 days' THEN
+        INSERT INTO compliance_flags (society_id, rule_code, source_table, source_id, detail)
+        VALUES (p_society_id, 'MC_STALE_REVERSAL', p_type, p_id, 'A reversal request has waited more than 7 days for its checker.')
+        ON CONFLICT (source_table, source_id, rule_code) DO NOTHING;
+    END IF;
+    v_err := fn_mc_check_error(p_society_id, v_req.requested_by, p_actor, 'financial', v_activity, 'reverse',
+                               v_req.amount, v_subject, v_req.maker_class);
+    IF v_err IS NOT NULL THEN proceed := FALSE; msg := v_err; RETURN NEXT; RETURN; END IF;
+    SELECT * INTO v_rule FROM fn_mc_rule('financial', v_activity, 'reverse', v_req.maker_class, v_req.amount, p_society_id);
+    IF v_rule.signees > 1 AND fn_mc_quorum_ok(p_society_id, v_req.requested_by, v_rule.signees) THEN
+        SELECT * INTO v_sig FROM fn_mc_sign(p_society_id, p_type, p_id, 'reverse', v_req.id, p_actor, v_rule.signees);
+        IF NOT v_sig.complete THEN proceed := FALSE; msg := v_sig.msg; RETURN NEXT; RETURN; END IF;
+    ELSE
+        IF v_rule.signees > 1 THEN
+            INSERT INTO compliance_flags (society_id, rule_code, source_table, source_id, detail)
+            VALUES (p_society_id, 'MC_QUORUM_SHORT', p_type, p_id,
+                    'A reversal needed several Core signatures but too few seats were available; ratify at a general body within 90 days.')
+            ON CONFLICT (source_table, source_id, rule_code) DO NOTHING;
+        END IF;
+        INSERT INTO mc_signoffs (society_id, resource_type, resource_id, action, request_id, user_id, seat)
+        VALUES (p_society_id, p_type, p_id, 'reverse', v_req.id, p_actor,
+                COALESCE((fn_mc_core_of(fn_mc_effective_offices(p_society_id, p_actor)))[1], 'checker-' || p_actor))
+        ON CONFLICT DO NOTHING;
+    END IF;
+    UPDATE mc_reversal_requests SET status = 'approved', approved_at = NOW(), decided_by = p_actor WHERE id = v_req.id;
+    proceed := TRUE; msg := ''; RETURN NEXT;
+END;
+$$;
+
+-- A checker may also refuse a reversal request (with a reason); the maker's request is closed, nothing is cancelled.
+CREATE OR REPLACE FUNCTION fn_mc_reversal_reject(p_society_id INT, p_request_id INT, p_actor INT, p_note TEXT) RETURNS TEXT
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_req mc_reversal_requests%ROWTYPE;
+    v_err TEXT;
+BEGIN
+    SELECT * INTO v_req FROM mc_reversal_requests WHERE id = p_request_id AND society_id = p_society_id AND status = 'pending' FOR UPDATE;
+    IF NOT FOUND THEN RETURN 'no pending reversal request with that number'; END IF;
+    v_err := fn_mc_check_error(p_society_id, v_req.requested_by, p_actor, 'financial',
+                               CASE v_req.resource_type WHEN 'receipts' THEN 'receipt' ELSE 'expense' END, 'reverse',
+                               v_req.amount, NULL, v_req.maker_class);
+    IF v_err IS NOT NULL THEN RETURN v_err; END IF;
+    IF length(btrim(COALESCE(p_note, ''))) < 5 THEN RETURN 'give a reason for refusing'; END IF;
+    UPDATE mc_reversal_requests SET status = 'rejected', decided_by = p_actor, decision_note = btrim(p_note) WHERE id = p_request_id;
+    RETURN NULL;
+END;
+$$;
+
+-- The database half of the rule: once a Core seat is filled, a receipt or expense cannot be cancelled except through
+-- an approved reversal request (fn_mc_reversal_gate). Asset / deposit disposal reversals have their own gate.
+CREATE OR REPLACE FUNCTION trg_mc_reversal_required() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    v_id INT;
+BEGIN
+    IF NEW.status = 'cancelled' AND OLD.status IN ('pending', 'confirmed') AND fn_mc_enforced(NEW.society_id)
+       AND COALESCE(current_setting('estatehub.asset_doc_reversal', TRUE), 'off') <> 'on' THEN
+        -- Maintenance (a DBA's bulk clean-up, a data migration, a test fixture) may switch the rule off for ONE
+        -- transaction with set_config('estatehub.mc_maintenance', 'on', TRUE). Application code never does (a test greps
+        -- app/ for it), and every use is written to the append-only audit log, so it is never silent.
+        IF COALESCE(current_setting('estatehub.mc_maintenance', TRUE), 'off') = 'on' THEN
+            INSERT INTO audit_events (society_id, action, resource_type, resource_id, before_value, after_value, source)
+            VALUES (NEW.society_id, 'mc_reversal_bypass', TG_TABLE_NAME, NEW.id::TEXT,
+                    jsonb_build_object('status', OLD.status), jsonb_build_object('status', NEW.status), 'sql');
+            RETURN NEW;
+        END IF;
+        UPDATE mc_reversal_requests SET status = 'executed', executed_at = NOW()
+         WHERE id = (SELECT q.id FROM mc_reversal_requests q
+                      WHERE q.society_id = NEW.society_id AND q.resource_type = TG_TABLE_NAME AND q.resource_id = NEW.id
+                        AND q.status = 'approved' AND q.approved_at > NOW() - INTERVAL '10 minutes'
+                      ORDER BY q.id DESC LIMIT 1)
+        RETURNING id INTO v_id;
+        IF v_id IS NULL THEN
+            RAISE EXCEPTION 'a % can only be reversed through an approved maker/checker reversal request', TG_TABLE_NAME
+                USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_receipts_zz_mc_reversal BEFORE UPDATE OF status ON receipts
+    FOR EACH ROW WHEN (NEW.status = 'cancelled' AND OLD.status IS DISTINCT FROM 'cancelled')
+    EXECUTE FUNCTION trg_mc_reversal_required();
+CREATE TRIGGER trg_expenses_zz_mc_reversal BEFORE UPDATE OF status ON expenses
+    FOR EACH ROW WHEN (NEW.status = 'cancelled' AND OLD.status IS DISTINCT FROM 'cancelled')
+    EXECUTE FUNCTION trg_mc_reversal_required();

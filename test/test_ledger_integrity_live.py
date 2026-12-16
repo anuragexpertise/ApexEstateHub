@@ -273,6 +273,7 @@ def test_posted_document_is_frozen_and_cancel_posts_reversal(cur, table):
 
     cur.execute("SELECT COUNT(*) FROM transactions WHERE source_table=%s AND source_id=%s", (table, did))
     before = cur.fetchone()[0]
+    cur.execute("SELECT set_config('estatehub.mc_maintenance', 'on', TRUE)")   # these tests are about the ledger, not the approval flow
     cur.execute(f"UPDATE {table} SET status='cancelled' WHERE id=%s", (did,))
     cur.execute("SELECT COUNT(*) FROM transactions WHERE source_table=%s AND source_id=%s", (table, did))
     assert cur.fetchone()[0] == 2 * before                       # every leg mirrored
@@ -287,5 +288,6 @@ def test_cancelling_an_unposted_document_is_unaffected(cur):
     row = cur.fetchone()
     if not row:
         pytest.skip("no pending receipt in the demo data")
+    cur.execute("SELECT set_config('estatehub.mc_maintenance', 'on', TRUE)")   # these tests are about the ledger, not the approval flow
     cur.execute("UPDATE receipts SET status='cancelled' WHERE id=%s", (row[0],))
     assert cur.rowcount == 1
