@@ -150,14 +150,14 @@ def board(monkeypatch):
     return state
 
 
-def test_only_the_president_in_the_admin_portal_manages_the_committee(board):
+def test_president_and_the_seatless_admin_manage_the_committee(board):
     board["held"] = ["president"]
     assert cs.may_manage(1, 7, "admin") is True
     assert cs.may_manage(1, 7, "apartment") is False                                # Owner portal: never
     board["held"] = ["secretary"]
     assert cs.may_manage(1, 7, "admin") is False                                    # another office-bearer: no
     board["held"] = []
-    assert cs.may_manage(1, 2, "admin") is False                                    # society admin while a President serves: no
+    assert cs.may_manage(1, 2, "admin") is True                                     # society admin = the President's equal once seated
     assert cs.may_manage(None, 7, "admin") is False and cs.may_manage(1, None, "admin") is False
 
 

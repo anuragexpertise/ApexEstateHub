@@ -93,16 +93,17 @@ def president_seated(society_id, on: date | None = None) -> bool:
 def may_manage(society_id, user_id, role) -> bool:
     """May this session appoint, change or end office-bearers?
 
-    Only in the ADMIN portal (session role 'admin'; the Owner portal never shows or runs these forms), and only the
-    PRESIDENT. One exception keeps the society from locking itself out: while NO President is seated, the society's
-    own admin login (an admin who holds no seat) may seat one. Another office-bearer cannot use that gap.
+    Only in the ADMIN portal (session role 'admin'; the Owner portal never shows or runs these forms). The PRESIDENT
+    may, and so may the society's own admin login (an admin who holds no seat): once a President is seated the admin
+    login is EQUIVALENT to the President and has every power of the office (sync_admin_president). Another
+    office-bearer (Secretary, Treasurer, ...) may not.
     """
     if role != "admin" or not user_id or not society_id:
         return False
     held = serving_office_codes(society_id, user_id)
     if "president" in held:
         return True
-    return not held and not president_seated(society_id)
+    return not held
 
 
 def _invalidate_permission_cache() -> None:
@@ -111,6 +112,35 @@ def _invalidate_permission_cache() -> None:
         policy._invalidate_cache()
     except Exception:       # a cache that is not there cannot be stale  # noqa: BLE001, S110
         pass
+
+def sync_admin_president(cur, sid: int, granted_by=None) -> None:
+    """Keep the society's own admin login(s) equal to the President.
+
+    While a President is seated today, every seatless society admin login (stored role 'admin', no flat, not a master
+    admin, no committee seat of its own) holds the society_president role (source 'aoa'); when the presidency falls
+    vacant the grant is revoked, so the admin login is the plain onboarding admin again. Called inside the same
+    transaction as appoint() / end_office()."""
+    cur.execute(
+        """SELECT u.id FROM users u
+            WHERE u.society_id = %(s)s AND u.role = 'admin' AND u.linked_id IS NULL AND NOT u.is_master_admin
+              AND NOT EXISTS (SELECT 1 FROM committee_offices o WHERE o.society_id = %(s)s AND o.user_id = u.id
+                                 AND o.status = 'active')""", {"s": sid})
+    admins = [r["id"] for r in cur.fetchall()]
+    cur.execute(
+        "SELECT 1 AS x FROM committee_offices WHERE society_id = %(s)s AND office_code = 'president' AND status = 'active' "
+        "AND term_start <= %(d)s AND (term_end IS NULL OR term_end >= %(d)s) LIMIT 1", {"s": sid, "d": today_ist()})
+    seated = cur.fetchone() is not None
+    for uid in admins:
+        if seated:
+            _grant(cur, uid, "society_president", sid, granted_by)
+        else:
+            cur.execute(
+                """UPDATE user_role_assignments ura SET status = 'revoked', effective_to = NOW()
+                     FROM role_definitions rd
+                    WHERE rd.id = ura.role_definition_id AND rd.code = 'society_president' AND rd.scope = 'society'
+                      AND ura.user_id = %s AND ura.society_id = %s AND ura.source = %s AND ura.status = 'active'""",
+                (uid, sid, SOURCE))
+
 
 def _flag_stepup_review(sid: int, actor_id: int) -> None:
     """A core office changed: the step-up password needs review within 7 days. Notify the serving office-bearers and the admin."""
@@ -300,6 +330,7 @@ def appoint(actor_id, actor_role, society_id, apartment_id, office_code, holder_
             if uid is not None:
                 _grant(cur, uid, role_code, sid, actor_id)
                 cur.execute("UPDATE users SET role = 'admin' WHERE id = %s AND society_id = %s AND role != 'admin'", (uid, sid))
+            sync_admin_president(cur, sid, actor_id)
             _audit(cur, "committee.appoint", office_id,
                    {"office": office_code, "apartment_id": aid, "user_id": uid, "term_start": str(start),
                     "term_end": str(end) if end else None, "resolution_ref": ref,
@@ -356,6 +387,7 @@ def end_office(actor_id, actor_role, society_id, office_id, reason, actor_societ
                     cur.execute("SELECT 1 FROM committee_offices WHERE society_id = %s AND user_id = %s AND status = 'active'", (sid, uid))
                     if not cur.fetchone():
                         cur.execute("UPDATE users SET role = 'apartment' WHERE id = %s AND society_id = %s AND role = 'admin'", (uid, sid))
+            sync_admin_president(cur, sid, actor_id)
             _audit(cur, "committee.end", oid, {"office": office["office_code"], "user_id": uid, "reason": why})
     except Exception as exc:  # noqa: BLE001
         return False, _db_message(exc)
