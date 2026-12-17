@@ -20,7 +20,8 @@ Who may CHECK (verify / approve) what somebody else MADE:
   Accountant is subordinate to the Treasurer and Supervisor to the Secretary: when the primary checker is not
   available (nobody holds the role) the work escalates to the superior, never sideways and never to the maker.
   Vice-President acts as President, and Joint Secretary as Secretary, ONLY while the principal is absent (seat
-  vacant or declared absent); while the principal is present the deputy is an ordinary committee member.
+  vacant, declared absent or on leave); while the principal is present the deputy is an ordinary committee member.
+  A person who is absent (on leave) holds no seat at all until back: they cannot sign for themselves.
   The society's own admin login (no seat of its own) is EQUIVALENT to the President once a President is seated: it has
   every power of the President, and counts as the same seat (never as a second signee next to the President).
   A maker never checks their own entry, whatever else they hold.
@@ -131,26 +132,30 @@ class Actor:
     offices: frozenset = field(default_factory=frozenset)
     society_admin: bool = False   # the society's own admin login: holds no seat, equals the President once seated
     apartment_id: int | None = None   # the flat this login belongs to (conflict of interest: same flat never checks)
+    on_leave: frozenset = field(default_factory=frozenset)   # held seats this person has on leave: they cannot sign for them
 
     def __post_init__(self):
         object.__setattr__(self, "offices", frozenset(self.offices or ()) & ALL_OFFICES)
+        object.__setattr__(self, "on_leave", frozenset(self.on_leave or ()) & self.offices)
 
 
 # ── deputies ─────────────────────────────────────────────────────────────────
-def effective_offices(offices, absent=frozenset()) -> frozenset:
-    """Seats this person may act under today: their own, plus the principal's seat for a deputy whose principal is
-    absent. `absent` = offices whose holder is absent or whose seat is vacant."""
+def effective_offices(offices, absent=frozenset(), on_leave=frozenset()) -> frozenset:
+    """Seats this person may act under today: their own, EXCEPT a seat they have on leave or whose office is declared
+    absent (an absent person cannot sign), plus the principal's seat for a deputy who is in office himself while the
+    principal is absent. `absent` = offices whose holder is absent or whose seat is vacant."""
     held = frozenset(offices or ()) & ALL_OFFICES
-    out = set(held)
+    active = held - frozenset(on_leave or ()) - frozenset(absent or ())
+    out = set(active)
     for deputy, principal in DEPUTY_OF.items():
-        if deputy in held and principal in absent and principal not in held:
+        if deputy in active and principal in absent and principal not in active:
             out.add(principal)
     return frozenset(out)
 
 
 def _eff(actor: Actor, absent=frozenset(), president_seated: bool = True) -> frozenset:
-    eff = effective_offices(actor.offices, absent)
-    if actor.society_admin and president_seated and not actor.offices:
+    eff = effective_offices(actor.offices, absent, actor.on_leave)
+    if actor.society_admin and president_seated and not actor.offices and PRESIDENT not in absent:
         eff = eff | {PRESIDENT}
     return eff
 
@@ -334,8 +339,8 @@ def signee_seats_available(maker: Actor, seated, *, absent=frozenset(), needed: 
     absent principal fills the principal's seat. When this is False the caller must take the ratification path
     (general body within 90 days): the maker's own seat may never be borrowed."""
     seated = frozenset(seated or ()) & ALL_OFFICES
-    seats = set(seated & CORE_OFFICES)
-    seats |= {pr for dep, pr in DEPUTY_OF.items() if dep in seated and pr in absent}
+    seats = set(seated & CORE_OFFICES) - set(absent)           # a principal who is absent cannot sign
+    seats |= {pr for dep, pr in DEPUTY_OF.items() if dep in seated and dep not in absent and pr in absent}
     seats -= _eff(maker, absent, president_seated) & CORE_OFFICES
     return len(seats) >= needed
 
@@ -443,17 +448,18 @@ KNOWN_DIVERGENCES = (
     "are not wired in yet: the engine, task and executor hook (run_approved_check) are ready for them.",
     "Payables, fund withdrawals, asset / deposit disposals and event tickets keep their own approval rules "
     "(expense_approval, fund_withdrawal_approval, asset_doc_reversal) on purpose.",
-    "Committee-only polls: fn_poll_visible_to / fn_poll_vote / the count use CURRENT_DATE (database clock, UTC on Aiven) to \
-decide who is a sitting member, while portals.has_core_office uses India time; for about 5.5 hours around midnight IST a \
-term that starts or ends today can be judged differently. The scheduler sweep now uses India time.",
-    "Committee-only polls count one vote per FLAT of a sitting member, so two members from one flat share a vote, and the \
-society's admin login (no seat of its own) can see such a poll but cannot vote in it. Spec: 'committee members'.",
-    "Vice-President / Joint Secretary deputising applies to maker-checker only; the Admin portal landing (preferred_portal / \
-has_core_office) counts President, Secretary and Treasurer seats alone, so a deputy acting for an absent principal \
-lands on the Owner portal until they choose Admin.",
     "The password itself is verified by the application (werkzeug hash); the database cannot check it. What the database "
     "now enforces is that a signature needs a fresh, one-use proof recorded for that checker and subject. Anyone who "
     "can run arbitrary SQL as the application role can still write a proof.",
     "The SoD rule is per vendor chain: enrolment, bill approval (expense confirmed) and payment release (payable "
     "verified). Steps taken outside those three tables (e.g. an approval-ladder signature) are not logged.",
+    "DELIBERATE: a committee poll counts one vote per FLAT, so two members from one flat share a vote (the voter is warned of \
+a possible conflict of interest), and the society's admin login can see such a poll but cannot vote in it.",
+    "DELIBERATE: a Vice-President / Joint Secretary acting for a principal on leave does not get the Admin-first landing \
+(preferred_portal counts President, Secretary and Treasurer seats only); they choose the Admin portal themselves.",
+    "In office / On leave (avatar menu, committee_absences.source = 'self') is enforced for signing: a person on leave, or whose \
+office has a declared absence, holds no seat in fn_mc_effective_offices / Actor.on_leave, so cannot check or sign, cannot reach the \
+President seat through the admin login, and a deputy who is himself on leave does not stand in. It does NOT stop them voting in a \
+poll or signing a document (NOC, agreement, resolution) through the signature panel, and leave is by calendar day (India time); \
+a leave switched on and off the same day leaves no record.",
 )

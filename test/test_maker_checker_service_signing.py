@@ -74,3 +74,17 @@ def test_known_divergences_is_the_honest_short_list():
     from app.security import maker_checker as mc
     text = " ".join(mc.KNOWN_DIVERGENCES)
     assert "SoD" in text and "password" in text and "concern closure" in text
+
+
+def test_leave_switch_passes_the_state_to_the_database_and_reports_it():
+    db = FakeDb({"fn_committee_set_leave": {"ok": True, "msg": "You are on leave.", "on_leave": True}})
+    ok, msg, leave = mcs.set_leave(1, 7, True, db=db)
+    assert ok and leave and "leave" in msg
+    db = FakeDb({"fn_committee_set_leave": {"ok": False, "msg": "You hold no committee office today", "on_leave": False}})
+    ok, msg, leave = mcs.set_leave(1, 8, True, db=db)
+    assert not ok and not leave
+
+
+def test_on_leave_reads_the_database_flag():
+    assert mcs.on_leave(1, 7, db=FakeDb({"fn_committee_on_leave": {"l": True}})) is True
+    assert mcs.on_leave(1, 7, db=FakeDb({"fn_committee_on_leave": {"l": False}})) is False

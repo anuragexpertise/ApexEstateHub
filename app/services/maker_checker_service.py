@@ -65,23 +65,30 @@ def actor_for(society_id: int, user_id: int | None, *, acting_as: str | None = N
     u = _row("SELECT role, linked_id, is_master_admin FROM users WHERE id=%s AND society_id=%s", (user_id, society_id), db)
     if not u:
         return Actor(user_id, "other", frozenset())
-    offices = frozenset(r["office_code"] for r in _rows(
-        "SELECT office_code FROM committee_offices WHERE society_id=%s AND user_id=%s AND status='active' "
-        "AND term_start <= CURRENT_DATE AND (term_end IS NULL OR term_end >= CURRENT_DATE)", (society_id, user_id), db))
+    seats = _rows(
+        "SELECT o.office_code, EXISTS (SELECT 1 FROM committee_absences a WHERE a.society_id = o.society_id "
+        "AND a.office_code = o.office_code AND a.start_date <= (NOW() AT TIME ZONE 'Asia/Kolkata')::date "
+        "AND (a.end_date IS NULL OR a.end_date >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date) "
+        "AND (a.user_id IS NULL OR a.user_id = o.user_id)) AS leave "
+        "FROM committee_offices o WHERE o.society_id=%s AND o.user_id=%s AND o.status='active' "
+        "AND o.term_start <= (NOW() AT TIME ZONE 'Asia/Kolkata')::date "
+        "AND (o.term_end IS NULL OR o.term_end >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date)", (society_id, user_id), db)
+    offices = frozenset(r["office_code"] for r in seats)                     # seats held (the admin-login test uses these)
+    on_leave = frozenset(r["office_code"] for r in seats if r.get("leave"))  # ...of which on leave: cannot sign
     apt = (_row("SELECT fn_mc_user_apartment(%s,%s) AS a", (society_id, user_id), db) or {}).get("a")
     admin_login = u["role"] == "admin" and u["linked_id"] is None and not u["is_master_admin"] and not offices
     function = _FUNCTION_OF_ROLE.get(u["role"])
     if acting_as == "owner" and u["role"] in ("apartment", "admin"):
         function = mc.OWNER
     elif function is None and u["role"] == "admin":
-        president = bool((_row("SELECT 1 AS x FROM committee_offices WHERE society_id=%s AND office_code='president' "
-                               "AND status='active' AND term_start <= CURRENT_DATE "
-                               "AND (term_end IS NULL OR term_end >= CURRENT_DATE)", (society_id,), db)))
-        core_seat = bool(offices & mc.CORE_OFFICES) or (admin_login and president)
+        # absent = vacant seats and offices whose holder is on leave: such a seat does not make the login a Core officer
+        absent = frozenset((_row("SELECT fn_mc_absent_offices(%s) AS a", (society_id,), db) or {}).get("a") or ())
+        core_seat = bool(mc.effective_offices(offices, absent, on_leave) & mc.CORE_OFFICES) or \
+            (admin_login and mc.PRESIDENT not in absent)
         function = None if core_seat else mc.OWNER            # a committee member without a Core seat acts as an owner
     elif function is None:
         function = "other"                                    # auditor / adviser / unknown: the table has no row
-    return Actor(user_id, function, offices, society_admin=admin_login, apartment_id=apt)
+    return Actor(user_id, function, offices, society_admin=admin_login, apartment_id=apt, on_leave=on_leave)
 
 
 def who_may_check(domain: str, activity: str, action: str, maker: Actor, *, amount=None, society_id=None, db=None) -> str:
@@ -154,6 +161,19 @@ def declare_absence(society_id: int, actor_id: int, office_code: str, start: dat
         "INSERT INTO committee_absences (society_id, office_code, start_date, end_date, reason, resolution_ref, declared_by) "
         "VALUES (%s,%s,%s,%s,%s,%s,%s)", (society_id, office_code, start, end, reason.strip(), resolution_ref, actor_id))
     return True, "Absence recorded"
+
+
+def on_leave(society_id: int, user_id: int, db=None) -> bool:
+    """True while this person's own In-office / Leave switch is set to Leave."""
+    return bool((_row("SELECT fn_committee_on_leave(%s,%s) AS l", (society_id, user_id), db) or {}).get("l"))
+
+
+def set_leave(society_id: int, user_id: int, leave: bool, db=None) -> tuple[bool, str, bool]:
+    """Switch the person's own committee seats to Leave / In office. (ok, message, on_leave). Idempotent."""
+    r = _row("SELECT ok, msg, on_leave FROM fn_committee_set_leave(%s,%s,%s)", (society_id, user_id, bool(leave)), db)
+    if not r:
+        return False, "Could not change your status", on_leave(society_id, user_id, db)
+    return bool(r["ok"]), r["msg"] or "", bool(r["on_leave"])
 
 
 def open_reversals(society_id: int, now: datetime | None = None, db=None) -> list[dict]:

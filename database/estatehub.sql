@@ -28,6 +28,13 @@ EXCEPTION WHEN insufficient_privilege THEN
     RAISE NOTICE 'Could not ALTER DATABASE/ROLE timezone (insufficient privilege); ask the DB owner to run: ALTER DATABASE % SET timezone = ''Asia/Kolkata''', current_database();
 END $$;
 
+-- Today in India, whatever the session timezone is. The block above cannot always set the timezone (a managed database
+-- such as Aiven may refuse ALTER DATABASE / ALTER ROLE), so every rule that asks "who is in office TODAY" (committee
+-- terms, committee polls, maker/checker, leave) uses this instead of CURRENT_DATE.
+CREATE OR REPLACE FUNCTION fn_today_ist() RETURNS DATE LANGUAGE sql STABLE AS $$
+    SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date
+$$;
+
 -- ════════════════════════════════════════════════════════════════
 -- SECTION 1: TABLES
 -- ════════════════════════════════════════════════════════════════
@@ -14577,8 +14584,8 @@ BEGIN
     IF p_user IS NULL THEN RETURN FALSE; END IF;
     RETURN EXISTS (SELECT 1 FROM users u WHERE u.id = p_user AND u.society_id = p.society_id AND u.role = 'admin')
         OR EXISTS (SELECT 1 FROM committee_offices o WHERE o.society_id = p.society_id AND o.user_id = p_user
-                    AND o.status = 'active' AND o.term_start <= CURRENT_DATE
-                    AND (o.term_end IS NULL OR o.term_end >= CURRENT_DATE));
+                    AND o.status = 'active' AND o.term_start <= fn_today_ist()
+                    AND (o.term_end IS NULL OR o.term_end >= fn_today_ist()));
 END;
 $$;
 
@@ -14824,13 +14831,13 @@ BEGIN
     IF v_poll.open_to = 'committee' AND NOT EXISTS (
            SELECT 1 FROM committee_offices o
             WHERE o.society_id = v_poll.society_id AND o.user_id = p_user_id AND o.status = 'active'
-              AND o.term_start <= CURRENT_DATE AND (o.term_end IS NULL OR o.term_end >= CURRENT_DATE)) THEN
+              AND o.term_start <= fn_today_ist() AND (o.term_end IS NULL OR o.term_end >= fn_today_ist())) THEN
         RETURN QUERY SELECT FALSE, 'This poll is for sitting committee members only'::TEXT, 0::BIGINT;
         RETURN;
     END IF;
 
     IF v_poll.open_to = 'no_dues' THEN
-        SELECT * INTO v_standing FROM fn_get_standing(v_poll.society_id, v_apt_id, CURRENT_DATE);
+        SELECT * INTO v_standing FROM fn_get_standing(v_poll.society_id, v_apt_id, fn_today_ist());
         IF v_standing.ineligible_vote THEN
             RETURN QUERY SELECT FALSE, 'Your apartment has outstanding dues or overdue loans — not eligible to vote'::TEXT, 0::BIGINT;
             RETURN;
@@ -14879,6 +14886,18 @@ BEGIN
     END IF;
 
     SELECT COUNT(*) INTO v_total FROM poll_participation WHERE poll_id = p_poll_id;
+
+    -- Committee poll, one vote per FLAT (deliberate): when another sitting member lives in the voter's flat the vote
+    -- is still counted, but the voter is warned of a suspected conflict of interest (two members, one vote).
+    IF v_poll.open_to = 'committee' AND EXISTS (
+           SELECT 1 FROM committee_offices o
+            WHERE o.society_id = v_poll.society_id AND o.status = 'active' AND o.apartment_id = v_apt_id
+              AND o.user_id IS DISTINCT FROM p_user_id
+              AND o.term_start <= fn_today_ist() AND (o.term_end IS NULL OR o.term_end >= fn_today_ist())) THEN
+        RETURN QUERY SELECT TRUE, 'Vote cast successfully. Warning: another sitting committee member lives in your flat and '
+                                  'a flat has one vote - a possible conflict of interest. Declare it to the Secretary.'::TEXT, v_total;
+        RETURN;
+    END IF;
 
     RETURN QUERY SELECT TRUE, 'Vote cast successfully'::TEXT, v_total;
 EXCEPTION
@@ -15002,7 +15021,7 @@ BEGIN
         SELECT COUNT(DISTINCT o.apartment_id), 0 INTO v_eligible_voters, v_base_weight
           FROM committee_offices o
          WHERE o.society_id = p_society_id AND o.status = 'active' AND o.apartment_id IS NOT NULL
-           AND o.term_start <= CURRENT_DATE AND (o.term_end IS NULL OR o.term_end >= CURRENT_DATE);
+           AND o.term_start <= fn_today_ist() AND (o.term_end IS NULL OR o.term_end >= fn_today_ist());
     ELSIF v_poll.open_to = 'no_dues' THEN
         SELECT COUNT(*), COALESCE(SUM(CASE WHEN v_poll.vote_basis = 'undivided_interest' THEN a.undivided_interest_pct ELSE w.weight END), 0)
           INTO v_eligible_voters, v_base_weight
@@ -15025,7 +15044,7 @@ BEGIN
     IF v_weighted THEN
         -- The reading of 'majority' is contested (poll_majority_of): the society's adviser must have confirmed it first.
         BEGIN
-            PERFORM fn_require_confirmed(p_society_id, 'rule', 'poll_majority_of', CURRENT_DATE);
+            PERFORM fn_require_confirmed(p_society_id, 'rule', 'poll_majority_of', fn_today_ist());
         EXCEPTION WHEN SQLSTATE 'EH001' THEN
             RETURN QUERY SELECT FALSE, SQLERRM::TEXT, NULL::JSONB;
             RETURN;
@@ -20444,10 +20463,10 @@ BEGIN
                  NULLIF(v_total_weight, 0), 2) AS vote_pct,
            CASE WHEN v_basis = 'undivided_interest'
                 THEN (SELECT SUM(bev.vote_weight) FROM board_election_votes bev WHERE bev.candidate_id = bc.id) >=
-                     COALESCE(fn_regime_param_num(p_society_id, 'poll_majority_pct', CURRENT_DATE), 51) / 100.0 * v_total_weight
+                     COALESCE(fn_regime_param_num(p_society_id, 'poll_majority_pct', fn_today_ist()), 51) / 100.0 * v_total_weight
                 ELSE (SELECT COUNT(*) FROM board_election_votes WHERE candidate_id = bc.id) > 0
                     AND (SELECT COUNT(*) FROM board_election_votes) >=
-                    COALESCE(fn_regime_param_num(p_society_id, 'poll_majority_pct', CURRENT_DATE), 51) / 100.0 *
+                    COALESCE(fn_regime_param_num(p_society_id, 'poll_majority_pct', fn_today_ist()), 51) / 100.0 *
                     NULLIF((SELECT COUNT(*) FROM board_election_votes), 0)
            END AS won
     FROM board_candidates bc
@@ -21246,7 +21265,7 @@ CREATE TABLE committee_offices (
     evidence_file VARCHAR(255),
     evidence_hash VARCHAR(64),
     user_id INT REFERENCES users (id),
-    term_start DATE NOT NULL DEFAULT CURRENT_DATE,
+    term_start DATE NOT NULL DEFAULT fn_today_ist(),
     term_end DATE,
     elected_via_poll_id INT REFERENCES polls (id),
     resolution_ref VARCHAR(255),
@@ -21319,7 +21338,7 @@ $$;
 -- bye-law 7 arrears (fn_get_standing.ineligible_stand), tested on the term's start date.
 CREATE OR REPLACE FUNCTION fn_appoint_office_bearer(
     p_society_id INT, p_apartment_id INT, p_office_code VARCHAR, p_holder_name VARCHAR, p_user_id INT,
-    p_term_start DATE DEFAULT CURRENT_DATE, p_term_end DATE DEFAULT NULL,
+    p_term_start DATE DEFAULT fn_today_ist(), p_term_end DATE DEFAULT NULL,
     p_resolution_ref VARCHAR DEFAULT NULL, p_poll_id INT DEFAULT NULL, p_appointed_by INT DEFAULT NULL)
 RETURNS INT LANGUAGE plpgsql AS $$
 DECLARE
@@ -21365,13 +21384,13 @@ BEGIN
     UPDATE committee_offices
        SET status = 'ended', ended_at = NOW(), ended_reason = p_reason,
            -- never before the term began (an office ended before its start date, or on its first day)
-           term_end = GREATEST(term_start, LEAST(COALESCE(term_end, CURRENT_DATE), CURRENT_DATE))
+           term_end = GREATEST(term_start, LEAST(COALESCE(term_end, fn_today_ist()), fn_today_ist()))
      WHERE id = p_office_id AND society_id = p_society_id AND status = 'active';
     RETURN FOUND;
 END $$;
 
 -- The managing committee today, with each flat's standing: can it vote, stand, be given a NOC, and may the holder sign.
-CREATE OR REPLACE FUNCTION fn_committee_current(p_society_id INT, p_asof DATE DEFAULT CURRENT_DATE)
+CREATE OR REPLACE FUNCTION fn_committee_current(p_society_id INT, p_asof DATE DEFAULT fn_today_ist())
 RETURNS TABLE (office_id INT, office_code VARCHAR, flat_number VARCHAR, holder_name VARCHAR, user_id INT,
                term_start DATE, term_end DATE, dues_outstanding NUMERIC, loan_outstanding NUMERIC,
                ineligible_vote BOOLEAN, ineligible_stand BOOLEAN, noc_blocked BOOLEAN, can_sign BOOLEAN)
@@ -22998,8 +23017,8 @@ RETURNS BOOLEAN LANGUAGE sql STABLE AS $$
                    AND u.role = 'admin' AND u.linked_id = p_apartment_id)
         OR EXISTS (SELECT 1 FROM committee_offices o
                     WHERE o.society_id = p_society_id AND o.user_id = p_user_id AND o.apartment_id = p_apartment_id
-                      AND o.status = 'active' AND o.term_start <= CURRENT_DATE
-                      AND (o.term_end IS NULL OR o.term_end >= CURRENT_DATE)
+                      AND o.status = 'active' AND o.term_start <= fn_today_ist()
+                      AND (o.term_end IS NULL OR o.term_end >= fn_today_ist())
                       AND o.office_code IN ('president', 'vice_president', 'secretary', 'joint_secretary', 'treasurer'))
     )
 $$;
@@ -23048,7 +23067,7 @@ BEGIN
         SELECT COUNT(*) INTO v_eligible
           FROM committee_offices o JOIN users u ON u.id = o.user_id AND u.active
          WHERE o.society_id = p_society_id AND o.status = 'active'
-           AND o.term_start <= CURRENT_DATE AND (o.term_end IS NULL OR o.term_end >= CURRENT_DATE)
+           AND o.term_start <= fn_today_ist() AND (o.term_end IS NULL OR o.term_end >= fn_today_ist())
            AND o.user_id IS DISTINCT FROM p_creator
            AND ((v_coffice IS NULL AND o.office_code IN ('treasurer', 'secretary', 'joint_secretary'))
              OR (v_coffice IS NOT NULL AND o.office_code IN ('secretary', 'joint_secretary')));
@@ -26275,10 +26294,15 @@ CREATE TABLE committee_absences (
     reason         TEXT NOT NULL,
     resolution_ref VARCHAR(255),
     declared_by    INT REFERENCES users (id),
+    user_id        INT REFERENCES users (id) ON DELETE CASCADE,   -- set for a person's own In-office / Leave switch
+    source         VARCHAR(10) NOT NULL DEFAULT 'declared' CHECK (source IN ('declared', 'self')),
     created_at     TIMESTAMP NOT NULL DEFAULT NOW(),
     CONSTRAINT ck_committee_absence_dates CHECK (end_date IS NULL OR end_date >= start_date)
 );
 CREATE INDEX idx_committee_absences_lookup ON committee_absences (society_id, office_code, start_date);
+-- one open self-declared leave per person per office (the avatar-menu switch is idempotent)
+CREATE UNIQUE INDEX uq_committee_absence_self_open ON committee_absences (society_id, office_code, user_id)
+    WHERE source = 'self' AND end_date IS NULL;
 
 -- A reversal of a receipt or expense is a REQUEST that a checker approves. Nothing is deleted: a confirmed entry is
 -- reversed by a contra journal (kind 'contra'), a pending one is voided (kind 'void').
@@ -26367,7 +26391,7 @@ CREATE OR REPLACE FUNCTION fn_mc_core_of(p_offices TEXT[]) RETURNS TEXT[] LANGUA
 $$;
 
 -- Enforcement starts when any Core seat is filled.
-CREATE OR REPLACE FUNCTION fn_mc_enforced(p_society_id INT, p_asof DATE DEFAULT CURRENT_DATE) RETURNS BOOLEAN
+CREATE OR REPLACE FUNCTION fn_mc_enforced(p_society_id INT, p_asof DATE DEFAULT fn_today_ist()) RETURNS BOOLEAN
 LANGUAGE sql STABLE AS $$
     SELECT EXISTS (SELECT 1 FROM committee_offices o
                     WHERE o.society_id = p_society_id AND o.status = 'active'
@@ -26376,7 +26400,7 @@ LANGUAGE sql STABLE AS $$
 $$;
 
 -- Offices whose holder cannot act today: seat vacant, or a declared absence covers the date.
-CREATE OR REPLACE FUNCTION fn_mc_absent_offices(p_society_id INT, p_asof DATE DEFAULT CURRENT_DATE) RETURNS TEXT[]
+CREATE OR REPLACE FUNCTION fn_mc_absent_offices(p_society_id INT, p_asof DATE DEFAULT fn_today_ist()) RETURNS TEXT[]
 LANGUAGE sql STABLE AS $$
     SELECT COALESCE(array_agg(DISTINCT x.c), ARRAY[]::TEXT[]) FROM (
         SELECT c FROM unnest(ARRAY['president', 'vice_president', 'secretary', 'joint_secretary', 'treasurer',
@@ -26387,32 +26411,96 @@ LANGUAGE sql STABLE AS $$
         UNION
         SELECT a.office_code FROM committee_absences a
          WHERE a.society_id = p_society_id AND a.start_date <= p_asof AND (a.end_date IS NULL OR a.end_date >= p_asof)
+           AND (a.user_id IS NULL   -- declared for the whole office; a person's own leave counts only when no other
+                                    -- holder of that office is in (two Working Committee members: one leave is not an absence)
+                OR NOT EXISTS (SELECT 1 FROM committee_offices o
+                                WHERE o.society_id = a.society_id AND o.office_code = a.office_code AND o.status = 'active'
+                                  AND o.term_start <= p_asof AND (o.term_end IS NULL OR o.term_end >= p_asof)
+                                  AND NOT EXISTS (SELECT 1 FROM committee_absences b
+                                                   WHERE b.society_id = o.society_id AND b.office_code = o.office_code
+                                                     AND b.user_id = o.user_id AND b.start_date <= p_asof
+                                                     AND (b.end_date IS NULL OR b.end_date >= p_asof))))
     ) x
 $$;
 
--- The seats a login may act under today: its own; the principal's for a deputy whose principal is absent; and the
--- President's for the society's own admin login (no seat of its own) once a President is seated.
-CREATE OR REPLACE FUNCTION fn_mc_effective_offices(p_society_id INT, p_user_id INT, p_asof DATE DEFAULT CURRENT_DATE)
+-- In office / On leave: every committee bearer (any seat, including deputies and Working Committee members) can switch
+-- their own seats on or off leave from the avatar menu. While a Core principal is on leave the Vice-President /
+-- Joint Secretary stands in (fn_mc_effective_offices). Switching back the same day removes the row; later, the row is
+-- closed the day before so the history of leave stays.
+CREATE OR REPLACE FUNCTION fn_committee_on_leave(p_society_id INT, p_user_id INT) RETURNS BOOLEAN
+LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (SELECT 1 FROM committee_absences a
+                    WHERE a.society_id = p_society_id AND a.user_id = p_user_id AND a.source = 'self'
+                      AND a.start_date <= fn_today_ist() AND (a.end_date IS NULL OR a.end_date >= fn_today_ist()))
+$$;
+
+CREATE OR REPLACE FUNCTION fn_committee_set_leave(p_society_id INT, p_user_id INT, p_on_leave BOOLEAN)
+RETURNS TABLE (ok BOOLEAN, msg TEXT, on_leave BOOLEAN) LANGUAGE plpgsql AS $$
+DECLARE
+    v_today DATE := fn_today_ist();
+    v_seats INT;
+BEGIN
+    SELECT COUNT(*) INTO v_seats FROM committee_offices o
+     WHERE o.society_id = p_society_id AND o.user_id = p_user_id AND o.status = 'active'
+       AND o.term_start <= v_today AND (o.term_end IS NULL OR o.term_end >= v_today);
+    IF v_seats = 0 THEN
+        RETURN QUERY SELECT FALSE, 'You hold no committee office today'::TEXT, FALSE;
+        RETURN;
+    END IF;
+    IF p_on_leave THEN
+        INSERT INTO committee_absences (society_id, office_code, start_date, end_date, reason, declared_by, user_id, source)
+        SELECT p_society_id, o.office_code, v_today, NULL, 'On leave (set by the office-bearer, avatar menu)',
+               p_user_id, p_user_id, 'self'
+          FROM committee_offices o
+         WHERE o.society_id = p_society_id AND o.user_id = p_user_id AND o.status = 'active'
+           AND o.term_start <= v_today AND (o.term_end IS NULL OR o.term_end >= v_today)
+        ON CONFLICT (society_id, office_code, user_id) WHERE source = 'self' AND end_date IS NULL DO NOTHING;
+        RETURN QUERY SELECT TRUE, 'You are on leave. Your deputy may act for you.'::TEXT, TRUE;
+    ELSE
+        DELETE FROM committee_absences a
+         WHERE a.society_id = p_society_id AND a.user_id = p_user_id AND a.source = 'self'
+           AND a.end_date IS NULL AND a.start_date >= v_today;
+        UPDATE committee_absences a SET end_date = v_today - 1
+         WHERE a.society_id = p_society_id AND a.user_id = p_user_id AND a.source = 'self' AND a.end_date IS NULL;
+        RETURN QUERY SELECT TRUE, 'You are back in office.'::TEXT, FALSE;
+    END IF;
+END;
+$$;
+
+-- The seats a login may act under today: its own, EXCEPT a seat the holder has on leave (their own In office / On leave
+-- switch, or an absence declared for the whole office): an absent person cannot sign; the principal's seat for a deputy
+-- whose principal is absent (the deputy must be in office himself); and the President's for the society's own admin
+-- login (no seat of its own) once a President is seated AND not on leave.
+CREATE OR REPLACE FUNCTION fn_mc_effective_offices(p_society_id INT, p_user_id INT, p_asof DATE DEFAULT fn_today_ist())
 RETURNS TEXT[] LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    v_held TEXT[];
-    v_abs  TEXT[];
-    v_out  TEXT[];
+    v_held  TEXT[];
+    v_leave TEXT[];
+    v_act   TEXT[];
+    v_abs   TEXT[];
+    v_out   TEXT[];
 BEGIN
     IF p_user_id IS NULL THEN RETURN ARRAY[]::TEXT[]; END IF;
     SELECT COALESCE(array_agg(DISTINCT o.office_code), ARRAY[]::TEXT[]) INTO v_held
       FROM committee_offices o
      WHERE o.society_id = p_society_id AND o.user_id = p_user_id AND o.status = 'active'
        AND o.term_start <= p_asof AND (o.term_end IS NULL OR o.term_end >= p_asof);
+    -- seats of this person that are on leave: their own leave, or an absence declared for the office as a whole
+    SELECT COALESCE(array_agg(DISTINCT a.office_code), ARRAY[]::TEXT[]) INTO v_leave
+      FROM committee_absences a
+     WHERE a.society_id = p_society_id AND a.office_code = ANY (v_held)
+       AND a.start_date <= p_asof AND (a.end_date IS NULL OR a.end_date >= p_asof)
+       AND (a.user_id IS NULL OR a.user_id = p_user_id);
+    v_act := ARRAY(SELECT unnest(v_held) EXCEPT SELECT unnest(v_leave));
     v_abs := fn_mc_absent_offices(p_society_id, p_asof);
-    v_out := v_held;
-    IF 'vice_president' = ANY (v_held) AND 'president' = ANY (v_abs) AND NOT ('president' = ANY (v_held)) THEN
+    v_out := v_act;
+    IF 'vice_president' = ANY (v_act) AND 'president' = ANY (v_abs) AND NOT ('president' = ANY (v_act)) THEN
         v_out := array_append(v_out, 'president');
     END IF;
-    IF 'joint_secretary' = ANY (v_held) AND 'secretary' = ANY (v_abs) AND NOT ('secretary' = ANY (v_held)) THEN
+    IF 'joint_secretary' = ANY (v_act) AND 'secretary' = ANY (v_abs) AND NOT ('secretary' = ANY (v_act)) THEN
         v_out := array_append(v_out, 'secretary');
     END IF;
-    IF cardinality(v_held) = 0
+    IF cardinality(v_held) = 0 AND NOT ('president' = ANY (v_abs))
        AND EXISTS (SELECT 1 FROM users u WHERE u.id = p_user_id AND u.society_id = p_society_id AND u.role = 'admin'
                       AND u.linked_id IS NULL AND NOT u.is_master_admin)
        AND EXISTS (SELECT 1 FROM committee_offices o
@@ -26496,12 +26584,12 @@ BEGIN
     SELECT COALESCE(array_agg(DISTINCT s), ARRAY[]::TEXT[]) INTO v_seats FROM (
         SELECT o.office_code AS s FROM committee_offices o
          WHERE o.society_id = p_society_id AND o.status = 'active' AND o.office_code IN ('president', 'secretary', 'treasurer')
-           AND o.term_start <= CURRENT_DATE AND (o.term_end IS NULL OR o.term_end >= CURRENT_DATE)
+           AND o.term_start <= fn_today_ist() AND (o.term_end IS NULL OR o.term_end >= fn_today_ist())
         UNION
         SELECT CASE o.office_code WHEN 'vice_president' THEN 'president' ELSE 'secretary' END
           FROM committee_offices o
          WHERE o.society_id = p_society_id AND o.status = 'active' AND o.office_code IN ('vice_president', 'joint_secretary')
-           AND o.term_start <= CURRENT_DATE AND (o.term_end IS NULL OR o.term_end >= CURRENT_DATE)
+           AND o.term_start <= fn_today_ist() AND (o.term_end IS NULL OR o.term_end >= fn_today_ist())
            AND (CASE o.office_code WHEN 'vice_president' THEN 'president' ELSE 'secretary' END) = ANY (v_abs)
     ) q;
     RETURN cardinality(ARRAY(SELECT unnest(v_seats) EXCEPT

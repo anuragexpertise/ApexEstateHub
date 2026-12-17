@@ -522,6 +522,14 @@
     "callback:itc_callbacks.py::_reverse": {
       "classification": "legacy-gated"
     },
+    "callback:leave_callbacks.py::set_leave": {
+      "classification": "legacy-gated",
+      "reason": "Session-guarded (@require_session). Sets the signed-in login's OWN committee seats on or off leave (fn_committee_set_leave); identity and society come from the server session and the database refuses a login that holds no office today. A person can only affect their own seats; leave lets a deputy stand in but grants nothing by itself. Not 'action' because it needs no capability beyond holding the seat."
+    },
+    "callback:leave_callbacks.py::show_leave_menu": {
+      "classification": "exempt",
+      "reason": "Session-guarded (@require_session). Shows the avatar-menu In office / On leave switch only to a login that holds a committee office today and reports that login's own leave state; identity comes from the server session. Writes nothing."
+    },
     "callback:list_inspector_callbacks.py::export_list_sql": {
       "classification": "exempt",
       "reason": "Echoes the caller's own submitted text back as a file download; reads no server data; reviewed RWA3 PR5."

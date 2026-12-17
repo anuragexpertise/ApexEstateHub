@@ -476,6 +476,21 @@ def _header() -> html.Header:
                             "cursor": "pointer",
                         },
                     ),
+                    # Avatar menu for committee bearers: In office / On leave (hidden for everybody else;
+                    # shown and set by leave_callbacks.py from the server-side session).
+                    html.Div([
+                        html.Span("\u25be", id="hdr-menu-caret", n_clicks=0, role="button",
+                                  title="My status (In office / On leave)",
+                                  style={"cursor": "pointer", "marginLeft": "4px", "fontSize": "13px"}),
+                        dbc.Popover(
+                            dbc.PopoverBody([
+                                html.Div("My committee status", style={"fontSize": "11px", "opacity": ".7"}),
+                                dbc.Switch(id="hdr-leave-switch", value=True, label="In office"),
+                                html.Small(id="hdr-leave-msg", style={"fontSize": "11px"}),
+                            ]),
+                            target="hdr-menu-caret", trigger="legacy", placement="bottom-end",
+                        ),
+                    ], id="hdr-office-menu", style={"display": "none"}),
                 ],
                 style={"display": "flex", "alignItems": "center",
                        "justifyContent": "flex-end", "flex": "1"},

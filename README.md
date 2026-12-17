@@ -1354,9 +1354,19 @@ If the primary checker's role is not filled (no Accountant, no Supervisor) the s
   - Payables, fund withdrawals, asset / deposit disposals and event tickets keep their own approval rules on purpose.
   - The password is checked by the application; the database only enforces that a fresh one-use proof exists.
   - SoD covers the three vendor steps only; other steps (e.g. an approval-ladder signature) are not logged.
-  - Committee-poll and Admin-landing dates use different clocks in places (database `CURRENT_DATE` vs India time).
-  - A committee poll gives one vote per flat; the admin login can see it but not vote; a deputy (Vice-President / Joint
-    Secretary) does not get the Admin-first landing.
+  - **Deliberate:** a committee poll gives one vote per flat (two members from one flat share a vote and the voter sees a
+    conflict-of-interest warning); the admin login can see such a poll but not vote; a deputy (Vice-President / Joint Secretary)
+    standing in for a principal does not get the Admin-first landing.
+  - Leave stops maker-checker signing only: a person on leave can still vote in a poll and sign a document in the signature panel.
+
+- **In office / On leave** (17 Dec 2026): every committee bearer (all six offices) has a switch in the avatar menu (the ▾ beside the
+  avatar). On leave marks their own seats absent (`committee_absences`, `source = 'self'`) so the Vice-President / Joint Secretary
+  can stand in; Core officers and the admin login can still declare an absence for someone else (`declare_absence`). **A person on
+  leave (or declared absent) cannot check or sign**: their seat is dropped from `fn_mc_effective_offices` / `Actor.on_leave`, the admin
+  login does not stand in as President while the President is away, and a deputy who is also on leave does not stand in. Two
+  Working Committee members: one leave is not an absence of the office.
+- **Dates are India time.** `fn_today_ist()` replaces `CURRENT_DATE` in committee terms, committee polls and the maker-checker
+  functions, so the result no longer depends on the database session timezone (Aiven may refuse to set it).
 
 Upgrading a live database: `python database/alter_database.py --upsert --dry-run`, then `--upsert`, then
 `python database/app_role.py --apply`.

@@ -804,8 +804,8 @@ def get_verifier_targets(society_id, officer_only=False, exclude_user_id=None):
         if officer_only:
             rows = db._execute(
                 "SELECT DISTINCT o.user_id AS id FROM committee_offices o JOIN users u ON u.id = o.user_id AND u.active "
-                "WHERE o.society_id = :sid AND o.status = 'active' AND o.term_start <= CURRENT_DATE "
-                "AND (o.term_end IS NULL OR o.term_end >= CURRENT_DATE) "
+                "WHERE o.society_id = :sid AND o.status = 'active' AND o.term_start <= (NOW() AT TIME ZONE 'Asia/Kolkata')::date "
+                "AND (o.term_end IS NULL OR o.term_end >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date) "
                 "AND o.office_code IN ('treasurer', 'secretary', 'joint_secretary') AND o.user_id IS NOT NULL",
                 {"sid": society_id}, fetch_all=True) or []
             ids = [r["id"] for r in rows]

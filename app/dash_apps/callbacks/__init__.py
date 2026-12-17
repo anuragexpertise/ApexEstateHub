@@ -27,6 +27,7 @@ def register_callbacks(app):
         "shell_callbacks",            # 1. Shell FIRST
         "login_callbacks",            # 2. Login
         "portal_callbacks",           # 2b. Owner / Admin portal choice and switch for office-bearers
+        "leave_callbacks",            # 2c. Avatar menu: In office / On leave for committee bearers
         "drilldown_callbacks",        # 3. Drilldown
         "patrol_map_callbacks",       
         "card_catalogue_callbacks",   # 4. Card catalogue

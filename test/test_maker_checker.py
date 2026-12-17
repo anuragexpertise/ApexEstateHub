@@ -263,3 +263,45 @@ def test_stale_never_lets_the_makers_own_seat_sign_a_two_signee_rule():
     pres = Actor(50, None, frozenset({mc.PRESIDENT}))
     pres_admin = Actor(51, None, frozenset({mc.PRESIDENT}), society_admin=True)
     assert mc.may_check(mc.FINANCIAL, mc.EXPENSE, mc.REVERSE, pres, pres_admin, stale=True) is False
+
+
+# ── a person on leave cannot sign ────────────────────────────────────────────
+def test_a_president_on_leave_cannot_check_but_the_vice_president_can():
+    away = Actor(5, mc.OWNER, frozenset({mc.PRESIDENT}), on_leave=frozenset({mc.PRESIDENT}))
+    absent = frozenset({mc.PRESIDENT})                       # the office is absent while its only holder is on leave
+    assert not mc.may_check(F, mc.RECEIPT, mc.CREATE, ACC, away, absent=absent)
+    assert mc.may_check(F, mc.RECEIPT, mc.CREATE, ACC, VP, absent=absent)
+    assert not mc.may_check(F, mc.RECEIPT, mc.CREATE, ACC, away)          # on leave: no seat even if called
+
+
+def test_on_leave_alone_removes_the_seat_even_without_the_absent_set():
+    away = Actor(5, mc.OWNER, frozenset({mc.PRESIDENT}), on_leave=frozenset({mc.PRESIDENT}))
+    assert mc.effective_offices(away.offices, frozenset(), away.on_leave) == frozenset()
+    assert not mc.is_core(away)
+
+
+def test_one_of_two_working_members_on_leave_loses_only_their_own_seat():
+    away = Actor(8, mc.OWNER, frozenset({mc.WORKING_MEMBER}), on_leave=frozenset({mc.WORKING_MEMBER}))
+    other = A(9, mc.OWNER, mc.WORKING_MEMBER)
+    assert mc.effective_offices(away.offices, frozenset(), away.on_leave) == frozenset()
+    assert mc.effective_offices(other.offices, frozenset()) == frozenset({mc.WORKING_MEMBER})
+
+
+def test_a_deputy_who_is_himself_on_leave_does_not_stand_in():
+    vp_away = Actor(6, mc.OWNER, frozenset({mc.VICE_PRESIDENT}), on_leave=frozenset({mc.VICE_PRESIDENT}))
+    assert mc.effective_offices(vp_away.offices, frozenset({mc.PRESIDENT}), vp_away.on_leave) == frozenset()
+
+
+def test_the_admin_login_does_not_become_president_while_the_president_is_on_leave():
+    admin = Actor(20, None, frozenset(), society_admin=True)
+    assert mc.PRESIDENT in mc._eff(admin, frozenset())
+    assert mc.PRESIDENT not in mc._eff(admin, frozenset({mc.PRESIDENT}))
+
+
+def test_quorum_counts_neither_an_absent_principal_nor_an_absent_deputy():
+    # President on leave, Vice-President present: seats = Secretary, Treasurer, President (via VP) minus the maker's own
+    assert mc.signee_seats_available(ACC, {mc.PRESIDENT, mc.SECRETARY, mc.TREASURER, mc.VICE_PRESIDENT},
+                                     absent=frozenset({mc.PRESIDENT}), needed=3)
+    # ...but with the Vice-President on leave too nobody stands in for the President
+    assert not mc.signee_seats_available(ACC, {mc.PRESIDENT, mc.SECRETARY, mc.TREASURER, mc.VICE_PRESIDENT},
+                                         absent=frozenset({mc.PRESIDENT, mc.VICE_PRESIDENT}), needed=3)

@@ -160,5 +160,74 @@ const p2 = (await one(`INSERT INTO payables (society_id,entity_id,role,amount,st
 await db.query(`UPDATE payables SET status='verified', confirmed_by=$1 WHERE id=$2`, [tre, p2]);
 ok((await q(`SELECT * FROM fn_sod_conflicts($1,false)`, [S])).filter(r=>r.conflict_vendor===v2).length===0, 'three different people: no conflict');
 ok((await q(`SELECT * FROM fn_sod_conflicts($1,true)`, [S])).filter(r=>r.conflict_vendor===v2).length===0, 'and none under the strict rule either');
+
+// ── IST date, In office / On leave, committee-poll conflict warning ──
+ok((await one(`SELECT fn_today_ist() = (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS t`)).t, 'fn_today_ist is today in India');
+// a term that starts "today IST" counts even when the session clock (UTC) is still on yesterday
+await db.exec(`SET timezone = 'UTC'`);
+const wm = await usr('wm@x','apartment',a4);
+await db.query(`INSERT INTO committee_offices (society_id,apartment_id,office_code,holder_name,user_id,status,term_start) VALUES ($1,$2,'working_committee_member','wm',$3,'active',fn_today_ist())`, [S,a4,wm]);
+ok((await one(`SELECT fn_poll_visible_to($1,$2) v`, [pid, wm])).v, 'term starting today (IST) is seated even in a UTC session');
+await db.exec(`SET timezone = 'Asia/Kolkata'`);
+
+// leave: President on leave -> Vice-President stands in as President; back in office -> not
+const presU = (await one(`SELECT user_id FROM committee_offices WHERE office_code='president'`)).user_id;
+const vpu = await usr('vp@x','apartment',a4);
+await db.query(`INSERT INTO committee_offices (society_id,apartment_id,office_code,holder_name,user_id,status,term_start) VALUES ($1,$2,'vice_president','vp',$3,'active',CURRENT_DATE - 30)`, [S,a4,vpu]);
+const eff = async (u) => (await one(`SELECT fn_mc_effective_offices($1,$2) o`, [S,u])).o;
+ok(!(await eff(vpu)).includes('president'), 'VP is an ordinary member while the President is in office');
+ok(!(await one(`SELECT fn_committee_on_leave($1,$2) l`, [S,presU])).l, 'President starts in office');
+const l1 = await one(`SELECT * FROM fn_committee_set_leave($1,$2,true)`, [S,presU]);
+ok(l1.ok && l1.on_leave, 'President switches to Leave');
+ok((await one(`SELECT fn_committee_on_leave($1,$2) l`, [S,presU])).l, 'on leave is reported');
+ok((await eff(vpu)).includes('president'), 'VP stands in for the President on leave');
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,true)`, [S,presU]);
+ok((await one(`SELECT COUNT(*)::int c FROM committee_absences WHERE user_id=$1 AND source='self'`, [presU])).c === 1, 'switching Leave twice keeps one row');
+const l2 = await one(`SELECT * FROM fn_committee_set_leave($1,$2,false)`, [S,presU]);
+ok(l2.ok && !l2.on_leave, 'President is back in office');
+ok(!(await eff(vpu)).includes('president'), 'VP no longer stands in');
+ok((await one(`SELECT COUNT(*)::int c FROM committee_absences WHERE user_id=$1`, [presU])).c === 0, 'same-day leave leaves no row');
+// leave that began on an earlier day is closed yesterday, not deleted
+await db.query(`INSERT INTO committee_absences (society_id,office_code,start_date,reason,declared_by,user_id,source) VALUES ($1,'president',CURRENT_DATE-3,'x',$2,$2,'self')`, [S,presU]);
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,false)`, [S,presU]);
+ok((await one(`SELECT end_date = CURRENT_DATE-1 AS e FROM committee_absences WHERE user_id=$1`, [presU])).e, 'earlier leave is closed the day before, history kept');
+ok(!(await one(`SELECT * FROM fn_committee_set_leave($1,$2,true)`, [S,owner])).ok, 'a login with no seat cannot set leave');
+// two Working Committee members: one on leave is not an absence of the office
+const wm2 = await usr('wm2@x','apartment',a3);
+await db.query(`INSERT INTO committee_offices (society_id,apartment_id,office_code,holder_name,user_id,status,term_start) VALUES ($1,$2,'working_committee_member','wm2',$3,'active',CURRENT_DATE - 30)`, [S,a3,wm2]);
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,true)`, [S,wm]);
+ok(!(await one(`SELECT fn_mc_absent_offices($1) a`, [S])).a.includes('working_committee_member'), 'one of two members on leave: office not absent');
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,true)`, [S,wm2]);
+ok((await one(`SELECT fn_mc_absent_offices($1) a`, [S])).a.includes('working_committee_member'), 'both on leave: office absent');
+
+// committee poll, one vote per flat: a second sitting member in the voter's flat -> warning, vote still counted
+const pid2 = (await one(`SELECT fn_create_poll($1::int,'Board vote 2'::varchar,'d'::text,2::smallint,'Yes','No',NULL,NULL,NULL,(NOW()+interval '2 days')::timestamp,'committee','apartment') id`, [S])).id;
+const vA = await one(`SELECT * FROM fn_cast_vote($1,$2,$3,1::smallint)`, [pid2, wm, S]);   // flat A4 shared with the Vice-President
+ok(vA.success && /conflict of interest/i.test(vA.message), 'shared flat: vote counted with a conflict-of-interest warning: ' + vA.message);
+
+// ── a person on leave cannot sign ──
+const chk = async (maker, checker) => (await one(`SELECT fn_mc_check_error($1,$2,$3,'financial','receipt','create') e`, [S, maker, checker])).e;
+const admin0 = await usr('admin0@x','admin',null);                       // the society's own admin login: no seat, is the President
+ok((await chk(acct, presU)) === null, 'in office: the President may check an accountant receipt');
+ok((await eff(admin0)).includes('president'), 'in office: the admin login holds the President seat');
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,true)`, [S,presU]);
+ok((await eff(presU)).length === 0, 'on leave: the President has no seat to act under');
+ok((await chk(acct, presU)) !== null, 'on leave: the President cannot check: ' + (await chk(acct, presU)));
+ok((await chk(acct, tre)) === null, 'on leave: the Treasurer still can');
+ok(!(await eff(admin0)).includes('president'), 'on leave: the admin login does not become President either');
+ok((await chk(acct, admin0)) !== null, 'on leave: the admin login cannot check as President');
+ok((await eff(vpu)).includes('president'), 'on leave: the Vice-President stands in');
+ok((await chk(acct, vpu)) === null, 'on leave: the Vice-President may check');
+ok((await one(`SELECT fn_mc_maker_class($1,$2) c`, [S, presU])).c !== 'core_officer', 'on leave: not a Core maker either');
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,true)`, [S,vpu]);
+ok((await eff(vpu)).length === 0, 'Vice-President on leave too: nobody stands in');
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,false)`, [S,vpu]);
+// an absence declared for the whole office (declare_absence) removes the holder's seat as well
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,false)`, [S,presU]);
+ok((await chk(acct, presU)) === null, 'back in office: the President checks again');
+await db.query(`INSERT INTO committee_absences (society_id,office_code,start_date,reason,declared_by) VALUES ($1,'treasurer',CURRENT_DATE,'declared by the Secretary',$2)`, [S,sec]);
+ok((await eff(tre)).length === 0, 'an absence declared for the office removes the holder seat');
+ok((await chk(acct, tre)) !== null, 'declared-absent Treasurer cannot check');
+await db.query(`DELETE FROM committee_absences WHERE office_code='treasurer'`);
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails?1:0);
