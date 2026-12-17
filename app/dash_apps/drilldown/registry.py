@@ -551,6 +551,8 @@ DRILLDOWN_MAP: dict = {
         "todo_reject": {"target": "form_todo_reject",
                         "prefill": {"task_key": "task_key", "ref_type": "ref_type", "ref_id": "ref_id",
                                     "title": "title", "detail": "detail"}},
+        "todo_check_decide": {"target": "form_check_decide",
+                              "prefill": {"task_key": "task_key", "title": "title", "detail": "detail"}},
         "todo_submit_handover": {"target": "form_cash_handover_new",
                                  "prefill": {"shift_date": "ref_id", "detail": "detail", "title": "title"}},
     }},

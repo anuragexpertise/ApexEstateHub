@@ -341,7 +341,37 @@ def _resolve_entity_singular(id_dict):
         return "vendor_pass"
     return to_singular(raw)
 
+_REVERSIBLE = ("receipts", "expenses")
+
+
+def _may_start_reversal(entity, pk, sid) -> bool:
+    """Who may start a reversal from the list: admin, accountant (any entry of the society) and an owner / guard for
+    the receipts they themselves made. The database (fn_mc_reversal_gate) still decides who may CHECK it."""
+    role = get_current_user_role()
+    if role in ("admin", "accountant"):
+        return True
+    if entity == "receipts" and role in ("apartment", "security"):
+        return _caller_may_see_receipt(pk, sid)
+    return False
+
+
+def _open_reverse_form(entity, pk, sid, store, auth):
+    """The list's cancel button opens a reason box; nothing is cancelled until the form is submitted."""
+    if not _may_start_reversal(entity, pk, sid):
+        return (store, html.Div("", style={"display": "none"}), [], {"display": "none"},
+                {"_toast": {"type": "error", "message": "You cannot reverse this entry"}})
+    label = "receipt" if entity == "receipts" else "expense"
+    store = nav_state.navigate_to(store, "form_reverse_entry", f"Reverse {label} #{pk}",
+                                  prefill={"target": entity, "target_pk": pk, "detail": f"{label.title()} #{pk}"},
+                                  entity_pk=pk)
+    store["refresh"] = False
+    content, bc, _err = _render_current(store, auth)
+    return store, content, bc, {"display": "none"}, no_update
+
+
 def _handle_list_delete(entity, pk, sid, store, auth):
+    if entity in _REVERSIBLE:
+        return _open_reverse_form(entity, pk, sid, store, auth)
     if not _require_admin(auth):
         store["refresh"] = False
         return (
@@ -2215,6 +2245,8 @@ def register_drilldown_callbacks(app):
             "pay_due": {"admin", "apartment"}, "pay_dues": {"admin", "apartment"},
             "pay_due_bg": {"admin", "apartment"}, "pay_due_selective": {"admin", "apartment"},
             "todo_reject": {"admin", "apartment"}, "cash_handover": {"security"},
+            "reverse_entry": {"admin", "accountant", "apartment", "security"},
+            "check_decide": {"admin", "accountant", "supervisor", "apartment", "security"},
             "verify_receivable_amt": {"admin"}, "reject_receivable_amt": {"admin"},
             "asset_dispose": {"admin"}, "asset_dispose_new": {"admin"},
             "deposit": {"admin"}, "deposit_new": {"admin"},
@@ -3628,6 +3660,10 @@ def _render_card(
             return renderers.render_todo_reject_card(prefill)
         if card_id == "form_cash_handover_new":
             return renderers.render_cash_handover_card(prefill)
+        if card_id == "form_reverse_entry":
+            return renderers.render_reverse_entry_card(prefill)
+        if card_id == "form_check_decide":
+            return renderers.render_check_decide_card(prefill)
 
         # ── Verify Receivable — amount-entry form (not schema-driven) ────────
         if card_id == "form_verify_receivable":
@@ -4414,6 +4450,10 @@ def _save_entity_impl(entity, card_id, data):
             return _save_todo_reject(db, data, sid)
         if entity == "cash_handover":
             return _save_cash_handover(db, data, sid)
+        if entity == "reverse_entry":
+            return _save_reverse_entry(db, data, sid)
+        if entity == "check_decide":
+            return _save_check_decide(db, data, sid)
         if entity in ("asset_dispose", "asset_dispose_new"):
             return _save_asset_dispose(db, data, sid)
         if entity in ("deposit", "deposit_new"):
@@ -5402,6 +5442,71 @@ def _save_todo_reject(db, d, sid):
     if not msg.startswith("Success"):
         return False, msg.replace("Error: ", "", 1) or "Unable to reject this payment.", None
     return True, "Payment rejected. [[back:2]]", None
+
+
+def _save_reverse_entry(db, d, sid):
+    """Start (or, for a maker whose table row needs no checker, complete) a reversal with a typed reason."""
+    uid = get_current_user_id()
+    sid = get_current_society_id()
+    if not (uid and sid):
+        return False, "No authenticated user — log in again.", None
+    target = str(d.get("target") or "")
+    try:
+        pk = int(d.get("target_pk"))
+    except (TypeError, ValueError):
+        return False, "This entry cannot be reversed.", None
+    if target not in _REVERSIBLE or not _may_start_reversal(target, pk, sid):
+        return False, "You cannot reverse this entry.", None
+    reason = (d.get("reason") or "").strip()
+    if len(reason) < 10:
+        return False, "Give a reason of at least 10 characters", None
+    try:
+        ok, msg = loaders.delete_entity(target, pk, sid, reason)
+    except Exception as e:  # noqa: BLE001
+        return False, error_toast(e, "Unable to start this reversal.")["message"], None
+    invalidate_kpi_cache()
+    return ok, (msg or "Reversal requested") + " [[back:2]]" if ok else (msg or "Unable to reverse this entry."), None
+
+
+def _save_check_decide(db, d, sid):
+    """A checker's signed decision on a To Do 'check' task: a reversal (reversal:<id>) or a non-financial check
+    (check:<id>). The task is re-read for THIS user, so a forged key cannot decide something they may not check."""
+    from app.services import maker_checker_service as mcs
+    uid = get_current_user_id()
+    sid = get_current_society_id()
+    if not (uid and sid):
+        return False, "No authenticated user — log in again.", None
+    task_key = str(d.get("task_key") or "")
+    kind, _, ref = task_key.partition(":")
+    if kind not in ("reversal", "check") or not ref.isdigit():
+        return False, "This task cannot be decided here.", None
+    row = db._execute("SELECT 1 AS ok FROM fn_todo_tasks(%s, %s) t WHERE t.task_key = %s", (sid, uid, task_key),
+                      fetch_one=True)
+    if not row:
+        return False, "This task is no longer waiting for you.", None
+    approve = str(d.get("decision") or "approve") == "approve"
+    reason = (d.get("reason") or "").strip()
+    password = str(d.get("password") or "")
+    try:
+        if kind == "reversal":
+            if approve:
+                ok, msg, run = mcs.approve_reversal(sid, int(ref), uid, password)
+                if ok and run:
+                    done, dmsg = loaders.delete_entity(run[0], run[1], sid, None, signed=True)
+                    msg = dmsg if done else (dmsg or msg)
+                    ok = ok and done
+            else:
+                ok, msg = mcs.reject_reversal(sid, int(ref), uid, reason)
+        else:
+            ok, msg, _st = mcs.decide_check(sid, int(ref), uid, approve, reason, password)
+            if ok and _st == "approved":
+                ran, rmsg = mcs.run_approved_check(sid, int(ref))
+                msg = rmsg or msg
+                ok = ok and ran
+    except Exception as e:  # noqa: BLE001
+        return False, error_toast(e, "Unable to record this decision.")["message"], None
+    invalidate_kpi_cache()
+    return ok, (msg + " [[back:2]]") if ok else msg, None
 
 
 def _save_cash_handover(db, d, sid):

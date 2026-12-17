@@ -683,7 +683,7 @@ def is_any_admin_accepted(concern_id: int, society_id: int) -> bool:
     return bool(row)
 
 
-def close_concern(concern_id: int, society_id: int, closed_by: int | None = None) -> tuple[bool, str]:
+def close_concern(concern_id: int, society_id: int, closed_by: int | None = None, checked: bool = False) -> tuple[bool, str]:
     """CLOSE stage — admin/owner action: close a concern for ALL assignees
     at once. The sync trigger then rolls concerns.status up to 'closed' too.
 
@@ -707,6 +707,19 @@ def close_concern(concern_id: int, society_id: int, closed_by: int | None = None
         return False, "Nobody has been assigned to this concern yet — invite or assign someone first"
     if any((r or {}).get("status") in CLOSE_BLOCKING_STAGES for r in rows):
         return False, "Work is still in progress — every assignee must mark it resolved first"
+    if not checked:
+        # Closing a concern is a non-financial activity: once a Core office is seated the maker/checker table asks for
+        # a check (Supervisor for an owner's closure, Core seats for an officer's). Nothing closes until it is signed.
+        from app.security.audit_context import get_current_user_role
+        from app.services import maker_checker_service as _mcs
+        try:
+            _cid, needs, mc_msg = _mcs.open_check(
+                society_id, closed_by, "concern_close", "concern", concern_id, f"Close concern #{concern_id}",
+                "owner" if get_current_user_role() == "apartment" else None)
+        except Exception as exc:  # noqa: BLE001 - fail closed: no maker/checker row for this login
+            return False, f"This concern cannot be closed by you: {exc}"
+        if needs:
+            return False, mc_msg or "Sent for checking"
     db._execute(
         "UPDATE concerns_assigns SET status='closed', closed_by=%s, updated_at=NOW() "
         "WHERE concern_id=%s AND society_id=%s AND status <> 'closed' RETURNING id",
@@ -1229,8 +1242,9 @@ def _build_list_sql(entity: str, filters: dict, page: int = 1,
 
     # ── POLLS ──────────────────────────────────────────────────────
     if entity == "polls":
-        return ("SELECT * FROM fn_polls_list(%s,%s,%s) LIMIT %s OFFSET %s",
-                (sid, s, filters.get("status"), page_size, offset))
+        from app.security.audit_context import get_current_user_id as _uid
+        return ("SELECT l.* FROM fn_polls_list(%s,%s,%s) l WHERE fn_poll_visible_to(l.id, %s) LIMIT %s OFFSET %s",
+                (sid, s, filters.get("status"), _uid(), page_size, offset))
 
     # ── CONCERNS ────────────────────────────────────────────────────────
     if entity == "concerns":
@@ -1872,12 +1886,13 @@ def load_list(
             # Poll expiration and reminders are now handled securely by the background scheduler
             # initialized in app/__init__.py (app/services/scheduler.py).
             p_status = filters.get("status")
+            from app.security.audit_context import get_current_user_id as _uid
             rows = db._execute(
-                "SELECT * FROM fn_polls_list(%s,%s,%s) LIMIT %s OFFSET %s",
-                (sid, s, p_status, page_size, offset), fetch_all=True,
+                "SELECT l.* FROM fn_polls_list(%s,%s,%s) l WHERE fn_poll_visible_to(l.id, %s) LIMIT %s OFFSET %s",
+                (sid, s, p_status, _uid(), page_size, offset), fetch_all=True,
             ) or []
-            cnt_query = "SELECT COUNT(*) AS n FROM polls WHERE society_id=%s"
-            cnt_params = [sid]
+            cnt_query = "SELECT COUNT(*) AS n FROM polls WHERE society_id=%s AND fn_poll_visible_to(id, %s)"
+            cnt_params = [sid, _uid()]
             if p_status:
                 cnt_query += " AND status=%s"
                 cnt_params.append(p_status)
@@ -2598,6 +2613,11 @@ def load_list(
 # LOAD PROFILE
 # ════════════════════════════════════════════════════════════════════════════
 
+def _current_uid():
+    from app.security.audit_context import get_current_user_id
+    return get_current_user_id()
+
+
 def load_profile(entity_singular: str, pk, society_id=None, user_id=None) -> dict | None:
     try:
         # ── APARTMENT ───────────────────────────────────────────────────
@@ -2701,8 +2721,8 @@ def load_profile(entity_singular: str, pk, society_id=None, user_id=None) -> dic
             # user_id silently substituted society_id as the "user" whose
             # vote to check.
             r = db._execute(
-                "SELECT * FROM fn_get_poll_detail(%s, %s, %s)",
-                (pk, user_id, society_id), fetch_one=True
+                "SELECT * FROM fn_get_poll_detail(%s, %s, %s) d WHERE fn_poll_visible_to(d.id, %s)",
+                (pk, user_id, society_id, user_id or _current_uid()), fetch_one=True
             )
             return dict(r) if r else None
 
@@ -3106,18 +3126,24 @@ def check_noc_eligibility(apartment_id: int) -> dict:
 # DELETE ENTITY
 # ════════════════════════════════════════════════════════════════════════════
 
-def _mcs_reversal_gate(entity_plural, pk, society_id, actor_id, reason):
-    """loaders -> maker_checker_service.reversal_gate, passing 'owner' when the session is in the Owner portal."""
+def _mcs_reversal_gate(entity_plural, pk, society_id, actor_id, reason, signed=False):
+    """loaders -> maker_checker_service.reversal_gate, passing 'owner' when the session is in the Owner portal.
+    A reversal needs a reason typed by the maker (form_reverse_entry); a checker who already signed in To Do
+    (`signed`) reuses the request's stored reason."""
     from app.security.audit_context import get_current_user_role
     from app.services import maker_checker_service as _mcs
-    # The list screen has no reason box yet: record that plainly so the checker sees the request has no stated reason
-    # (the service refuses a reason under 10 characters). A screen that collects one passes it as `reason`.
-    reason = (reason or "").strip() or "Reversal requested from the list screen; no reason was typed"
-    return _mcs.reversal_gate(entity_plural, pk, society_id, actor_id, reason,
+    reason = (reason or "").strip()
+    if signed and not reason:
+        r = _mcs._row("SELECT reason FROM mc_reversal_requests WHERE society_id=%s AND resource_type=%s AND resource_id=%s "
+                      "ORDER BY id DESC LIMIT 1", (society_id, entity_plural, int(pk)))
+        reason = ((r or {}).get("reason") or "").strip()
+    if len(reason) < 10:
+        return False, "Give a reason of at least 10 characters for the reversal"
+    return _mcs.reversal_gate(entity_plural, pk, society_id, actor_id, reason, signed=signed,
                               acting_as="owner" if get_current_user_role() == "apartment" else None)
 
 
-def delete_entity(entity_plural: str, pk, society_id=None, reason: str | None = None) -> tuple[bool, str]:
+def delete_entity(entity_plural: str, pk, society_id=None, reason: str | None = None, signed: bool = False) -> tuple[bool, str]:
     # NOTE (2026-09 bugfix, unrelated to the admin-only created_by/updated_by
     # removal elsewhere in this codebase): apartments, receipts, expenses,
     # receivables, payables, and societies have never had an updated_by
@@ -3168,11 +3194,8 @@ def delete_entity(entity_plural: str, pk, society_id=None, reason: str | None = 
             return True, "Poll deleted"
 
         if entity_plural == "concerns":
-            db._execute(
-                "UPDATE concerns SET status='closed', updated_by=%s WHERE id=%s AND society_id=%s",
-                (_upd_by, pk, society_id),
-            )
-            return True, "Concern closed"
+            # one door for closing a concern, so the maker/checker step cannot be skipped from the list screen
+            return close_concern(int(pk), society_id, closed_by=_upd_by)
 
         if entity_plural == "receipts":
             if society_id is None:
@@ -3199,7 +3222,7 @@ def delete_entity(entity_plural: str, pk, society_id=None, reason: str | None = 
                     return False, lock["m"]
             # Maker / checker: a reversal is a REQUEST a checker approves (database: fn_mc_reversal_gate; the cancel
             # below is refused by trigger unless it is approved). Once approved the checker's click runs it.
-            proceed, gate_msg = _mcs_reversal_gate("receipts", pk, society_id, _upd_by, reason)
+            proceed, gate_msg = _mcs_reversal_gate("receipts", pk, society_id, _upd_by, reason, signed)
             if not proceed:
                 return False, gate_msg
             db._execute(
@@ -3246,7 +3269,7 @@ def delete_entity(entity_plural: str, pk, society_id=None, reason: str | None = 
                     return False, lock["m"]
             # Maker / checker: a reversal is a REQUEST a checker approves (database: fn_mc_reversal_gate; the cancel
             # below is refused by trigger unless it is approved). Once approved the checker's click runs it.
-            proceed, gate_msg = _mcs_reversal_gate("expenses", pk, society_id, _upd_by, reason)
+            proceed, gate_msg = _mcs_reversal_gate("expenses", pk, society_id, _upd_by, reason, signed)
             if not proceed:
                 return False, gate_msg
             db._execute(

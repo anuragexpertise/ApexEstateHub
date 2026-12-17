@@ -157,6 +157,49 @@ def _run_poll_expiry():
     except Exception:
         logger.exception("poll reminder job failed")
 
+STALE_SWEEP_INTERVAL_SECONDS = 6 * 3600
+
+
+def sweep_stale_reversals_job():
+    """Flag reversal requests nobody has checked for STALE_DAYS (fn_mc_flag_stale_reversals is idempotent: it returns only
+    the newly flagged ones) and tell the Core officers, who may now check them whoever the table names."""
+    try:
+        from app.services import maker_checker_service as mcs
+        try:
+            mcs.flag_sod_conflicts()            # one person ran a vendor's whole enrol -> approve -> pay chain
+        except Exception:
+            logger.exception("segregation-of-duties sweep failed")
+        flagged = mcs.flag_stale_reversals()
+    except Exception:
+        logger.exception("stale reversal sweep failed")
+        return []
+    by_society: dict = {}
+    for r in flagged:
+        by_society.setdefault(r["flagged_society"], []).append(r)
+    for society_id, rows in by_society.items():
+        try:
+            core = db._execute(
+                "SELECT DISTINCT user_id AS id FROM committee_offices WHERE society_id = %s AND status = 'active' "
+                "AND office_code IN ('president','secretary','treasurer') AND term_start <= CURRENT_DATE "
+                "AND (term_end IS NULL OR term_end >= CURRENT_DATE)", (society_id,), fetch_all=True) or []
+            targets = [c["id"] for c in core if c.get("id")]
+            if targets:
+                PushService.send_bulk_push(
+                    targets, "Reversal waiting over a week",
+                    f"{len(rows)} reversal request(s) have waited too long. Any Core officer may now check them in To Do.",
+                    url="/dashboard", society_id=society_id)
+        except Exception:
+            logger.exception("stale reversal notification failed (society_id=%s)", society_id)
+    return flagged
+
+
+def stale_reversal_loop():
+    logger.info("Stale reversal sweep started.")
+    while True:
+        sweep_stale_reversals_job()
+        time.sleep(STALE_SWEEP_INTERVAL_SECONDS)
+
+
 def init_scheduler():
     t1 = threading.Thread(target=poll_scheduler_loop, daemon=True, name="poll-scheduler")
     t1.start()
@@ -166,4 +209,6 @@ def init_scheduler():
 
     t3 = threading.Thread(target=poll_redis_listener_loop, daemon=True, name="poll-redis-listener")
     t3.start()
+    t4 = threading.Thread(target=stale_reversal_loop, daemon=True, name="stale-reversal-sweep")
+    t4.start()
     logger.info("Event-driven poll scheduler initialized.")

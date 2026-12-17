@@ -1,7 +1,7 @@
 # app/models/user.py
 from flask_login import UserMixin
 
-from app.security.portals import resolve_portal, role_for_portal, seat_holder_portals
+from app.security.portals import preferred_portal, resolve_portal, role_for_portal, seat_holder_portals
 from app.security.roles import resolve_role
 from database.db_manager import db
 
@@ -65,7 +65,7 @@ class User(UserMixin):
         role = _resolve_role(result['role'], result.get('society_id'), result.get('is_master_admin'))
         portals = seat_holder_portals(result['role'], result.get('society_id'), result['id'],
                                       result.get('linked_id'), bool(result.get('is_master_admin')))
-        active = resolve_portal(portals, portal)
+        active = resolve_portal(portals, portal, preferred_portal(result.get("society_id"), result["id"], portals))
         if active:
             role = role_for_portal(active)
         return User(

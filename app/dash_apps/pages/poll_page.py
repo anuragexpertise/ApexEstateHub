@@ -97,6 +97,7 @@ def poll_form(sid=None, user_id=None, role=None, prefill: dict | None = None):
                         options=[
                             {"label": "Apartment (1 owner vote) with no dues", "value": "no_dues"},
                             {"label": "ALL Apartments(1 owner vote)", "value": "all_members"},
+                            {"label": "Committee only (1 vote per flat)", "value": "committee"},
                         ],
                         value=prefill.get("open_to") or "no_dues",
                         clearable=False,

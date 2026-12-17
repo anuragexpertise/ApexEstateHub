@@ -17,8 +17,9 @@ ROW = {"id": 7, "email": "t@x.com", "role": "admin", "society_id": 1, "linked_id
 @pytest.fixture()
 def seat(monkeypatch):
     """has_active_office() answers from this flag instead of the committee_offices table."""
-    state = {"held": True}
+    state = {"held": True, "core": False}
     monkeypatch.setattr(pc, "has_active_office", lambda sid, uid: state["held"])
+    monkeypatch.setattr(pc, "has_core_office", lambda sid, uid: state["core"] and state["held"])
     monkeypatch.setattr(um, "active_select", lambda: "")
     return state
 
@@ -222,3 +223,27 @@ def test_apply_choice_updates_session_store_tokens_and_landing(seat, monkeypatch
         seat["held"] = False                                                         # seat ended: Admin is refused, prompt cleared
         refused, path, toast = pcb.apply_choice("admin", {**auth})
         assert toast["type"] == "error" and refused["portal_prompt"] is False and pc.session_portal() == "owner"
+
+
+# ── Admin-first landing for a Core officer ───────────────────────────────────────────────────────────────────
+def test_core_officer_lands_on_admin_but_may_still_choose_owner(seat):
+    both = ["owner", "admin"]
+    seat["core"] = True
+    pref = pc.preferred_portal(1, 7, both)
+    assert pref == "admin"
+    assert pc.resolve_portal(both, None, pref) == "admin"          # no stated choice: Admin
+    assert pc.resolve_portal(both, "owner", pref) == "owner"       # a stated Owner choice is honoured
+    assert pc.resolve_portal(["owner"], None, "admin") == "owner"  # never a portal they cannot open
+
+
+def test_non_core_seat_holder_still_lands_on_owner(seat):
+    both = ["owner", "admin"]
+    assert pc.preferred_portal(1, 7, both) is None                 # VP / JS / working member: deputy, not a seat of their own
+    assert pc.resolve_portal(both, None, None) == "owner"
+
+
+def test_session_role_defaults_to_admin_for_core_officer(seat, monkeypatch):
+    _serve(monkeypatch, _row())
+    seat["core"] = True
+    assert um.User.get(7).role == "admin"
+    assert um.User.get(7, portal="owner").role == "apartment"

@@ -98,6 +98,8 @@ _PORTAL_PERMS: dict[tuple[str, str], set[str]] = {
     # To Do Tasks: everybody sees their own list (the database function returns only what they can act on)
     ("apartment", "todo_tasks"): {"view"},
     ("security", "todo_tasks"):  {"view"},
+    ("accountant", "todo_tasks"): {"view"},
+    ("supervisor", "todo_tasks"): {"view"},
     ("admin", "receivables"):  {"view"},
     ("admin", "payables"):     {"view", "edit"},   # edit = Shift Fraction only (see _save_payable_shift_fraction)
     ("admin","gate_logs"):     {"view"},
@@ -168,7 +170,7 @@ _PORTAL_PERMS: dict[tuple[str, str], set[str]] = {
     ("apartment", "concerns"):    {"view", "new", "edit"},
     ("apartment", "events"):      {"view"},
     ("apartment", "gate_logs"):   {"view"},
-    ("apartment", "receipts"):{"view", "new"},
+    ("apartment", "receipts"):{"view", "new", "delete"},   # delete = ask for a reversal of their OWN receipt (server-checked)
     ("apartment", "cashbook"):    {"view"},
     ("apartment", "receivables"): {"view"},
     ("apartment", "payables"):    {"view"},
@@ -225,7 +227,7 @@ _PORTAL_PERMS: dict[tuple[str, str], set[str]] = {
     ("security", "visitors"):           {"view"},
     ("security", "patrol_locations"):   {"view"},
     ("security", "event_ticket_items"): {"view"},
-    ("security", "receipts"): {"view", "new"},
+    ("security", "receipts"): {"view", "new", "delete"},   # only receipts they raised (server-checked)
     ("security", "channels"):     {"view"},
     # Owner portal: bought event tickets are visible (list + profile) so the
     # owner can see/verify what they bought; admin covered by ("admin","*").
@@ -240,8 +242,8 @@ _PORTAL_PERMS: dict[tuple[str, str], set[str]] = {
     # ── ACCOUNTANT (the MAKER): prepares receipts and expenses, reads the rest of the books ─────────────
     # Cannot verify/reject receivables or payables, apply payments or close a year: those stay admin/treasurer
     # (verify_receivable_amt etc. are in _SPECIAL_ENTITY_ROLES as admin-only), so maker and checker stay apart.
-    ("accountant", "receipts"):    {"view", "new"},
-    ("accountant", "expenses"):    {"view", "new"},
+    ("accountant", "receipts"):    {"view", "new", "delete"},
+    ("accountant", "expenses"):    {"view", "new", "delete"},
     ("accountant", "cashbook"):    {"view", "new"},
     ("accountant", "receivables"): {"view"},
     ("accountant", "payables"):    {"view"},
@@ -1208,9 +1210,10 @@ def render_list_card(card_id: str, title: str, icon: str,
                     ),
                     id={"type": "list-delete", "entity": entity, "pk": pk_val},
                     message=(
-                        "Cancel this receipt? A receipt that is already confirmed is reversed in the ledger "
-                        "(a reversal entry is posted); it is not erased."
-                        if entity == "receipts"
+                        "Start a reversal of this entry? You will be asked for a reason, and a checker must sign it "
+                        "before anything is reversed. A confirmed entry is reversed in the ledger (a reversal entry "
+                        "is posted); it is not erased."
+                        if entity in ("receipts", "expenses")
                         else f"Delete this {_delete_label}? This cannot be undone."
                     ),
                 ))
@@ -9285,6 +9288,52 @@ def render_todo_reject_card(prefill: dict) -> html.Div:
                         id={"type": "form-submit", "entity": entity, "card_id": "form_todo_reject"}, n_clicks=0,
                         color="danger", className="mt-3 w-100", style={"borderRadius": "12px", "fontWeight": "700"})
     return _td_shell("Reject payment", "fa-times", "#d9534f", str(prefill.get("detail") or ""), rows, submit)
+
+
+def render_reverse_entry_card(prefill: dict) -> html.Div:
+    """Start a reversal of a receipt or expense: the maker states WHY (10+ characters). The checker then signs it in To Do."""
+    prefill = prefill or {}
+    entity = "reverse_entry"
+    rows = [
+        dcc.Input(id={"type": "form-field", "entity": entity, "field": "target"}, type="hidden",
+                  value=str(prefill.get("target") or "")),
+        dcc.Input(id={"type": "form-field", "entity": entity, "field": "target_pk"}, type="hidden",
+                  value=str(prefill.get("target_pk") or "")),
+        _td_row("Reason *", dbc.Textarea(id={"type": "form-field", "entity": entity, "field": "reason"}, value="", rows=3,
+                                          placeholder="Why is this entry being reversed? (at least 10 characters)",
+                                          style={"fontSize": "13px", "borderRadius": "10px"}),
+                "A checker will review it and sign with their password. Nothing is reversed until they do."),
+    ]
+    submit = dbc.Button([html.I(className="fas fa-rotate-left me-2"), "Request reversal"],
+                        id={"type": "form-submit", "entity": entity, "card_id": "form_reverse_entry"}, n_clicks=0,
+                        color="danger", className="mt-3 w-100", style={"borderRadius": "12px", "fontWeight": "700"})
+    return _td_shell("Reverse entry", "fa-rotate-left", "#d9534f", str(prefill.get("detail") or ""), rows, submit)
+
+
+def render_check_decide_card(prefill: dict) -> html.Div:
+    """A checker approves (password-confirmed) or refuses (with a reason) a reversal or a non-financial check."""
+    prefill = prefill or {}
+    entity = "check_decide"
+    rows = [
+        dcc.Input(id={"type": "form-field", "entity": entity, "field": "task_key"}, type="hidden",
+                  value=str(prefill.get("task_key") or "")),
+        _td_row("Decision *", dbc.RadioItems(
+            id={"type": "form-field", "entity": entity, "field": "decision"}, value="approve",
+            options=[{"label": "Approve", "value": "approve"}, {"label": "Refuse", "value": "refuse"}],
+            inline=True)),
+        _td_row("Password (to approve)", dbc.Input(
+            id={"type": "form-field", "entity": entity, "field": "password"}, type="password", value="",
+            autoComplete="current-password", style={"fontSize": "13px", "borderRadius": "10px"}),
+            "Your signature: re-enter your login password."),
+        _td_row("Reason (to refuse)", dbc.Textarea(
+            id={"type": "form-field", "entity": entity, "field": "reason"}, value="", rows=2,
+            style={"fontSize": "13px", "borderRadius": "10px"}), "At least 5 characters."),
+    ]
+    submit = dbc.Button([html.I(className="fas fa-signature me-2"), "Sign decision"],
+                        id={"type": "form-submit", "entity": entity, "card_id": "form_check_decide"}, n_clicks=0,
+                        color="primary", className="mt-3 w-100", style={"borderRadius": "12px", "fontWeight": "700"})
+    return _td_shell(str(prefill.get("title") or "Check"), "fa-signature", "#1d74d8", str(prefill.get("detail") or ""),
+                     rows, submit)
 
 
 def render_cash_handover_card(prefill: dict) -> html.Div:

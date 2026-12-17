@@ -87,6 +87,10 @@ def verify(cur, expense_id, user):
 
 
 def gate(cur, kind, pk, actor, reason="entered twice by mistake"):
+    # a checker's signature needs the one-use password proof the application records after confirming the password
+    cur.execute("SELECT fn_mc_record_proof(%s,%s,'reversal',q.id) FROM mc_reversal_requests q "
+                "WHERE q.society_id=%s AND q.resource_type=%s AND q.resource_id=%s AND q.status='pending'",
+                (SOC, actor, SOC, kind, pk))
     cur.execute("SELECT * FROM fn_mc_reversal_gate(%s,%s,%s,%s,%s)", (SOC, kind, pk, actor, reason))
     r = cur.fetchone()
     return r["proceed"], r["msg"]

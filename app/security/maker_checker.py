@@ -224,7 +224,8 @@ def needs_checker(domain: str, activity: str, action: str, maker: Actor, amount=
 
 def may_check(domain: str, activity: str, action: str, maker: Actor, checker: Actor, *,
               absent=frozenset(), primary_available: bool = True, amount=None, policy: Policy | None = None,
-              subject_apartment_id: int | None = None, president_seated: bool = True) -> bool:
+              subject_apartment_id: int | None = None, president_seated: bool = True,
+              stale: bool = False) -> bool:
     """May `checker` verify what `maker` made?
 
     A maker never checks their own entry, nor does anybody from the maker's flat, nor from the flat the entry is for.
@@ -243,6 +244,10 @@ def may_check(domain: str, activity: str, action: str, maker: Actor, checker: Ac
         if _eff(maker, absent, president_seated) & _eff(checker, absent, president_seated) & CORE_OFFICES:
             return False
     if _satisfies(checker, rule.checkers, absent, president_seated):
+        return True
+    if stale and _eff(checker, absent, president_seated) & CORE_OFFICES:
+        # a request left unactioned for STALE_DAYS widens UP to any Core seat (never sideways, never to the maker's
+        # own flat or seat - those were refused above). Mirrors fn_mc_reversal_check_error.
         return True
     if not primary_available:
         for fn, boss in SUBORDINATE_TO.items():
@@ -422,26 +427,25 @@ def acting_title(offices, absent=frozenset()) -> str | None:
 # Where today's enforcement differs from the table above (verified against the code in this commit).
 KNOWN_DIVERGENCES = (
     # ── now enforced (fn_mc_* in database/estatehub.sql; app/services/maker_checker_service.py) ──
-    # FINANCIAL receipts and expenses: the checker must be the table's class for that maker (fn_receipt_verifier_error,
-    # fn_verify_expense), several Core seats must sign where the table says so, deputies act only for an absent
-    # principal, nobody from the maker's flat checks, and a receipt / expense is reversed only through an approved
-    # request (trigger trg_mc_reversal_required). All of it starts when a Core office is seated (fn_mc_enforced).
+    # FINANCIAL receipts and expenses: checker class, several Core seats, deputies for an absent principal, nobody from
+    # the maker's flat, and reversal only through an approved request (trigger trg_mc_reversal_required). The list
+    # screen asks for a reason (form_reverse_entry) and the checker signs in To Do with a password
+    # (maker_checker_service.approve_reversal). A request older than STALE_DAYS widens to any Core seat
+    # (fn_mc_reversal_check_error) and a daily scheduler job flags it (fn_mc_flag_stale_reversals).
+    # Non-financial checks: engine in SQL (mc_checks, fn_mc_check_open / fn_mc_check_decide), surfaced in To Do; closing a
+    # concern asks for one (loaders.close_concern). Committee-only polls (polls.open_to = 'committee') are enforced when
+    # voting and counting and hidden from non-members (fn_poll_visible_to). Core officers land on the Admin portal.
+    # A checker's signature needs a one-use password proof the database consumes (mc_signature_proofs). The To Do card
+    # is on the Accountant and Supervisor dashboards. Vendor enrol / bill approval / payment release are recorded by
+    # triggers (sod_step_log) and one person doing all three for a vendor is flagged (SOD_CONFLICT).
     # ── still different from the table ──
-    "Enforcement is financial only. Non-financial activities (Supervisor, Accountant and two-signee Core rules) have "
-    "no maker/checker step: the rules are in fn_mc_rules() but no workflow asks for them yet.",
-    "Only receipts and expenses are gated. Payables, fund withdrawals, asset / deposit disposals and event tickets keep "
-    "their own approval rules (expense_approval, fund_withdrawal_approval, asset_doc_reversal).",
-    "The list screen has no reversal-reason box and no approvals inbox: loaders supplies a labelled default reason, and "
-    "the checker approves by pressing the same cancel button (admin sessions only). Accountants and owners cannot start "
-    "a reversal from the UI yet, so the Accountant / Owner / Security maker rows are reachable only through SQL.",
-    "A signature is a recorded click by a logged-in checker; it is not the password-confirmed signature that "
-    "document_signing gives above-threshold expenses (that ladder still runs first, in loaders.verify_expense).",
-    "A stale reversal request (older than STALE_DAYS) is flagged (MC_STALE_REVERSAL) but does not widen who may check; "
-    "no scheduler sweeps them yet.",
-    "Which segregation-of-duties steps a person performed (sod_conflicts) is not recorded anywhere: vendor creation, "
-    "bill approval and payment release carry no per-step actor.",
-    "Polls have open_to no_dues|all_members only: there is no committee-only audience for Board / Working "
-    "Committee polls.",
-    "portals.resolve_portal always opens the Owner portal first (Owner is the 'safe default'); the spec wants a core "
-    "officer to land on the Admin portal.",
+    "Only concern closure asks for a non-financial check. Other activities (publishing a notice, changing a rule, ...) "
+    "are not wired in yet: the engine, task and executor hook (run_approved_check) are ready for them.",
+    "Payables, fund withdrawals, asset / deposit disposals and event tickets keep their own approval rules "
+    "(expense_approval, fund_withdrawal_approval, asset_doc_reversal) on purpose.",
+    "The password itself is verified by the application (werkzeug hash); the database cannot check it. What the database "
+    "now enforces is that a signature needs a fresh, one-use proof recorded for that checker and subject. Anyone who "
+    "can run arbitrary SQL as the application role can still write a proof.",
+    "The SoD rule is per vendor chain: enrolment, bill approval (expense confirmed) and payment release (payable "
+    "verified). Steps taken outside those three tables (e.g. an approval-ladder signature) are not logged.",
 )

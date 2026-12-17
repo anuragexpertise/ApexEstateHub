@@ -99,7 +99,9 @@ def login():
             return jsonify({'success': False, 'message': PLAN_EXPIRED_MESSAGE}), 403
 
     portals = user_dict.get('portals') or []
-    portal = portal_choice.resolve_portal(portals, wanted_portal)
+    portal = portal_choice.resolve_portal(
+        portals, wanted_portal,
+        portal_choice.preferred_portal(user_dict.get('society_id'), user_dict['user_id'], portals))
     role = portal_choice.role_for_portal(portal) if portal else user_dict['role']
     if portal:
         portal_choice.remember_portal(portal)

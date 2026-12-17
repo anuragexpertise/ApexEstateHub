@@ -51,11 +51,36 @@ def normalize_portal(value) -> str | None:
     return v if v in PORTALS else None
 
 
-def resolve_portal(portals, wanted) -> str | None:
-    """The portal to open: the wanted one if this login may open it, else Owner. None when there is no choice."""
+def has_core_office(society_id, user_id) -> bool:
+    """True while this login holds an active President / Secretary / Treasurer seat (India time)."""
+    row = db._execute(
+        "SELECT 1 FROM committee_offices WHERE society_id = %s AND user_id = %s AND status = 'active' "
+        "AND office_code IN ('president','secretary','treasurer') "
+        "AND term_start <= (NOW() AT TIME ZONE 'Asia/Kolkata')::date "
+        "AND (term_end IS NULL OR term_end >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date)",
+        (society_id, user_id), fetch_one=True)
+    return bool(row)
+
+
+def preferred_portal(society_id, user_id, portals) -> str | None:
+    """Where a login with no stated choice lands: a Core officer opens the Admin portal (reached as their office);
+    everybody else with two portals opens the Owner portal. Never a portal they cannot open."""
+    if not portals or PORTAL_ADMIN not in portals or not society_id:
+        return None
+    return PORTAL_ADMIN if has_core_office(society_id, user_id) else None
+
+
+def resolve_portal(portals, wanted, preferred=None) -> str | None:
+    """The portal to open: the wanted one if this login may open it; else the `preferred` landing (Admin for a Core
+    officer) if allowed; else Owner. None when there is no choice. A stated 'owner' is always honoured."""
     if not portals:
         return None
-    return PORTAL_ADMIN if normalize_portal(wanted) == PORTAL_ADMIN and PORTAL_ADMIN in portals else PORTAL_OWNER
+    w = normalize_portal(wanted)
+    if w == PORTAL_ADMIN and PORTAL_ADMIN in portals:
+        return PORTAL_ADMIN
+    if w is None and normalize_portal(preferred) == PORTAL_ADMIN and PORTAL_ADMIN in portals:
+        return PORTAL_ADMIN
+    return PORTAL_OWNER
 
 
 def role_for_portal(portal) -> str:

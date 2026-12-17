@@ -3872,7 +3872,7 @@ CREATE TABLE polls (
     -- fn_create_poll/fn_edit_poll are admin-only reachable.
     title VARCHAR(200) NOT NULL,
     description TEXT,
-    open_to VARCHAR(20) NOT NULL DEFAULT 'no_dues' CHECK (open_to IN ('no_dues', 'all_members')),
+    open_to VARCHAR(20) NOT NULL DEFAULT 'no_dues' CHECK (open_to IN ('no_dues', 'all_members', 'committee')),
     status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (
         status IN (
             'active',
@@ -14505,8 +14505,12 @@ BEGIN
         RAISE EXCEPTION 'choice_count must be between 2 and 5';
     END IF;
 
-    IF p_open_to NOT IN ('no_dues', 'all_members') THEN
-        RAISE EXCEPTION 'open_to must be no_dues or all_members';
+    IF p_open_to NOT IN ('no_dues', 'all_members', 'committee') THEN
+        RAISE EXCEPTION 'open_to must be no_dues, all_members or committee';
+    END IF;
+    -- A Board-meeting / Working-Committee poll is for sitting committee members only, one vote per flat, never weighted.
+    IF p_open_to = 'committee' AND p_vote_basis IS DISTINCT FROM 'apartment' THEN
+        RAISE EXCEPTION 'a committee poll counts one vote per member flat; vote_basis must be apartment';
     END IF;
 
     IF p_vote_basis IS NULL OR p_vote_basis NOT IN ('apartment', 'undivided_interest', 'area', 'custom') THEN
@@ -14558,6 +14562,23 @@ BEGIN
     END IF;
 
     RETURN v_poll_id;
+END;
+$$;
+
+-- fn_poll_visible_to: a committee-only poll (open_to = 'committee') is listed and opened only for the society's admin
+-- logins and for sitting committee members; every other poll is visible to everybody. Fails closed for no user.
+CREATE OR REPLACE FUNCTION fn_poll_visible_to(p_poll_id INT, p_user INT) RETURNS BOOLEAN
+LANGUAGE plpgsql STABLE AS $$
+DECLARE p RECORD;
+BEGIN
+    SELECT society_id, open_to INTO p FROM polls WHERE id = p_poll_id;
+    IF NOT FOUND THEN RETURN FALSE; END IF;
+    IF p.open_to IS DISTINCT FROM 'committee' THEN RETURN TRUE; END IF;
+    IF p_user IS NULL THEN RETURN FALSE; END IF;
+    RETURN EXISTS (SELECT 1 FROM users u WHERE u.id = p_user AND u.society_id = p.society_id AND u.role = 'admin')
+        OR EXISTS (SELECT 1 FROM committee_offices o WHERE o.society_id = p.society_id AND o.user_id = p_user
+                    AND o.status = 'active' AND o.term_start <= CURRENT_DATE
+                    AND (o.term_end IS NULL OR o.term_end >= CURRENT_DATE));
 END;
 $$;
 
@@ -14800,6 +14821,14 @@ BEGIN
         RETURN;
     END IF;
 
+    IF v_poll.open_to = 'committee' AND NOT EXISTS (
+           SELECT 1 FROM committee_offices o
+            WHERE o.society_id = v_poll.society_id AND o.user_id = p_user_id AND o.status = 'active'
+              AND o.term_start <= CURRENT_DATE AND (o.term_end IS NULL OR o.term_end >= CURRENT_DATE)) THEN
+        RETURN QUERY SELECT FALSE, 'This poll is for sitting committee members only'::TEXT, 0::BIGINT;
+        RETURN;
+    END IF;
+
     IF v_poll.open_to = 'no_dues' THEN
         SELECT * INTO v_standing FROM fn_get_standing(v_poll.society_id, v_apt_id, CURRENT_DATE);
         IF v_standing.ineligible_vote THEN
@@ -14968,7 +14997,13 @@ BEGIN
 
     -- Count eligible voters (apartments that can vote based on open_to) and, for a weighted poll, their
     -- combined undivided-interest percentage (the "100%" a majority is measured against).
-    IF v_poll.open_to = 'no_dues' THEN
+    IF v_poll.open_to = 'committee' THEN
+        -- the flats of the sitting committee members: one vote per flat
+        SELECT COUNT(DISTINCT o.apartment_id), 0 INTO v_eligible_voters, v_base_weight
+          FROM committee_offices o
+         WHERE o.society_id = p_society_id AND o.status = 'active' AND o.apartment_id IS NOT NULL
+           AND o.term_start <= CURRENT_DATE AND (o.term_end IS NULL OR o.term_end >= CURRENT_DATE);
+    ELSIF v_poll.open_to = 'no_dues' THEN
         SELECT COUNT(*), COALESCE(SUM(CASE WHEN v_poll.vote_basis = 'undivided_interest' THEN a.undivided_interest_pct ELSE w.weight END), 0)
           INTO v_eligible_voters, v_base_weight
         FROM apartments a
@@ -23315,6 +23350,29 @@ BEGIN
            AND rv.status IN ('pending', 'partial') AND rv.due_date < CURRENT_DATE
         HAVING COUNT(*) > 0 AND SUM(rv.amount - rv.paid_amount) > 0;
     END IF;
+
+    -- Maker/checker: reversal requests and non-financial checks this person may check (and has not signed yet).
+    -- The table's checker lists them; the database function decides, so a task is never shown to someone who could
+    -- not act on it. A reversal that waited more than 7 days is High priority and open to any Core seat.
+    RETURN QUERY
+    SELECT 'reversal:' || q.id, 'approve_reversal', 'approve_reversal',
+           'Check a reversal: ' || CASE q.resource_type WHEN 'receipts' THEN 'receipt' ELSE 'expense' END || ' #' || q.resource_id,
+           left(q.reason, 160), q.amount, 'reversal', q.id::TEXT, q.requested_at,
+           ROUND(EXTRACT(EPOCH FROM (NOW() - q.requested_at)) / 3600.0, 1),
+           CASE WHEN q.requested_at < NOW() - INTERVAL '7 days' THEN 1 ELSE 2 END
+      FROM mc_reversal_requests q
+     WHERE q.society_id = p_society_id AND q.status = 'pending'
+       AND NOT EXISTS (SELECT 1 FROM mc_signoffs m WHERE m.request_id = q.id AND m.user_id = p_user_id)
+       AND fn_mc_reversal_check_error(q.id, p_user_id) IS NULL;
+
+    RETURN QUERY
+    SELECT 'check:' || k.id, 'approve_check', 'approve_check', 'Check: ' || k.activity, left(k.summary, 160),
+           NULL::NUMERIC, 'check', k.id::TEXT, k.requested_at,
+           ROUND(EXTRACT(EPOCH FROM (NOW() - k.requested_at)) / 3600.0, 1), 2
+      FROM mc_checks k
+     WHERE k.society_id = p_society_id AND k.status = 'pending'
+       AND NOT EXISTS (SELECT 1 FROM mc_check_signoffs m WHERE m.check_id = k.id AND m.user_id = p_user_id)
+       AND fn_mc_check_error_for(k.id, p_user_id) IS NULL;
 END;
 $$;
 
@@ -26589,12 +26647,185 @@ BEGIN
 END;
 $$;
 
+-- May p_actor check this reversal request? NULL = yes, otherwise the reason. The table's own test
+-- (fn_mc_check_error) first; then, once a request has waited more than 7 days (STALE_DAYS), ANY Core seat may check
+-- it - never the maker, never anyone from the maker's flat or the flat the entry is for, never the maker's own seat.
+CREATE OR REPLACE FUNCTION fn_mc_reversal_check_error(p_request_id INT, p_actor INT) RETURNS TEXT
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    q         mc_reversal_requests%ROWTYPE;
+    v_subject INT;
+    v_err     TEXT;
+    v_ceff    TEXT[];
+    v_capt    INT;
+BEGIN
+    SELECT * INTO q FROM mc_reversal_requests WHERE id = p_request_id;
+    IF NOT FOUND THEN RETURN 'no reversal request with that number'; END IF;
+    IF q.resource_type = 'receipts' THEN
+        SELECT CASE WHEN r.role = 'apartment' THEN r.entity_id END INTO v_subject
+          FROM receipts r WHERE r.id = q.resource_id AND r.society_id = q.society_id;
+    END IF;
+    v_err := fn_mc_check_error(q.society_id, q.requested_by, p_actor, 'financial',
+                               CASE q.resource_type WHEN 'receipts' THEN 'receipt' ELSE 'expense' END, 'reverse',
+                               q.amount, v_subject, q.maker_class);
+    IF v_err IS NULL OR q.requested_at >= NOW() - INTERVAL '7 days' THEN RETURN v_err; END IF;
+    v_ceff := fn_mc_effective_offices(q.society_id, p_actor);
+    IF cardinality(fn_mc_core_of(v_ceff)) = 0 OR p_actor = q.requested_by THEN RETURN v_err; END IF;
+    v_capt := fn_mc_user_apartment(q.society_id, p_actor);
+    IF v_capt IS NOT NULL AND (v_capt IS NOT DISTINCT FROM fn_mc_user_apartment(q.society_id, q.requested_by)
+                               OR v_capt IS NOT DISTINCT FROM v_subject) THEN RETURN v_err; END IF;
+    IF cardinality(ARRAY(SELECT unnest(fn_mc_core_of(fn_mc_effective_offices(q.society_id, q.requested_by)))
+                         INTERSECT SELECT unnest(fn_mc_core_of(v_ceff)))) > 0 THEN RETURN v_err; END IF;
+    RETURN NULL;
+END;
+$$;
+
+-- Daily sweep: flag every reversal request that has waited more than 7 days (MC_STALE_REVERSAL, once per request) and
+-- return the NEWLY flagged ones so the caller can tell the Core. From then on any Core seat may check them.
+CREATE OR REPLACE FUNCTION fn_mc_flag_stale_reversals(p_society_id INT DEFAULT NULL)
+RETURNS TABLE (flagged_society INT, flagged_request INT, flagged_type TEXT, flagged_id INT, days_waiting INT)
+LANGUAGE plpgsql AS $$
+BEGIN
+    RETURN QUERY
+    WITH stale AS (
+        SELECT q.* FROM mc_reversal_requests q
+         WHERE q.status = 'pending' AND q.requested_at < NOW() - INTERVAL '7 days'
+           AND (p_society_id IS NULL OR q.society_id = p_society_id)
+    ), ins AS (
+        INSERT INTO compliance_flags (society_id, rule_code, source_table, source_id, detail)
+        SELECT st.society_id, 'MC_STALE_REVERSAL', st.resource_type, st.resource_id,
+               'A reversal request has waited more than 7 days for its checker; any Core officer may now check it.'
+          FROM stale st
+        ON CONFLICT (source_table, source_id, rule_code) DO NOTHING
+        RETURNING source_table, source_id
+    )
+    SELECT st.society_id, st.id, st.resource_type::TEXT, st.resource_id,
+           GREATEST(7, EXTRACT(DAY FROM NOW() - st.requested_at)::INT)
+      FROM stale st JOIN ins ON ins.source_table = st.resource_type AND ins.source_id = st.resource_id;
+END;
+$$;
+
 -- The one door for reversing a receipt or expense. Returns (proceed, msg, request_id).
 --   * not enforced yet (no Core seat): proceed, as before;
 --   * first call (the maker): a request is recorded and, unless the table says no checker, proceed = FALSE;
 --   * later call by a checker: validated like fn_mc_check_error, signature recorded, and proceed = TRUE once the
 --     table's signees are met - the request is then 'approved' for 10 minutes and trg_mc_reversal_required lets the
 --     one cancelling UPDATE through. A stale request (older than 7 days) is flagged for the Core.
+-- ── Segregation of duties: who did which step of a vendor's procure-to-pay chain ─────────────────────────────────────
+-- vendor_create   = the vendor was enrolled (actor: app.actor_id of the session)
+-- invoice_approve = a bill for the vendor was confirmed (expenses.status -> 'confirmed', actor: confirmed_by)
+-- payment_release = a payment to the vendor was verified / released (payables.status -> 'verified', actor: confirmed_by)
+-- Recorded by triggers, so no workflow can skip it. One person doing all three steps for one vendor is flagged
+-- (SOD_CONFLICT); a society that wants the strict rule (any two) passes p_strict.
+CREATE TABLE sod_step_log (
+    id           SERIAL PRIMARY KEY,
+    society_id   INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    vendor_id    INT NOT NULL,
+    step         TEXT NOT NULL CHECK (step IN ('vendor_create', 'invoice_approve', 'payment_release')),
+    subject_type TEXT NOT NULL,
+    subject_id   INT NOT NULL,
+    user_id      INT,
+    recorded_at  TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_sod_step_log_vendor ON sod_step_log (society_id, vendor_id, user_id);
+
+CREATE OR REPLACE FUNCTION fn_sod_record() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE v_actor INT;
+BEGIN
+    IF TG_TABLE_NAME = 'vendors' THEN
+        v_actor := NULLIF(current_setting('app.actor_id', TRUE), '')::INT;
+        INSERT INTO sod_step_log (society_id, vendor_id, step, subject_type, subject_id, user_id)
+        VALUES (NEW.society_id, NEW.id, 'vendor_create', 'vendors', NEW.id, v_actor);
+    ELSIF TG_TABLE_NAME = 'expenses' THEN
+        INSERT INTO sod_step_log (society_id, vendor_id, step, subject_type, subject_id, user_id)
+        VALUES (NEW.society_id, NEW.entity_id, 'invoice_approve', 'expenses', NEW.id, NEW.confirmed_by);
+    ELSIF TG_TABLE_NAME = 'payables' THEN
+        INSERT INTO sod_step_log (society_id, vendor_id, step, subject_type, subject_id, user_id)
+        VALUES (NEW.society_id, NEW.entity_id, 'payment_release', 'payables', NEW.id, NEW.confirmed_by);
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_sod_vendor_create AFTER INSERT ON vendors
+    FOR EACH ROW EXECUTE FUNCTION fn_sod_record();
+CREATE TRIGGER trg_sod_invoice_approve AFTER UPDATE OF status ON expenses
+    FOR EACH ROW WHEN (NEW.status = 'confirmed' AND OLD.status IS DISTINCT FROM 'confirmed' AND NEW.role = 'vendor'
+                       AND NEW.entity_id IS NOT NULL)
+    EXECUTE FUNCTION fn_sod_record();
+CREATE TRIGGER trg_sod_payment_release AFTER UPDATE OF status ON payables
+    FOR EACH ROW WHEN (NEW.status = 'verified' AND OLD.status IS DISTINCT FROM 'verified' AND NEW.role = 'vendor'
+                       AND NEW.entity_id IS NOT NULL)
+    EXECUTE FUNCTION fn_sod_record();
+
+-- People who performed too many steps of one vendor's chain: 3 of 3 by default, any 2 when strict.
+CREATE OR REPLACE FUNCTION fn_sod_conflicts(p_society_id INT, p_strict BOOLEAN DEFAULT FALSE)
+RETURNS TABLE (conflict_vendor INT, conflict_user INT, conflict_steps TEXT[]) LANGUAGE sql STABLE AS $$
+    SELECT l.vendor_id, l.user_id, array_agg(DISTINCT l.step ORDER BY l.step)
+      FROM sod_step_log l
+     WHERE l.society_id = p_society_id AND l.user_id IS NOT NULL
+     GROUP BY l.vendor_id, l.user_id
+    HAVING COUNT(DISTINCT l.step) >= CASE WHEN p_strict THEN 2 ELSE 3 END;
+$$;
+
+-- Flags each conflicting vendor once (SOD_CONFLICT) and returns only the newly flagged ones.
+CREATE OR REPLACE FUNCTION fn_sod_flag_conflicts(p_society_id INT DEFAULT NULL)
+RETURNS TABLE (flagged_society INT, flagged_vendor INT, flagged_user INT, flagged_steps TEXT) LANGUAGE plpgsql AS $$
+DECLARE r RECORD; v_id INT;
+BEGIN
+    FOR r IN SELECT s.id AS soc, c.conflict_vendor, c.conflict_user, c.conflict_steps
+               FROM societies s, LATERAL fn_sod_conflicts(s.id, FALSE) c
+              WHERE p_society_id IS NULL OR s.id = p_society_id LOOP
+        INSERT INTO compliance_flags (society_id, rule_code, source_table, source_id, detail)
+        VALUES (r.soc, 'SOD_CONFLICT', 'vendors', r.conflict_vendor,
+                format('User %s performed %s for this vendor: enrolment, bill approval and payment release should be different people.',
+                       r.conflict_user, array_to_string(r.conflict_steps, ', ')))
+        ON CONFLICT (source_table, source_id, rule_code) DO NOTHING
+        RETURNING id INTO v_id;
+        IF v_id IS NOT NULL THEN
+            flagged_society := r.soc; flagged_vendor := r.conflict_vendor; flagged_user := r.conflict_user;
+            flagged_steps := array_to_string(r.conflict_steps, ', ');
+            RETURN NEXT;
+        END IF;
+        v_id := NULL;
+    END LOOP;
+END;
+$$;
+
+-- A checker's password-confirmed signature leaves a one-use proof (the application verifies the password against the
+-- werkzeug hash, which the database cannot do). The gate and the non-financial decision CONSUME a proof newer than 10
+-- minutes for that very subject, so a checker's signature cannot be recorded by calling these functions alone.
+CREATE TABLE mc_signature_proofs (
+    id           SERIAL PRIMARY KEY,
+    society_id   INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    user_id      INT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    subject_type TEXT NOT NULL CHECK (subject_type IN ('reversal', 'check')),
+    subject_id   INT NOT NULL,
+    proved_at    TIMESTAMP NOT NULL DEFAULT NOW(),
+    consumed_at  TIMESTAMP
+);
+CREATE INDEX idx_mc_signature_proofs_open ON mc_signature_proofs (user_id, subject_type, subject_id) WHERE consumed_at IS NULL;
+
+CREATE OR REPLACE FUNCTION fn_mc_record_proof(p_society_id INT, p_user INT, p_type TEXT, p_id INT) RETURNS INT
+LANGUAGE sql AS $$
+    INSERT INTO mc_signature_proofs (society_id, user_id, subject_type, subject_id)
+    VALUES (p_society_id, p_user, p_type, p_id) RETURNING id;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_mc_consume_proof(p_society_id INT, p_user INT, p_type TEXT, p_id INT) RETURNS BOOLEAN
+LANGUAGE plpgsql AS $$
+DECLARE v_id INT;
+BEGIN
+    SELECT id INTO v_id FROM mc_signature_proofs
+     WHERE society_id = p_society_id AND user_id = p_user AND subject_type = p_type AND subject_id = p_id
+       AND consumed_at IS NULL AND proved_at > NOW() - INTERVAL '10 minutes'
+     ORDER BY id DESC LIMIT 1 FOR UPDATE;
+    IF v_id IS NULL THEN RETURN FALSE; END IF;
+    UPDATE mc_signature_proofs SET consumed_at = NOW() WHERE id = v_id;
+    RETURN TRUE;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION fn_mc_reversal_gate(p_society_id INT, p_type TEXT, p_id INT, p_actor INT, p_reason TEXT,
                                                p_hint TEXT DEFAULT NULL)
 RETURNS TABLE (proceed BOOLEAN, msg TEXT, request_id INT) LANGUAGE plpgsql AS $$
@@ -26655,7 +26886,8 @@ BEGIN
 
     request_id := v_req.id;
     IF v_req.status = 'approved' THEN
-        proceed := (v_req.requested_by = p_actor OR cardinality(fn_mc_core_of(fn_mc_effective_offices(p_society_id, p_actor))) > 0);
+        proceed := (v_req.requested_by = p_actor OR v_req.decided_by = p_actor
+                    OR cardinality(fn_mc_core_of(fn_mc_effective_offices(p_society_id, p_actor))) > 0);
         msg := CASE WHEN proceed THEN '' ELSE 'this reversal is already approved and waits to be executed' END;
         RETURN NEXT; RETURN;
     END IF;
@@ -26667,9 +26899,11 @@ BEGIN
         VALUES (p_society_id, 'MC_STALE_REVERSAL', p_type, p_id, 'A reversal request has waited more than 7 days for its checker.')
         ON CONFLICT (source_table, source_id, rule_code) DO NOTHING;
     END IF;
-    v_err := fn_mc_check_error(p_society_id, v_req.requested_by, p_actor, 'financial', v_activity, 'reverse',
-                               v_req.amount, v_subject, v_req.maker_class);
+    v_err := fn_mc_reversal_check_error(v_req.id, p_actor);
     IF v_err IS NOT NULL THEN proceed := FALSE; msg := v_err; RETURN NEXT; RETURN; END IF;
+    IF NOT fn_mc_consume_proof(p_society_id, p_actor, 'reversal', v_req.id) THEN
+        proceed := FALSE; msg := 'a checker signs with their password: open To Do and confirm it'; RETURN NEXT; RETURN;
+    END IF;
     SELECT * INTO v_rule FROM fn_mc_rule('financial', v_activity, 'reverse', v_req.maker_class, v_req.amount, p_society_id);
     IF v_rule.signees > 1 AND fn_mc_quorum_ok(p_society_id, v_req.requested_by, v_rule.signees) THEN
         SELECT * INTO v_sig FROM fn_mc_sign(p_society_id, p_type, p_id, 'reverse', v_req.id, p_actor, v_rule.signees);
@@ -26700,13 +26934,141 @@ DECLARE
 BEGIN
     SELECT * INTO v_req FROM mc_reversal_requests WHERE id = p_request_id AND society_id = p_society_id AND status = 'pending' FOR UPDATE;
     IF NOT FOUND THEN RETURN 'no pending reversal request with that number'; END IF;
-    v_err := fn_mc_check_error(p_society_id, v_req.requested_by, p_actor, 'financial',
-                               CASE v_req.resource_type WHEN 'receipts' THEN 'receipt' ELSE 'expense' END, 'reverse',
-                               v_req.amount, NULL, v_req.maker_class);
+    v_err := fn_mc_reversal_check_error(v_req.id, p_actor);
     IF v_err IS NOT NULL THEN RETURN v_err; END IF;
     IF length(btrim(COALESCE(p_note, ''))) < 5 THEN RETURN 'give a reason for refusing'; END IF;
     UPDATE mc_reversal_requests SET status = 'rejected', decided_by = p_actor, decision_note = btrim(p_note) WHERE id = p_request_id;
     RETURN NULL;
+END;
+$$;
+
+-- ── Non-financial maker/checker ───────────────────────────────────────────────────────────────────────────────
+-- Any non-financial activity (closing a concern, publishing a notice or poll, a gate-pass override...) asks for its
+-- check here with fn_mc_check_open and is decided in To Do with fn_mc_check_decide. The rows are the table's
+-- 'non_financial' rows: Owner / Security / Staff / Vendor -> Supervisor; Supervisor -> Secretary or Core;
+-- Accountant -> Treasurer or Core; Core officer -> two different Core seats.
+CREATE TABLE mc_checks (
+    id            SERIAL PRIMARY KEY,
+    society_id    INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    activity      VARCHAR(40) NOT NULL,
+    subject_type  VARCHAR(40),
+    subject_id    VARCHAR(40),
+    summary       TEXT NOT NULL,
+    maker_class   VARCHAR(20) NOT NULL,
+    requested_by  INT NOT NULL REFERENCES users (id),
+    requested_at  TIMESTAMP NOT NULL DEFAULT NOW(),
+    status        VARCHAR(10) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    decided_by    INT REFERENCES users (id),
+    decided_at    TIMESTAMP,
+    decision_note TEXT
+);
+CREATE INDEX idx_mc_checks_society ON mc_checks (society_id, status, requested_at);
+
+CREATE TABLE mc_check_signoffs (
+    id        SERIAL PRIMARY KEY,
+    check_id  INT NOT NULL REFERENCES mc_checks (id) ON DELETE CASCADE,
+    user_id   INT NOT NULL REFERENCES users (id),
+    seat      VARCHAR(30) NOT NULL,
+    signed_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_mc_check_signoff_user UNIQUE (check_id, user_id),
+    CONSTRAINT uq_mc_check_signoff_seat UNIQUE (check_id, seat)
+);
+
+-- Ask for a check. needs_check = FALSE when nothing is required (not enforced yet, or the table says no checker):
+-- the caller then goes ahead. Otherwise the caller waits for the check (status in mc_checks).
+CREATE OR REPLACE FUNCTION fn_mc_check_open(p_society_id INT, p_actor INT, p_activity TEXT, p_subject_type TEXT,
+                                            p_subject_id TEXT, p_summary TEXT, p_hint TEXT DEFAULT NULL)
+RETURNS TABLE (check_id INT, needs_check BOOLEAN, msg TEXT) LANGUAGE plpgsql AS $$
+DECLARE
+    v_class TEXT;
+    v_rule  RECORD;
+BEGIN
+    check_id := NULL; needs_check := FALSE; msg := '';
+    IF p_activity IS NULL OR btrim(p_activity) = '' THEN RAISE EXCEPTION 'name the activity to be checked'; END IF;
+    IF length(btrim(COALESCE(p_summary, ''))) < 3 THEN RAISE EXCEPTION 'say what is to be checked'; END IF;
+    IF NOT fn_mc_enforced(p_society_id) THEN RETURN NEXT; RETURN; END IF;
+    v_class := fn_mc_maker_class(p_society_id, p_actor, p_hint);
+    IF v_class IS NULL THEN RAISE EXCEPTION 'the maker/checker table has no row for you as a maker'; END IF;
+    SELECT * INTO v_rule FROM fn_mc_rule('non_financial', p_activity, 'any', v_class, NULL, p_society_id);
+    IF NOT FOUND OR v_rule.signees = 0 THEN RETURN NEXT; RETURN; END IF;
+    SELECT k.id INTO check_id FROM mc_checks k
+     WHERE k.society_id = p_society_id AND k.activity = p_activity AND k.subject_type = p_subject_type
+       AND k.subject_id = p_subject_id AND k.status = 'pending' LIMIT 1;
+    IF check_id IS NOT NULL THEN
+        needs_check := TRUE; msg := 'This is already waiting for its checker.'; RETURN NEXT; RETURN;
+    END IF;
+    INSERT INTO mc_checks (society_id, activity, subject_type, subject_id, summary, maker_class, requested_by)
+    VALUES (p_society_id, p_activity, p_subject_type, p_subject_id, btrim(p_summary), v_class, p_actor)
+    RETURNING id INTO check_id;
+    needs_check := TRUE;
+    msg := format('Sent for checking by %s%s.', array_to_string(v_rule.checkers, ' or '),
+                  CASE WHEN v_rule.signees > 1 THEN format(' (%s different Core seats)', v_rule.signees) ELSE '' END);
+    RETURN NEXT;
+END;
+$$;
+
+-- May p_actor check this? NULL = yes.
+CREATE OR REPLACE FUNCTION fn_mc_check_error_for(p_check_id INT, p_actor INT) RETURNS TEXT LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    c mc_checks%ROWTYPE;
+BEGIN
+    SELECT * INTO c FROM mc_checks WHERE id = p_check_id;
+    IF NOT FOUND THEN RETURN 'no check with that number'; END IF;
+    RETURN fn_mc_check_error(c.society_id, c.requested_by, p_actor, 'non_financial', c.activity, 'any', NULL, NULL,
+                             c.maker_class);
+END;
+$$;
+
+-- Decide a check: approve (a signature; done once the table's distinct signees are met) or reject (a reason).
+CREATE OR REPLACE FUNCTION fn_mc_check_decide(p_society_id INT, p_check_id INT, p_actor INT, p_approve BOOLEAN,
+                                              p_note TEXT DEFAULT NULL)
+RETURNS TABLE (done BOOLEAN, new_status TEXT, msg TEXT) LANGUAGE plpgsql AS $$
+DECLARE
+    c      mc_checks%ROWTYPE;
+    v_err  TEXT;
+    v_rule RECORD;
+    v_seat TEXT;
+    v_have INT;
+BEGIN
+    SELECT * INTO c FROM mc_checks WHERE id = p_check_id AND society_id = p_society_id AND status = 'pending' FOR UPDATE;
+    IF NOT FOUND THEN done := FALSE; new_status := NULL; msg := 'no pending check with that number'; RETURN NEXT; RETURN; END IF;
+    v_err := fn_mc_check_error_for(c.id, p_actor);
+    IF v_err IS NOT NULL THEN done := FALSE; new_status := 'pending'; msg := v_err; RETURN NEXT; RETURN; END IF;
+    IF NOT p_approve THEN
+        IF length(btrim(COALESCE(p_note, ''))) < 5 THEN
+            done := FALSE; new_status := 'pending'; msg := 'give a reason for refusing'; RETURN NEXT; RETURN;
+        END IF;
+        UPDATE mc_checks SET status = 'rejected', decided_by = p_actor, decided_at = NOW(), decision_note = btrim(p_note)
+         WHERE id = c.id;
+        done := TRUE; new_status := 'rejected'; msg := ''; RETURN NEXT; RETURN;
+    END IF;
+    IF NOT fn_mc_consume_proof(p_society_id, p_actor, 'check', c.id) THEN
+        done := FALSE; new_status := 'pending'; msg := 'a checker approves with their password: open To Do and confirm it';
+        RETURN NEXT; RETURN;
+    END IF;
+    SELECT * INTO v_rule FROM fn_mc_rule('non_financial', c.activity, 'any', c.maker_class, NULL, p_society_id);
+    SELECT s INTO v_seat FROM unnest(fn_mc_core_of(fn_mc_effective_offices(p_society_id, p_actor))) s
+     WHERE NOT EXISTS (SELECT 1 FROM mc_check_signoffs m WHERE m.check_id = c.id AND m.seat = s)
+     ORDER BY CASE s WHEN 'president' THEN 1 WHEN 'secretary' THEN 2 ELSE 3 END LIMIT 1;
+    IF v_seat IS NULL AND cardinality(fn_mc_core_of(fn_mc_effective_offices(p_society_id, p_actor))) = 0 THEN
+        v_seat := 'checker-' || p_actor;
+    END IF;
+    IF v_seat IS NULL THEN done := FALSE; new_status := 'pending'; msg := 'your Core seat has already signed'; RETURN NEXT; RETURN; END IF;
+    INSERT INTO mc_check_signoffs (check_id, user_id, seat) VALUES (c.id, p_actor, v_seat) ON CONFLICT DO NOTHING;
+    SELECT COUNT(DISTINCT m.seat)::INT INTO v_have FROM mc_check_signoffs m WHERE m.check_id = c.id;
+    IF v_rule.signees > 1 AND NOT fn_mc_quorum_ok(p_society_id, c.requested_by, v_rule.signees) THEN
+        -- too few Core seats besides the maker: one signature stands, flagged for ratification at a general body
+        INSERT INTO compliance_flags (society_id, rule_code, source_table, source_id, detail)
+        VALUES (p_society_id, 'MC_QUORUM_SHORT', 'mc_checks', c.id,
+                format('%s Core seats must sign but fewer are available besides the maker; ratify at a general body within 90 days.', v_rule.signees))
+        ON CONFLICT (source_table, source_id, rule_code) DO NOTHING;
+    ELSIF v_have < v_rule.signees THEN
+        done := FALSE; new_status := 'pending';
+        msg := format('%s of %s different Core seats have signed; %s more needed', v_have, v_rule.signees, v_rule.signees - v_have);
+        RETURN NEXT; RETURN;
+    END IF;
+    UPDATE mc_checks SET status = 'approved', decided_by = p_actor, decided_at = NOW() WHERE id = c.id;
+    done := TRUE; new_status := 'approved'; msg := ''; RETURN NEXT;
 END;
 $$;
 

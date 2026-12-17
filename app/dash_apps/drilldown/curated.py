@@ -349,6 +349,9 @@ def curated_meta() -> dict:
              "color": "success", "roles": ["admin", "apartment"], "condition": {"field": "action_key", "equals": "verify"}},
             {"label": "Reject", "action_id": "todo_reject", "target_card": "form_todo_reject", "icon": "fa-times",
              "color": "danger", "roles": ["admin", "apartment"], "condition": {"field": "can_reject", "equals": "yes"}},
+            {"label": "Check & sign", "action_id": "todo_check_decide", "target_card": "form_check_decide",
+             "icon": "fa-signature", "color": "primary", "roles": ["admin", "accountant", "supervisor", "apartment", "security"],
+             "condition": {"field": "can_check", "equals": "yes"}},
             {"label": "Accept hand-over", "action_id": "todo_accept_handover", "target_card": None, "icon": "fa-handshake",
              "color": "success", "roles": ["admin"], "condition": {"field": "action_key", "equals": "accept_handover"}},
             {"label": "Hand over cash", "action_id": "todo_submit_handover", "target_card": "form_cash_handover_new",
@@ -489,6 +492,7 @@ def _todo_row(r) -> dict:
     r["priority_label"] = _TODO_PRIORITY.get(r.get("priority"), "Normal")
     r["age_label"] = _age_label(r.get("age_hours"))
     r["can_reject"] = "yes" if r.get("action_key") == "verify" else ""
+    r["can_check"] = "yes" if r.get("action_key") in ("approve_reversal", "approve_check") else ""
     r["open_target"] = r.get("ref_type") if r.get("action_key") == "open" else ""
     return r
 

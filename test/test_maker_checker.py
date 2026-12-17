@@ -244,3 +244,22 @@ def test_admin_login_loses_it_when_the_presidency_is_vacant():
     cs.sync_admin_president(cur, 1, 5)
     assert any("'revoked'" in q for q, _ in cur.sql)
     assert not any("INSERT INTO user_role_assignments" in q for q, _ in cur.sql)
+
+
+# ── stale requests widen UP to any Core seat (mirrors fn_mc_reversal_check_error) ───────────────────────────
+def test_stale_request_widens_to_core_but_never_to_the_maker_or_a_non_core_seat():
+    sec_maker = Actor(40, mc.SECURITY, frozenset())
+    treasurer = Actor(41, None, frozenset({mc.TREASURER}))
+    supervisor = Actor(42, mc.SUPERVISOR, frozenset())
+    args = (mc.FINANCIAL, mc.EXPENSE, mc.REVERSE, sec_maker)
+    # the table names the Accountant for a security guard's expense: a treasurer may not check it while fresh ...
+    assert mc.may_check(*args, treasurer) is False
+    assert mc.may_check(*args, treasurer, stale=True) is True        # ... but may once it has waited STALE_DAYS
+    assert mc.may_check(*args, supervisor, stale=True) is False      # widened to Core only, never sideways
+    assert mc.may_check(*args, sec_maker, stale=True) is False       # a maker never checks their own entry
+
+
+def test_stale_never_lets_the_makers_own_seat_sign_a_two_signee_rule():
+    pres = Actor(50, None, frozenset({mc.PRESIDENT}))
+    pres_admin = Actor(51, None, frozenset({mc.PRESIDENT}), society_admin=True)
+    assert mc.may_check(mc.FINANCIAL, mc.EXPENSE, mc.REVERSE, pres, pres_admin, stale=True) is False

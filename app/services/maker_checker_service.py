@@ -106,7 +106,7 @@ def check(society_id: int, maker_id: int | None, checker_id: int, domain: str, a
 
 
 def reversal_gate(entity_plural: str, pk: int, society_id: int, actor_id: int | None, reason: str | None, *,
-                  acting_as: str | None = None, db=None) -> tuple[bool, str]:
+                  acting_as: str | None = None, signed: bool = False, db=None) -> tuple[bool, str]:
     """(proceed, message). proceed is True when the cancelling UPDATE may run now:
       * no Core office seated yet (older rules);
       * the table says this maker's reversal needs no checker; or
@@ -116,6 +116,14 @@ def reversal_gate(entity_plural: str, pk: int, society_id: int, actor_id: int | 
         return True, ""
     if actor_id is None:
         return False, "No logged-in user for this reversal"
+    if not signed:
+        # A checker's signature is a password-confirmed act done in To Do (approve_reversal), never a second click on
+        # the list button. Only the maker may (re)press it.
+        pend = _row("SELECT id, requested_by FROM mc_reversal_requests WHERE society_id=%s AND resource_type=%s "
+                    "AND resource_id=%s AND status='pending'", (society_id, entity_plural, int(pk)), db)
+        if pend and pend["requested_by"] != int(actor_id):
+            return False, ("A reversal is already waiting for a checker. Open To Do and sign it with your password "
+                           "(request #%s)." % pend["id"])
     r = _row("SELECT proceed, msg, request_id FROM fn_mc_reversal_gate(%s,%s,%s,%s,%s,%s)",
              (society_id, entity_plural, int(pk), int(actor_id), reason,
               "owner" if acting_as == "owner" else None), db)
@@ -158,3 +166,111 @@ def open_reversals(society_id: int, now: datetime | None = None, db=None) -> lis
         r["stale"] = mc.is_stale(r["requested_at"], now)
         out.append(r)
     return out
+
+
+def reversal_check_error(society_id: int, request_id: int, actor_id: int, db=None) -> str | None:
+    """None when `actor_id` may check this request (stale requests widen to any Core seat), else why not."""
+    r = _row("SELECT fn_mc_reversal_check_error(%s,%s) AS e", (request_id, actor_id), db)
+    return (r or {}).get("e")
+
+
+def approve_reversal(society_id: int, request_id: int, actor_id: int, password: str, *, acting_as: str | None = None,
+                     db=None) -> tuple[bool, str, tuple[str, int] | None]:
+    """A checker signs a pending reversal with their password (the same confirmation document_signing uses for
+    above-threshold expenses). Returns (ok, message, (entity_plural, pk) when the cancel may now run)."""
+    from app.services import document_signing as ds
+    req = _row("SELECT id, resource_type, resource_id, reason, status FROM mc_reversal_requests "
+               "WHERE id=%s AND society_id=%s", (request_id, society_id), db)
+    if not req or req["status"] != "pending":
+        return False, "This reversal request is not waiting for a check", None
+    err = reversal_check_error(society_id, request_id, actor_id, db)
+    if err:
+        return False, err, None
+    try:
+        ds._confirm_password(actor_id, password)
+    except ds.SigningRefused as exc:
+        return False, str(exc), None
+    _row("SELECT fn_mc_record_proof(%s,%s,'reversal',%s) AS id", (society_id, actor_id, request_id), db)
+    ok, msg = reversal_gate(req["resource_type"], req["resource_id"], society_id, actor_id, req["reason"],
+                            acting_as=acting_as, signed=True, db=db)
+    if not ok and not msg:
+        msg = "Signature recorded; another Core seat must also sign"
+    try:
+        ds._audit(_db(db), society_id, actor_id, "sign", "reversal", request_id,
+                  {"resource_type": req["resource_type"], "resource_id": req["resource_id"], "complete": bool(ok)})
+    except Exception:                      # the audit row must not undo a recorded signature
+        pass
+    return True, msg or "Reversal approved", ((req["resource_type"], req["resource_id"]) if ok else None)
+
+
+def open_check(society_id: int, actor_id: int | None, activity: str, subject_type: str, subject_id: int,
+               summary: str, hint: str | None = None, db=None) -> tuple[int | None, bool, str]:
+    """Ask for a non-financial check. (check_id, needs_check, message); needs_check False = proceed at once."""
+    r = _row("SELECT check_id, needs_check, msg FROM fn_mc_check_open(%s,%s,%s,%s,%s,%s,%s)",
+             (society_id, actor_id, activity, subject_type, str(subject_id), summary, hint), db)
+    if not r:
+        return None, False, ""
+    return r["check_id"], bool(r["needs_check"]), r["msg"] or ""
+
+
+def decide_check(society_id: int, check_id: int, actor_id: int, approve: bool, note: str = "",
+                 password: str = "", db=None) -> tuple[bool, str, str | None]:
+    """Approve (password-confirmed) or refuse (reason of 5+ characters) a non-financial check.
+    Returns (ok, message, new_status)."""
+    if approve:
+        from app.services import document_signing as ds
+        err = (_row("SELECT fn_mc_check_error_for(%s,%s) AS e", (check_id, actor_id), db) or {}).get("e")
+        if err:
+            return False, err, None
+        try:
+            ds._confirm_password(actor_id, password)
+        except ds.SigningRefused as exc:
+            return False, str(exc), None
+    if approve:
+        _row("SELECT fn_mc_record_proof(%s,%s,'check',%s) AS id", (society_id, actor_id, check_id), db)
+    r = _row("SELECT done, new_status, msg FROM fn_mc_check_decide(%s,%s,%s,%s,%s)",
+             (society_id, check_id, actor_id, approve, note), db)
+    if not r:
+        return False, "The check could not be recorded", None
+    ok = bool(r["done"]) or "have signed" in (r["msg"] or "")
+    return ok, r["msg"] or "", r["new_status"]
+
+
+def flag_stale_reversals(society_id: int | None = None, db=None) -> list[dict]:
+    """Flag reversal requests unactioned for STALE_DAYS; returns the newly flagged ones (idempotent)."""
+    return [dict(r) for r in _rows("SELECT * FROM fn_mc_flag_stale_reversals(%s)", (society_id,), db)]
+
+
+def run_approved_check(society_id: int, check_id: int, db=None) -> tuple[bool, str]:
+    """Carry out what an approved non-financial check was asked for. Today: closing a concern (`concern_close`).
+    An activity with no executor is only recorded as approved; its own screen acts on the approval."""
+    c = _row("SELECT activity, subject_id, requested_by, status FROM mc_checks WHERE id=%s AND society_id=%s",
+             (check_id, society_id), db)
+    if not c or c["status"] != "approved":
+        return False, "This check is not approved"
+    if c["activity"] == "concern_close":
+        from app.dash_apps.drilldown import loaders
+        concern_id = int(c["subject_id"])
+        ok, msg = loaders.close_concern(concern_id, society_id, closed_by=c["requested_by"], checked=True)
+        if ok:
+            try:
+                import app.services.push_service as PushService
+                row = _row("SELECT apartment_id, concern_type FROM concerns WHERE id=%s AND society_id=%s",
+                           (concern_id, society_id), db) or {}
+                PushService.notify_concern_closed(society_id, row.get("apartment_id"), row.get("concern_type"),
+                                                  loaders.get_concern_assignments(concern_id))
+            except Exception:                       # the closure stands even if a notification fails
+                pass
+        return ok, msg
+    return True, ""
+
+
+def sod_conflicts(society_id: int, strict: bool = False, db=None) -> list[dict]:
+    """Vendors whose enrolment, bill approval and payment release were done by one person (any two when strict).
+    The steps are recorded by database triggers (sod_step_log); mc.sod_conflicts is the same rule in pure form."""
+    return [dict(r) for r in _rows("SELECT * FROM fn_sod_conflicts(%s,%s)", (society_id, strict), db)]
+
+
+def flag_sod_conflicts(society_id: int | None = None, db=None) -> list[dict]:
+    """Flag each conflicting vendor once (SOD_CONFLICT); returns the newly flagged ones."""
+    return [dict(r) for r in _rows("SELECT * FROM fn_sod_flag_conflicts(%s)", (society_id,), db)]

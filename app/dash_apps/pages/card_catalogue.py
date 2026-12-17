@@ -1341,8 +1341,9 @@ DEFAULT_LAYOUTS = {
     },
     # ── Accountant (maker): prepares receipts/expenses, reads dues, cash and the year-end reports ───────────
     "accountant": {
-        "dashboard": ["kpi_receipts_month", "kpi_expenses_month", "kpi_receivables_total", "kpi_receivables_overdue",
-                      "kpi_payables_total", "kpi_cash_in_hand", "kpi_bank_balance", "kpi_receipts_pending"],
+        "dashboard": ["kpi_todo_tasks", "kpi_receipts_month", "kpi_expenses_month", "kpi_receivables_total",
+                      "kpi_receivables_overdue", "kpi_payables_total", "kpi_cash_in_hand", "kpi_bank_balance",
+                      "kpi_receipts_pending"],
         "receipts": ["kpi_receipts_total", "kpi_receipts_month", "kpi_receipts_pending", "kpi_advance_credits"],
         "expenses": ["kpi_expenses_total", "kpi_expenses_month", "kpi_payables_this_month", "kpi_amc_due",
                      "kpi_security_salaries_due"],
@@ -1353,8 +1354,8 @@ DEFAULT_LAYOUTS = {
     },
     # ── Supervisor: gate / security staff and day-to-day operations (no finance cards) ──────────────────────
     "supervisor": {
-        "dashboard": ["kpi_security_on_duty", "kpi_security_off_duty", "kpi_gate_logs", "kpi_attendance_count",
-                      "kpi_concerns_triage", "kpi_concerns_assigned", "kpi_concerns_not_closed", "kpi_events_total",
+        "dashboard": ["kpi_todo_tasks", "kpi_security_on_duty", "kpi_security_off_duty", "kpi_gate_logs",
+                      "kpi_attendance_count", "kpi_concerns_triage", "kpi_concerns_assigned", "kpi_concerns_not_closed", "kpi_events_total",
                       "kpi_channels_pending"],
         "gate": ["kpi_security_on_duty", "kpi_security_off_duty", "kpi_gate_logs", "kpi_security_roster_count",
                  "kpi_attendance_count", "kpi_patrol_locations"],

@@ -166,6 +166,9 @@ _KPI_PORTAL_ENTRIES: list[tuple[str, str, str, str]] = [
     ("kpi_concerns_resolved", "vendor", "concerns", "Concerns"),
     # SECURITY - Dashboard
     ("kpi_todo_tasks", "security", "dashboard", "Tasks"),
+    # ACCOUNTANT / SUPERVISOR - Dashboard: the checker's signing tasks (reversals, non-financial checks) live here
+    ("kpi_todo_tasks", "accountant", "dashboard", "Tasks"),
+    ("kpi_todo_tasks", "supervisor", "dashboard", "Tasks"),
     ("kpi_apartments_total", "security", "dashboard", "Users"),
     ("kpi_vendors_total", "security", "dashboard", "Users"),
     ("kpi_security_total", "security", "dashboard", "Users"),

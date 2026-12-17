@@ -121,14 +121,14 @@ def test_the_entity_is_registered_and_the_kpi_leads_to_the_list():
 def test_the_kpi_card_is_defined_and_placed_on_the_dashboards():
     from app.dash_apps.pages.card_catalogue import DEFAULT_LAYOUTS, KPI_CARDS
     assert KPI_CARDS["kpi_todo_tasks"]["title"] == "To Do Tasks"
-    for role in ("admin", "owner", "security"):
+    for role in ("admin", "owner", "security", "accountant", "supervisor"):
         assert DEFAULT_LAYOUTS[role]["dashboard"][0] == "kpi_todo_tasks"
     # read from source: importing the callback module drags in the whole app, which other tests in a full run stub out
     import re
     from pathlib import Path
     src = (Path(__file__).resolve().parents[1] / "app/dash_apps/callbacks/customize_kpi_callbacks.py").read_text(encoding="utf-8")
     portals = set(re.findall(r'\("kpi_todo_tasks",\s*"([a-z]+)",\s*"dashboard"', src))
-    assert portals == {"admin", "apartment", "security"}
+    assert portals == {"admin", "apartment", "security", "accountant", "supervisor"}
 
 
 # ── the list and the task ─────────────────────────────────────────────────────────────────────────
