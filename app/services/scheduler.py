@@ -180,8 +180,9 @@ def sweep_stale_reversals_job():
         try:
             core = db._execute(
                 "SELECT DISTINCT user_id AS id FROM committee_offices WHERE society_id = %s AND status = 'active' "
-                "AND office_code IN ('president','secretary','treasurer') AND term_start <= CURRENT_DATE "
-                "AND (term_end IS NULL OR term_end >= CURRENT_DATE)", (society_id,), fetch_all=True) or []
+                "AND office_code IN ('president','secretary','treasurer') "
+                "AND term_start <= (NOW() AT TIME ZONE 'Asia/Kolkata')::date "
+                "AND (term_end IS NULL OR term_end >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date)", (society_id,), fetch_all=True) or []
             targets = [c["id"] for c in core if c.get("id")]
             if targets:
                 PushService.send_bulk_push(

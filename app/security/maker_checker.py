@@ -443,6 +443,14 @@ KNOWN_DIVERGENCES = (
     "are not wired in yet: the engine, task and executor hook (run_approved_check) are ready for them.",
     "Payables, fund withdrawals, asset / deposit disposals and event tickets keep their own approval rules "
     "(expense_approval, fund_withdrawal_approval, asset_doc_reversal) on purpose.",
+    "Committee-only polls: fn_poll_visible_to / fn_poll_vote / the count use CURRENT_DATE (database clock, UTC on Aiven) to \
+decide who is a sitting member, while portals.has_core_office uses India time; for about 5.5 hours around midnight IST a \
+term that starts or ends today can be judged differently. The scheduler sweep now uses India time.",
+    "Committee-only polls count one vote per FLAT of a sitting member, so two members from one flat share a vote, and the \
+society's admin login (no seat of its own) can see such a poll but cannot vote in it. Spec: 'committee members'.",
+    "Vice-President / Joint Secretary deputising applies to maker-checker only; the Admin portal landing (preferred_portal / \
+has_core_office) counts President, Secretary and Treasurer seats alone, so a deputy acting for an absent principal \
+lands on the Owner portal until they choose Admin.",
     "The password itself is verified by the application (werkzeug hash); the database cannot check it. What the database "
     "now enforces is that a signature needs a fresh, one-use proof recorded for that checker and subject. Anyone who "
     "can run arbitrary SQL as the application role can still write a proof.",

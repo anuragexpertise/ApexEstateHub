@@ -19,7 +19,7 @@
 > compliance narrative (§1–§14 and the statutory tables) was **not** re-audited line by line.
 > Historical claims are labelled as historical.
 
-### Status — 15 Nov 2026
+### Status — 15 Nov 2026 (test counts not re-run after the 17 Dec 2026 maker-checker commit)
 
 | Check | Result |
 |---|---|
@@ -1336,9 +1336,27 @@ If the primary checker's role is not filled (no Accountant, no Supervisor) the s
   - **Conflict of interest**: nobody from the maker's flat, or the flat the entry is for, checks it.
   - **Reversal** is a request (`mc_reversal_requests`) a checker approves; a confirmed entry is reversed by a contra journal, a
     pending one is voided; trigger `trg_mc_reversal_required` refuses any cancel without an approved request. Nothing is deleted.
-- **Not enforced yet:** the non-financial checker step, committee-only poll audience, Admin-first landing for core officers, a
-  reversal-reason box and approvals inbox on the list screen, and password-confirmed signatures on the new sign-offs.
-  `maker_checker.KNOWN_DIVERGENCES` lists each gap.
+- **Also enforced (commit 85a6ea6, 17 Dec 2026):**
+  - **Reversal sign-off**: the list screen asks for a reason (`form_reverse_entry`); the checker signs in **To Do** with a password
+    (`maker_checker_service.approve_reversal`). The database consumes a one-use proof (`mc_signature_proofs`) before accepting a
+    signature. A request older than `STALE_DAYS` widens UP to any Core seat (`fn_mc_reversal_check_error`) and a scheduler job
+    (every 6 h, `fn_mc_flag_stale_reversals`) flags it and notifies the Core officers.
+  - **Non-financial checks**: engine in SQL (`mc_checks`, `fn_mc_check_open` / `fn_mc_check_decide`), shown in To Do. Closing a
+    concern asks for one (`loaders.close_concern`).
+  - **Committee-only polls** (`polls.open_to = 'committee'`): enforced when voting and counting, hidden from non-members
+    (`fn_poll_visible_to`), one vote per flat.
+  - **Admin-first landing**: a Core officer lands on the Admin portal (`portals.preferred_portal`); a stated Owner choice is honoured.
+  - **Segregation of duties**: vendor enrolment, bill approval and payment release are logged by triggers (`sod_step_log`); one
+    person doing all three is flagged `SOD_CONFLICT`.
+  - The To Do card is on the Accountant and Supervisor dashboards.
+- **Still different from the table** (`maker_checker.KNOWN_DIVERGENCES` has the full list):
+  - Only concern closure asks for a non-financial check; notices, rule changes and the like are not wired in yet (engine ready).
+  - Payables, fund withdrawals, asset / deposit disposals and event tickets keep their own approval rules on purpose.
+  - The password is checked by the application; the database only enforces that a fresh one-use proof exists.
+  - SoD covers the three vendor steps only; other steps (e.g. an approval-ladder signature) are not logged.
+  - Committee-poll and Admin-landing dates use different clocks in places (database `CURRENT_DATE` vs India time).
+  - A committee poll gives one vote per flat; the admin login can see it but not vote; a deputy (Vice-President / Joint
+    Secretary) does not get the Admin-first landing.
 
 Upgrading a live database: `python database/alter_database.py --upsert --dry-run`, then `--upsert`, then
 `python database/app_role.py --apply`.
