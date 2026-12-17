@@ -457,9 +457,10 @@ KNOWN_DIVERGENCES = (
 a possible conflict of interest), and the society's admin login can see such a poll but cannot vote in it.",
     "DELIBERATE: a Vice-President / Joint Secretary acting for a principal on leave does not get the Admin-first landing \
 (preferred_portal counts President, Secretary and Treasurer seats only); they choose the Admin portal themselves.",
-    "In office / On leave (avatar menu, committee_absences.source = 'self') is enforced for signing: a person on leave, or whose \
-office has a declared absence, holds no seat in fn_mc_effective_offices / Actor.on_leave, so cannot check or sign, cannot reach the \
-President seat through the admin login, and a deputy who is himself on leave does not stand in. It does NOT stop them voting in a \
-poll or signing a document (NOC, agreement, resolution) through the signature panel, and leave is by calendar day (India time); \
-a leave switched on and off the same day leaves no record.",
+    "In office / On leave (avatar menu, committee_absences.source = 'self') stops an absent member signing, checking or voting AS A "
+"COMMITTEE MEMBER: maker-checker (fn_mc_effective_offices / Actor.on_leave), the signature panel (document_signing.serving_offices, "
+"plus the trg_doc_signature_absent backstop) and Working Committee (WC) polls (fn_cast_vote; the quorum base counts only members in "
+"office). It never touches ownership: the same person still votes in a GBM ALL / GBM No Due poll. An absent member can still SEE a "
+"WC poll, and a vote cast before the leave began stays counted. Leave is by calendar day (India time); a leave switched on and off "
+"the same day leaves no record.",
 )

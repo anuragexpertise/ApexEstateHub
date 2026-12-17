@@ -14828,12 +14828,20 @@ BEGIN
         RETURN;
     END IF;
 
-    IF v_poll.open_to = 'committee' AND NOT EXISTS (
-           SELECT 1 FROM committee_offices o
-            WHERE o.society_id = v_poll.society_id AND o.user_id = p_user_id AND o.status = 'active'
-              AND o.term_start <= fn_today_ist() AND (o.term_end IS NULL OR o.term_end >= fn_today_ist())) THEN
-        RETURN QUERY SELECT FALSE, 'This poll is for sitting committee members only'::TEXT, 0::BIGINT;
-        RETURN;
+    -- WC (Working Committee) poll: sitting committee members only, and not while absent. Leave is a committee matter:
+    -- the same person still votes as an OWNER in a GBM poll.
+    IF v_poll.open_to = 'committee' THEN
+        IF fn_committee_absent_member(v_poll.society_id, p_user_id) THEN
+            RETURN QUERY SELECT FALSE, 'You are on leave (absent) and cannot vote in a Working Committee poll. Switch back to In office first.'::TEXT, 0::BIGINT;
+            RETURN;
+        END IF;
+        IF NOT EXISTS (
+               SELECT 1 FROM committee_offices o
+                WHERE o.society_id = v_poll.society_id AND o.user_id = p_user_id AND o.status = 'active'
+                  AND o.term_start <= fn_today_ist() AND (o.term_end IS NULL OR o.term_end >= fn_today_ist())) THEN
+            RETURN QUERY SELECT FALSE, 'This poll is for sitting committee members only'::TEXT, 0::BIGINT;
+            RETURN;
+        END IF;
     END IF;
 
     IF v_poll.open_to = 'no_dues' THEN
@@ -15021,13 +15029,14 @@ BEGIN
         SELECT COUNT(DISTINCT o.apartment_id), 0 INTO v_eligible_voters, v_base_weight
           FROM committee_offices o
          WHERE o.society_id = p_society_id AND o.status = 'active' AND o.apartment_id IS NOT NULL
-           AND o.term_start <= fn_today_ist() AND (o.term_end IS NULL OR o.term_end >= fn_today_ist());
+           AND o.term_start <= fn_today_ist() AND (o.term_end IS NULL OR o.term_end >= fn_today_ist())
+           AND NOT fn_office_on_leave(o.society_id, o.office_code, o.user_id, fn_today_ist());   -- absent members cannot vote
     ELSIF v_poll.open_to = 'no_dues' THEN
         SELECT COUNT(*), COALESCE(SUM(CASE WHEN v_poll.vote_basis = 'undivided_interest' THEN a.undivided_interest_pct ELSE w.weight END), 0)
           INTO v_eligible_voters, v_base_weight
         FROM apartments a
         LEFT JOIN poll_flat_weights w ON w.poll_id = p_poll_id AND w.apartment_id = a.id
-        LEFT JOIN LATERAL fn_get_standing(p_society_id, a.id, CURRENT_DATE) s ON TRUE
+        LEFT JOIN LATERAL fn_get_standing(p_society_id, a.id, fn_today_ist()) s ON TRUE
         WHERE a.society_id = p_society_id AND a.active
           AND NOT s.ineligible_vote;
     ELSE
@@ -26466,6 +26475,43 @@ BEGIN
     END IF;
 END;
 $$;
+
+-- Is this person's seat on leave on that day: their own In office / On leave switch, or an absence declared for the whole
+-- office? Leave is a committee matter only: it never touches a person's standing as an OWNER (GBM polls).
+CREATE OR REPLACE FUNCTION fn_office_on_leave(p_society_id INT, p_office_code TEXT, p_user_id INT, p_asof DATE DEFAULT fn_today_ist())
+RETURNS BOOLEAN LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (SELECT 1 FROM committee_absences a
+                    WHERE a.society_id = p_society_id AND a.office_code = p_office_code
+                      AND a.start_date <= p_asof AND (a.end_date IS NULL OR a.end_date >= p_asof)
+                      AND (a.user_id IS NULL OR a.user_id = p_user_id))
+$$;
+
+-- An ABSENT committee member: holds at least one seat today and every seat they hold is on leave. Such a person cannot vote
+-- in a Working Committee (WC) poll and cannot sign a document (NOC, agreement, resolution ...).
+CREATE OR REPLACE FUNCTION fn_committee_absent_member(p_society_id INT, p_user_id INT, p_asof DATE DEFAULT fn_today_ist())
+RETURNS BOOLEAN LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (SELECT 1 FROM committee_offices o
+                    WHERE o.society_id = p_society_id AND o.user_id = p_user_id AND o.status = 'active'
+                      AND o.term_start <= p_asof AND (o.term_end IS NULL OR o.term_end >= p_asof))
+       AND NOT EXISTS (SELECT 1 FROM committee_offices o
+                        WHERE o.society_id = p_society_id AND o.user_id = p_user_id AND o.status = 'active'
+                          AND o.term_start <= p_asof AND (o.term_end IS NULL OR o.term_end >= p_asof)
+                          AND NOT fn_office_on_leave(p_society_id, o.office_code, p_user_id, p_asof))
+$$;
+
+-- Backstop for the signature panel: even a path that skips document_signing.sign() cannot record a confirmation
+-- (sign / approve / decline) from an absent committee member.
+CREATE OR REPLACE FUNCTION fn_trg_doc_signature_absent() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.user_id IS NOT NULL AND fn_committee_absent_member(NEW.society_id, NEW.user_id) THEN
+        RAISE EXCEPTION 'You are on leave (absent) and cannot sign. Switch back to In office first.'
+              USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER trg_doc_signature_absent BEFORE INSERT ON document_signatures
+    FOR EACH ROW EXECUTE FUNCTION fn_trg_doc_signature_absent();
 
 -- The seats a login may act under today: its own, EXCEPT a seat the holder has on leave (their own In office / On leave
 -- switch, or an absence declared for the whole office): an absent person cannot sign; the principal's seat for a deputy

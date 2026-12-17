@@ -182,12 +182,27 @@ def set_policy(society_id: int, kind: str, eligible, required, min_signers: int,
 
 
 # ── who is this user for this record? ───────────────────────────────────────────────────────────────────────────
-def serving_offices(society_id: int, user_id: int, on: date | None = None, db=None) -> list[dict]:
+def serving_offices(society_id: int, user_id: int, on: date | None = None, db=None, include_leave: bool = False) -> list[dict]:
+    """The committee seats this login may ACT under today. A seat on leave (the person's own In office / On leave switch,
+    or an absence declared for the whole office) is left out: an absent member cannot sign, approve or vote as that
+    office. `include_leave=True` returns every seat held (for display only)."""
     on = on or today_ist()
-    return _db(db)._execute(
-        """SELECT id, office_code FROM committee_offices WHERE society_id=%s AND user_id=%s AND status='active'
-              AND term_start <= %s AND (term_end IS NULL OR term_end >= %s)""",
-        (society_id, user_id, on, on), fetch_all=True) or []
+    rows = _db(db)._execute(
+        """SELECT o.id, o.office_code,
+                  EXISTS (SELECT 1 FROM committee_absences a
+                           WHERE a.society_id = o.society_id AND a.office_code = o.office_code
+                             AND a.start_date <= %s AND (a.end_date IS NULL OR a.end_date >= %s)
+                             AND (a.user_id IS NULL OR a.user_id = o.user_id)) AS on_leave
+             FROM committee_offices o WHERE o.society_id=%s AND o.user_id=%s AND o.status='active'
+              AND o.term_start <= %s AND (o.term_end IS NULL OR o.term_end >= %s)""",
+        (on, on, society_id, user_id, on, on), fetch_all=True) or []
+    return [{"id": r["id"], "office_code": r["office_code"]} for r in rows if include_leave or not r.get("on_leave")]
+
+
+def absent_member(society_id: int, user_id: int, on: date | None = None, db=None) -> bool:
+    """True for a committee member who holds seats today but has every one of them on leave."""
+    d = _db(db)
+    return bool(serving_offices(society_id, user_id, on, d, include_leave=True)) and not serving_offices(society_id, user_id, on, d)
 
 
 def _signer_roles(d, society_id, kind, subject_id, user_id) -> list[tuple[str, int | None]]:
@@ -199,7 +214,7 @@ def _signer_roles(d, society_id, kind, subject_id, user_id) -> list[tuple[str, i
     u = d._execute("SELECT is_master_admin, society_id FROM users WHERE id=%s", (user_id,), fetch_one=True) or {}
     if u.get("is_master_admin") and u.get("society_id") is None:
         roles.append(("platform", None))
-    if kind in ("resolution", "minutes"):
+    if kind in ("resolution", "minutes") and not absent_member(society_id, user_id, db=d):   # an absent member does not chair either
         mid = subject_id if kind == "minutes" else (d._execute("SELECT meeting_id FROM resolutions WHERE id=%s", (subject_id,), fetch_one=True) or {}).get("meeting_id")
         m = d._execute("SELECT chaired_by FROM meetings WHERE id=%s", (mid,), fetch_one=True) or {}
         if m.get("chaired_by") == user_id:
@@ -288,6 +303,8 @@ def sign(kind: str, subject_id: int, user_id: int, password: str, db=None, actio
         raise SigningRefused(f"This record requires a {required_method} signature; {method} is not accepted.")
     roles = [r for r in _signer_roles(d, society_id, kind, subject_id, user_id) if r[0] in pol["eligible"]]
     if not roles:
+        if absent_member(society_id, user_id, db=d):
+            raise SigningRefused("You are on leave (absent) and cannot sign. Switch back to In office first.")
         raise SigningRefused("You do not hold an office that may sign this record.")
     _confirm_password(user_id, password)                                   # wrong password never signs
     h = sha256(text)

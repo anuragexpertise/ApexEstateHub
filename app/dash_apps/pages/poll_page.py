@@ -95,9 +95,9 @@ def poll_form(sid=None, user_id=None, role=None, prefill: dict | None = None):
                     dcc.Dropdown(
                         id="poll-open-to",
                         options=[
-                            {"label": "Apartment (1 owner vote) with no dues", "value": "no_dues"},
-                            {"label": "ALL Apartments(1 owner vote)", "value": "all_members"},
-                            {"label": "Committee only (1 vote per flat)", "value": "committee"},
+                            {"label": "GBM No Due: owners of flats with no dues (1 vote per flat)", "value": "no_dues"},
+                            {"label": "GBM ALL: all owners (1 vote per flat)", "value": "all_members"},
+                            {"label": "WC: Working Committee, members in office only (1 vote per flat)", "value": "committee"},
                         ],
                         value=prefill.get("open_to") or "no_dues",
                         clearable=False,

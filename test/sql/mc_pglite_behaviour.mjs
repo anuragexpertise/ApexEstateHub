@@ -201,6 +201,8 @@ await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,true)`, [S,wm2]);
 ok((await one(`SELECT fn_mc_absent_offices($1) a`, [S])).a.includes('working_committee_member'), 'both on leave: office absent');
 
 // committee poll, one vote per flat: a second sitting member in the voter's flat -> warning, vote still counted
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,false)`, [S,wm]);
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,false)`, [S,wm2]);
 const pid2 = (await one(`SELECT fn_create_poll($1::int,'Board vote 2'::varchar,'d'::text,2::smallint,'Yes','No',NULL,NULL,NULL,(NOW()+interval '2 days')::timestamp,'committee','apartment') id`, [S])).id;
 const vA = await one(`SELECT * FROM fn_cast_vote($1,$2,$3,1::smallint)`, [pid2, wm, S]);   // flat A4 shared with the Vice-President
 ok(vA.success && /conflict of interest/i.test(vA.message), 'shared flat: vote counted with a conflict-of-interest warning: ' + vA.message);
@@ -229,5 +231,41 @@ await db.query(`INSERT INTO committee_absences (society_id,office_code,start_dat
 ok((await eff(tre)).length === 0, 'an absence declared for the office removes the holder seat');
 ok((await chk(acct, tre)) !== null, 'declared-absent Treasurer cannot check');
 await db.query(`DELETE FROM committee_absences WHERE office_code='treasurer'`);
+
+// ── GBM ALL / GBM No Due / WC polls; absent members; signature panel ──
+const mkPoll = async (title, openTo, basis='apartment') => (await one(`SELECT fn_create_poll($1::int,$2::varchar,'d'::text,2::smallint,'Yes','No',NULL,NULL,NULL,(NOW()+interval '2 days')::timestamp,$3,$4) id`, [S, title, openTo, basis])).id;
+const wc  = await mkPoll('WC meeting', 'committee');
+const gbmAll = await mkPoll('GBM all', 'all_members');
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,true)`, [S,wm]);          // wm (flat A4): all of their seats on leave
+ok((await one(`SELECT fn_committee_absent_member($1,$2) a`, [S,wm])).a, 'a member whose seats are all on leave is absent');
+const absentVote = await one(`SELECT * FROM fn_cast_vote($1,$2,$3,1::smallint)`, [wc, wm, S]);
+ok(!absentVote.success && /on leave/i.test(absentVote.message), 'WC: an absent member cannot vote: ' + absentVote.message);
+const ownerVote = await one(`SELECT * FROM fn_cast_vote($1,$2,$3,1::smallint)`, [gbmAll, wm, S]);
+ok(ownerVote.success, 'GBM ALL: the same member on leave still votes as an OWNER: ' + ownerVote.message);
+ok((await one(`SELECT fn_poll_visible_to($1,$2) v`, [wc, wm])).v, 'an absent member can still see the WC poll');
+// the quorum base counts the flats of members in office only (declaring results on a throw-away poll to read it)
+const elig = async (title) => { const id = await mkPoll(title, 'committee'); const r = await one(`SELECT * FROM fn_declare_results($1,$2,$3)`, [id, admin0, S]);
+                                return Number((r.results || {}).eligible_voters); };
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,true)`, [S,vpu]);         // flat A4 holds two members: both away
+const eAbsent = await elig('WC quorum while absent');
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,false)`, [S,vpu]);
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,false)`, [S,wm]);
+const eBack = await elig('WC quorum back in office');
+ok(eBack === eAbsent + 1, `WC eligible flats: ${eAbsent} with the member absent, ${eBack} back in office`);
+const backVote = await one(`SELECT * FROM fn_cast_vote($1,$2,$3,1::smallint)`, [wc, wm, S]);
+ok(backVote.success, 'WC: back in office, the member votes');
+
+// the signature panel: an absent member cannot record a signature (trigger backstop); one in office can
+const sig = (u, coid) => db.query(`INSERT INTO document_signatures (society_id,subject_kind,subject_id,action,user_id,office_code,committee_office_id,item_hash,method)
+                                    VALUES ($1,'noc',9001,'sign',$2,'working_committee_member',$3,'h','password')`, [S, u, coid]);
+const wmOffice = (await one(`SELECT id FROM committee_offices WHERE user_id=$1 AND office_code='working_committee_member'`, [wm])).id;
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,true)`, [S,wm]);
+let refused = false; try { await sig(wm, wmOffice); } catch (e) { refused = /on leave/i.test(String(e.message)); }
+ok(refused, 'signature panel: an absent member cannot sign');
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,false)`, [S,wm]);
+let signed = true; try { await sig(wm, wmOffice); } catch (e) { signed = false; console.log(e.message); }
+ok(signed, 'signature panel: back in office, the member signs');
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,true)`, [S,wm]);
+await db.query(`SELECT * FROM fn_committee_set_leave($1,$2,false)`, [S,wm]);
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
 process.exit(fails?1:0);

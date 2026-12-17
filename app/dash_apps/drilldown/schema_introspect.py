@@ -553,9 +553,9 @@ _EXPLICIT_SELECT_OPTIONS: dict[tuple[str, str], list[dict]] = {
         {"label": "ALL",        "value": "all"},
     ],
     ("polls", "open_to"): [
-        {"label": "Members with no due", "value": "no_dues"},
-        {"label": "All members",         "value": "all_members"},
-        {"label": "Committee only",      "value": "committee"},
+        {"label": "GBM No Due (owners with no dues)", "value": "no_dues"},
+        {"label": "GBM ALL (all owners)",         "value": "all_members"},
+        {"label": "WC (committee members in office)", "value": "committee"},
     ],
     ("security", "gate_pass"): [
         {"label": "On duty", "value": True},

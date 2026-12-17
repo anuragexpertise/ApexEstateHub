@@ -1357,7 +1357,6 @@ If the primary checker's role is not filled (no Accountant, no Supervisor) the s
   - **Deliberate:** a committee poll gives one vote per flat (two members from one flat share a vote and the voter sees a
     conflict-of-interest warning); the admin login can see such a poll but not vote; a deputy (Vice-President / Joint Secretary)
     standing in for a principal does not get the Admin-first landing.
-  - Leave stops maker-checker signing only: a person on leave can still vote in a poll and sign a document in the signature panel.
 
 - **In office / On leave** (17 Dec 2026): every committee bearer (all six offices) has a switch in the avatar menu (the ▾ beside the
   avatar). On leave marks their own seats absent (`committee_absences`, `source = 'self'`) so the Vice-President / Joint Secretary
@@ -1365,11 +1364,20 @@ If the primary checker's role is not filled (no Accountant, no Supervisor) the s
   leave (or declared absent) cannot check or sign**: their seat is dropped from `fn_mc_effective_offices` / `Actor.on_leave`, the admin
   login does not stand in as President while the President is away, and a deputy who is also on leave does not stand in. Two
   Working Committee members: one leave is not an absence of the office.
+- **Poll kinds** (`polls.open_to`): **GBM ALL** (`all_members`, every flat's owner, 1 vote per flat), **GBM No Due** (`no_dues`, owners
+  of flats with no dues) and **WC** (`committee`, Working Committee: sitting committee members only, 1 vote per flat, never weighted).
+  **A member on leave (absent) cannot vote in a WC poll, and the WC quorum base counts only members in office; leave is a committee
+  matter, so the same person still votes as an owner in a GBM poll.** Two members in one flat share the flat's vote (the voter gets a
+  conflict-of-interest warning).
+- **A member on leave cannot sign a document** (NOC, agreement, resolution, minutes, expense and every other record in the signature
+  panel) or act in any gate that uses `document_signing.serving_offices` (fund withdrawals, ratifications, instrument verification,
+  adviser decisions, compliance certificates). `trg_doc_signature_absent` refuses the insert even if a path skips the Python check.
 - **Dates are India time.** `fn_today_ist()` replaces `CURRENT_DATE` in committee terms, committee polls and the maker-checker
   functions, so the result no longer depends on the database session timezone (Aiven may refuse to set it).
 
 Upgrading a live database: `python database/alter_database.py --upsert --dry-run`, then `--upsert`, then
-`python database/app_role.py --apply`.
+`python database/app_role.py --apply`. `--upsert` adds the `committee_absences.user_id` / `source` columns and the leave index by itself; to apply them on
+their own first, use a one-off `--file` script (kept out of the repository: `estatehub.sql` is its only `.sql` file).
 
 Change a rule in `maker_checker.RULES` and its test together; the README table above must match.
 
