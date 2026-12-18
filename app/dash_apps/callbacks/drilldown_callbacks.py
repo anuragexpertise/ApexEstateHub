@@ -788,6 +788,7 @@ def register_drilldown_callbacks(app):
         Input({"type": "kpi-card", "card_id": ALL}, "n_clicks"),
         Input({"type": "list-view", "entity": ALL, "pk": ALL}, "n_clicks"),
         Input({"type": "list-row", "entity": ALL, "pk": ALL}, "n_clicks"),
+        Input({"type": "cb-account", "side": ALL, "acc": ALL, "row": ALL}, "n_clicks"),
         Input({"type": "list-edit", "entity": ALL, "pk": ALL}, "n_clicks"),
         # NOTE: "submit_n_clicks", not "n_clicks" — the list-delete id now
         # lives on a dcc.ConfirmDialogProvider (native browser Yes/No gate)
@@ -1051,9 +1052,10 @@ def register_drilldown_callbacks(app):
             hide_kpis = True
         # ── Row click → profile ───────────────────────────────────────────
         # ── View button → profile ─────────────────────────────────────────
-        elif trig_type in ("list-view", "list-row"):
-            entity = id_dict.get("entity")
-            pk = id_dict.get("pk")
+        elif trig_type in ("list-view", "list-row", "cb-account"):
+            # cb-account: a Cashbook Cr/Dr cell -> that account's page (Ledger above, Account Profile below)
+            entity = "accounts" if trig_type == "cb-account" else id_dict.get("entity")
+            pk = id_dict.get("acc") if trig_type == "cb-account" else id_dict.get("pk")
             singular = to_singular(entity)
             record = loaders.load_profile(singular, pk, sid)
             if not record:

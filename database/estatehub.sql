@@ -1034,7 +1034,7 @@ BEGIN
             amount, mode, status, created_by, created_at, source_table, source_id, journal_id
         ) VALUES (
             v_deposit.society_id, 'Dr', p_sale_date, v_bank_acc, p_deposit_id, 'deposits',
-            'Cash received - ' || v_desc,
+            'Amount Received - ' || v_desc,
             v_net_sale, p_mode, 'paid', p_created_by, NOW(), 'deposits', p_deposit_id, v_journal_id
         );
     END IF;
@@ -6231,7 +6231,7 @@ BEGIN
             amount, mode, status, created_by, created_at, source_table, source_id, journal_id
         ) VALUES (
             v_rec.society_id, 'Dr', v_rec.receipt_date, v_bank_acc, v_rec.entity_id, v_rec.role,
-            'Cash received - ' || v_rec.particulars,
+            'Amount Received - ' || v_rec.particulars,
             v_rec.amount, v_mode, 'paid',
             p_confirmed_by, NOW(), 'receipts', v_rec.id, v_journal_id
         );
@@ -6540,7 +6540,7 @@ BEGIN
             amount, mode, status, created_by, created_at, source_table, source_id, journal_id
         ) VALUES (
             v_rec.society_id, 'Dr', CURRENT_DATE, v_bank_acc, v_rec.entity_id, v_rec.role,
-            'Cash received - ' || REPLACE(v_rec.description, ' + Interest', ''),
+            'Amount Received - ' || REPLACE(v_rec.description, ' + Interest', ''),
             v_take, p_mode, 'paid', p_confirmed_by, NOW(), 'receivables', v_rec.id, v_journal_id
         );
     END IF;
@@ -6895,7 +6895,7 @@ BEGIN
             amount, mode, status, created_by, created_at, source_table, source_id, journal_id
         ) VALUES (
             v_society_id, 'Dr', CURRENT_DATE, v_leg.bank_acc, p_apartment_id, 'apartment',
-            'Cash received - Maintenance Payment',
+            'Amount Received - Maintenance Payment',
             v_leg.amt, p_mode, 'paid', p_confirmed_by, NOW(), p_source_table, COALESCE(p_source_id, v_src, v_first_trx_id), v_journal_id
         );
     END LOOP;
@@ -7284,7 +7284,7 @@ BEGIN
             amount, mode, status, created_by, created_at, source_table, source_id, journal_id
         ) VALUES (
             v_society_id, 'Dr', CURRENT_DATE, v_leg.bank_acc, p_apartment_id, 'apartment',
-            'Cash received - Selective Payment',
+            'Amount Received - Selective Payment',
             v_leg.amt, p_mode, 'paid', p_confirmed_by, NOW(), p_source_table, COALESCE(p_source_id, v_src, v_first_trx_id), v_journal_id
         );
     END LOOP;
@@ -7837,7 +7837,7 @@ BEGIN
                     amount, mode, status, created_by, created_at, source_table, source_id, journal_id
                 ) VALUES (
                     v_society_id, 'Dr', p_issued_date, v_bank_acc, v_vendor_id, 'vendor',
-                    'Cash received - ' || v_desc,
+                    'Amount Received - ' || v_desc,
                     v_rate, p_mode, 'paid', p_created_by, NOW(), 'receipts', v_receipt_id, v_journal_id
                 );
             END IF;
@@ -8008,7 +8008,7 @@ BEGIN
                     amount, mode, status, created_by, created_at, source_table, source_id, journal_id
                 ) VALUES (
                     v_society_id, 'Dr', p_issued_date, v_bank_acc, v_entity_id, v_role,
-                    'Cash received - ' || v_desc,
+                    'Amount Received - ' || v_desc,
                     v_amount, p_mode, 'paid', p_created_by, NOW(), 'receipts', v_receipt_id, v_journal_id
                 );
             END IF;
@@ -8398,7 +8398,7 @@ BEGIN
             amount, mode, status, created_by, created_at, source_table, source_id, journal_id
         ) VALUES (
             v_asset.society_id, 'Dr', p_sale_date, v_bank_acc, p_asset_id, 'assets',
-            'Cash received - ' || v_desc,
+            'Amount Received - ' || v_desc,
             v_net_sale, p_mode, 'paid', p_created_by, NOW(), 'assets', p_asset_id, v_journal_id
         );
     END IF;

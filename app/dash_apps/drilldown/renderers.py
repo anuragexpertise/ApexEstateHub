@@ -1162,9 +1162,23 @@ def render_list_card(card_id: str, title: str, icon: str,
                 val = _humanize_string(val)
             else:
                 val = str(val)
+            td_kwargs = {}
+            if entity == "cashbook":
+                # Cr-side cells open the Cr account's ledger, Dr-side cells the Dr account's (B/F and C/F rows
+                # carry no account id and stay inert). The id is unique per cell: the same account repeats
+                # down the list, and Dash rejects duplicate component ids.
+                _side = "cr" if field_key.startswith("cr_") else ("dr" if field_key.startswith("dr_") else None)
+                _acc = row_dict.get(f"{_side}_acc_id") if _side else None
+                if _acc:
+                    td_kwargs = {
+                        "id": {"type": "cb-account", "side": _side, "acc": str(_acc), "row": len(body_rows)},
+                        "n_clicks": 0,
+                        "title": f"Open {'Cr' if _side == 'cr' else 'Dr'} account ledger",
+                    }
             cells.append(html.Td(val, style={
                 "fontSize": "12px", "verticalAlign": "middle", "padding": "8px 8px",
-            }))
+                **({"cursor": "pointer"} if td_kwargs else {}),
+            }, **td_kwargs))
 
         # ── Action buttons scoped by portal permissions ──────────────────
         if row_actions_allowed:
@@ -1304,14 +1318,18 @@ def render_list_card(card_id: str, title: str, icon: str,
                 style={"padding": "6px 8px", "verticalAlign": "middle"},
             ))
 
-        body_rows.append(
-            html.Tr(
-                cells,
-                id={"type": "list-row", "entity": entity, "pk": str(pk_val)},
-                n_clicks=0,
-                style={"transition": "background 0.12s ease"},
+        if entity == "cashbook":
+            # Paired Cr/Dr display row: it has no single record to open, the cells above do the clicking.
+            body_rows.append(html.Tr(cells, style={"transition": "background 0.12s ease"}))
+        else:
+            body_rows.append(
+                html.Tr(
+                    cells,
+                    id={"type": "list-row", "entity": entity, "pk": str(pk_val)},
+                    n_clicks=0,
+                    style={"transition": "background 0.12s ease"},
+                )
             )
-        )
 
     # Ledger row highlighting: BF in yellow, closing in green, negative balance in red.
     # fn_account_ledger_fy returns row_type ('bf' | 'txn' |
@@ -2932,7 +2950,6 @@ def render_account_profile_card(card_id: str, title: str, icon: str,
             "border": "1px solid rgba(255,255,255,0.65)",
             "boxShadow": "0 10px 30px rgba(15,23,42,0.08)",
             "overflow": "hidden",
-            "marginTop": "16px",
         })
 
     # ── Action buttons filtered by role ─────────────────────────────────
@@ -2987,6 +3004,8 @@ def render_account_profile_card(card_id: str, title: str, icon: str,
                    "background": f"linear-gradient(135deg,{color}18,rgba(255,255,255,0.95))"},
         ),
         html.Div([
+            # Ledger first, Account Profile below it.
+            html.Div(ledger_section, style={"marginBottom": "14px"}) if ledger_section else None,
             html.Div(
                 text_cells,
                 style={
@@ -2996,7 +3015,6 @@ def render_account_profile_card(card_id: str, title: str, icon: str,
                     "marginBottom": "14px",
                 },
             ) if text_cells else None,
-            html.Div(ledger_section) if ledger_section else None,
             html.Div([
                 html.Hr(style={"margin": "4px 0 12px", "opacity": "0.2"}),
                 html.Div(action_btns,
@@ -4278,7 +4296,8 @@ def render_ledger_index_card(rows: list[dict], fy_options: list[int], selected_f
             # squeezed into leftover padding — that approach was getting
             # crowded out whenever a node's own padding shrank the space
             # reserved for it, making the toggle unreadable.
-            caret = html.Span(className="li-caret" if children else "li-caret li-caret-leaf")
+            caret = (html.Span(className="li-caret", title="Expand / collapse") if children
+                     else html.Span(className="li-caret li-caret-leaf"))
 
             account_cell = html.Div(
                 [caret, html.Div(label_bits, style={"display": "flex", "alignItems": "center", "flexWrap": "wrap"})],

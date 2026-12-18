@@ -4289,6 +4289,7 @@ def _run_seed_unguarded(conn):
     complete_master_data(cur, conn, society_id, "Sunrise", admin_uid)
 
     seed_up_aoa_compliance_data(cur, conn, society_id, admin_uid, apt1_id, apt2_id)
+    normalise_bank_leg_narrations(cur, conn, society_id)
     seed_bank_statements(cur, conn, society_id, admin_uid)
 
     print()
@@ -4307,6 +4308,30 @@ def _run_seed_unguarded(conn):
         tag = {"working_committee_member": "committee"}.get(tag, tag)
         print("  │" + f"  {tag:<12}: {u['email']:<40} {u['password']:<16}".ljust(W) + "│")
     print("  └" + "─" * W + "┘")
+
+
+def normalise_bank_leg_narrations(cur, conn, society_id: int) -> int:
+    """Non-cash bank legs read "Amount Paid - ..." / "Amount Received - ...", never "Cash paid/received - ...".
+
+    A bank, UPI, cheque or card leg is not cash. fn_resolve_bank_leg returns NULL for mode 'cash' (Cash-in-Hand is
+    derived, never posted), so every leg that carries these prefixes is a non-cash one. The SQL posting functions
+    now write the new wording; this step re-words rows posted by an older estatehub.sql so a re-seed against a
+    database that still has the old functions installed is consistent. Runs inside run_seed's guard suspension.
+    """
+    cur.execute(
+        """UPDATE transactions
+              SET acc_particulars = CASE
+                    WHEN acc_particulars ILIKE 'Cash paid - %%'     THEN 'Amount Paid - '     || substr(acc_particulars, 13)
+                    WHEN acc_particulars ILIKE 'Cash received - %%' THEN 'Amount Received - ' || substr(acc_particulars, 17)
+                  END
+            WHERE society_id = %s
+              AND mode <> 'cash'
+              AND (acc_particulars ILIKE 'Cash paid - %%' OR acc_particulars ILIKE 'Cash received - %%')""",
+        (society_id,))
+    n = cur.rowcount
+    conn.commit()
+    print(f"  ✓ Narration: {n} non-cash bank leg(s) re-worded to 'Amount Paid/Received - ...'")
+    return n
 
 
 def seed_up_aoa_compliance_data(cur, conn, society_id, admin_uid, apt1_id, apt2_id):

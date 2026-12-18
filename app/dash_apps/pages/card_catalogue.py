@@ -291,25 +291,30 @@ KPI_CARDS = {
     # ══════════════════════════════════════════════════════════════════════
 
     "kpi_bank_balance": {
+        # Current Balance = money in the society's bank accounts (children of 'Bank Accounts', 1310).
+        # Per bank account: this FY's brought-forward + Dr (money in) - Cr (money out), by each leg's entry_side.
+        # The old query summed every transaction by its ACCOUNT's nature, ignoring entry_side, and counted Dr-nature
+        # BF as negative - so every bank receipt (a Dr leg on a Dr-nature account) was subtracted and the card
+        # went negative. Cash-in-Hand has its own card (kpi_cash_in_hand) and is not part of this figure.
         "query": """
-            WITH cr AS (
-                SELECT COALESCE(SUM(t.amount),0) AS amt
-                FROM transactions t JOIN accounts a ON a.id=t.acc_id AND a.society_id=t.society_id
-                WHERE t.society_id=%s AND t.status='paid' AND a.drcr_account='Cr'
-            ),
-            dr AS (
-                SELECT COALESCE(SUM(t.amount),0) AS amt
-                FROM transactions t JOIN accounts a ON a.id=t.acc_id AND a.society_id=t.society_id
-                WHERE t.society_id=%s AND t.status='paid' AND a.drcr_account='Dr'
+            WITH bank AS (
+                SELECT a.id, a.society_id FROM accounts a
+                WHERE a.society_id=%s AND a.parent_account_id=1310 AND a.is_active
             ),
             bf AS (
-                SELECT COALESCE(SUM(CASE WHEN bf.drcr_bf='Cr' THEN bf.bf_amount ELSE -bf.bf_amount END),0) AS amt
-                FROM accounts a JOIN brought_forward bf ON bf.acc_id=a.id AND bf.society_id=a.society_id
-                WHERE a.society_id=%s AND a.has_bf=TRUE AND bf.financial_year=fn_current_financial_year()
+                SELECT COALESCE(SUM(CASE WHEN f.drcr_bf='Dr' THEN f.bf_amount ELSE -f.bf_amount END),0) AS amt
+                FROM bank b JOIN brought_forward f ON f.acc_id=b.id AND f.society_id=b.society_id
+                WHERE f.financial_year=fn_current_financial_year()
+            ),
+            mv AS (
+                SELECT COALESCE(SUM(CASE WHEN t.entry_side='Dr' THEN t.amount ELSE -t.amount END),0) AS amt
+                FROM bank b JOIN transactions t ON t.acc_id=b.id AND t.society_id=b.society_id
+                WHERE t.status='paid'
+                  AND t.trx_date >= MAKE_DATE(fn_current_financial_year()::INT, 4, 1)
             )
-            SELECT (bf.amt + cr.amt - dr.amt) AS v FROM cr, dr, bf
+            SELECT (bf.amt + mv.amt) AS v FROM bf, mv
         """,
-        "params": 3, "format": "currency",
+        "params": 1, "format": "currency",
         "icon": "fa-coins", "color": "#2c3e50",
         "title": "Current Balance", "group": "Financials",
     },

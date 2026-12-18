@@ -1395,3 +1395,7 @@ input[type=number] {
     font-size: 0.7em;
     opacity: 0.6;
 }
+
+/* Ledger Index: the chip is the toggle button; the rest of the row opens the account */
+.ledger-index-tree .li-caret:not(.li-caret-leaf) { cursor: pointer; }
+.ledger-index-tree .li-caret:not(.li-caret-leaf):hover { background: rgba(29,116,216,0.3); }
