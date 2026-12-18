@@ -36,9 +36,11 @@ KPI_CARDS = {
 
     "kpi_receivables_total": {
         "query": """
+            -- 'unverified' = the owner reported a payment that no one has confirmed yet: the money is still owed
+            -- (nothing is posted until fn_verify_*), so it stays in the total. Ties to Sundry Debtors in the ledger.
             SELECT COALESCE(SUM(amount - paid_amount), 0) AS v
             FROM receivables
-            WHERE society_id=%s AND status IN ('pending','partial')
+            WHERE society_id=%s AND status IN ('pending','partial','unverified')
         """,
         "params": 1, "format": "currency",
         "icon": "fa-hand-holding-usd", "color": "#17976e",
@@ -90,10 +92,13 @@ KPI_CARDS = {
 
     "kpi_receivables_overdue": {
         "query": """
-            SELECT COALESCE(SUM(amount - paid_amount), 0) AS v
-            FROM receivables
-            WHERE society_id=%s AND status IN ('pending','partial')
-              AND due_date < CURRENT_DATE
+            -- A bill held by an open dispute is not in default (task 1.5): same rule as the Overdue list
+            -- (fn_receivables_named) and fn_apartments_list, so the card and the list it opens agree.
+            SELECT COALESCE(SUM(r.amount - r.paid_amount), 0) AS v
+            FROM receivables r
+            WHERE r.society_id=%s AND r.status IN ('pending','partial','unverified')
+              AND r.due_date < CURRENT_DATE
+              AND NOT fn_receivable_disputed_asof(r.id, CURRENT_DATE)
         """,
         "params": 1, "format": "currency",
         "icon": "fa-exclamation-circle", "color": "#de5c52",
@@ -216,7 +221,9 @@ KPI_CARDS = {
             SELECT COALESCE(SUM(r.amount), 0) AS v
             FROM receipts r
             WHERE r.society_id=%s AND r.status='confirmed'
+              AND COALESCE(r.role,'other') NOT IN ('assets','deposits')   -- capital realisations are not receipts of the year
               AND r.receipt_date >= DATE_TRUNC('month', CURRENT_DATE)
+              AND r.receipt_date <  DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month'
         """,
         "params": 1, "format": "currency",
         "icon": "fa-receipt", "color": "#17976e",
@@ -228,6 +235,7 @@ KPI_CARDS = {
             SELECT COALESCE(SUM(amount), 0) AS v
             FROM receipts
             WHERE society_id=%s AND status='confirmed'
+              AND COALESCE(role,'other') NOT IN ('assets','deposits')
         """,
         "params": 1, "format": "currency",
         "icon": "fa-receipt", "color": "#17976e",
@@ -243,7 +251,9 @@ KPI_CARDS = {
             SELECT COALESCE(SUM(e.amount), 0) AS v
             FROM expenses e
             WHERE e.society_id=%s AND e.status='confirmed'
+              AND COALESCE(e.role,'other') NOT IN ('assets','deposits')   -- buying an asset / placing a deposit is not an expense
               AND e.expense_date >= DATE_TRUNC('month', CURRENT_DATE)
+              AND e.expense_date <  DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month'
         """,
         "params": 1, "format": "currency",
         "icon": "fa-wallet", "color": "#de5c52",
@@ -252,10 +262,13 @@ KPI_CARDS = {
 
     "kpi_payables_this_month": {
         "query": """
+            -- Still to be paid for this month, the counterpart of Total Payables (status 'pending').
+            -- (It used to sum status='verified', i.e. what was already PAID - a duplicate of 'Salary Paid (Month)'.)
             SELECT COALESCE(SUM(p.amount), 0) AS v
             FROM payables p
-            WHERE p.society_id=%s AND p.status='verified'
+            WHERE p.society_id=%s AND p.status='pending'
               AND p.shift_date >= DATE_TRUNC('month', CURRENT_DATE)
+              AND p.shift_date <  DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month'
         """,
         "params": 1, "format": "currency",
         "icon": "fa-money-check-alt", "color": "#e59620",
@@ -264,10 +277,13 @@ KPI_CARDS = {
 
     "kpi_receivables_this_month": {
         "query": """
-            SELECT COALESCE(SUM(r.amount), 0) AS v
+            -- Still owed for THIS month's billing period: bounded above (it used to take every later period too) and
+            -- net of any part-payment, like Total Receivables.
+            SELECT COALESCE(SUM(r.amount - r.paid_amount), 0) AS v
             FROM receivables r
-            WHERE r.society_id=%s AND r.status IN ('pending','partial')
+            WHERE r.society_id=%s AND r.status IN ('pending','partial','unverified')
               AND r.period_month >= DATE_TRUNC('month', CURRENT_DATE)
+              AND r.period_month <  DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month'
         """,
         "params": 1, "format": "currency",
         "icon": "fa-hand-holding-usd", "color": "#de5c52",
@@ -279,6 +295,7 @@ KPI_CARDS = {
             SELECT COALESCE(SUM(e.amount), 0) AS v
             FROM expenses e
             WHERE e.society_id=%s AND e.status='confirmed'
+              AND COALESCE(e.role,'other') NOT IN ('assets','deposits')
         """,
         "params": 1, "format": "currency",
         "icon": "fa-receipt", "color": "#c0392b",
@@ -298,8 +315,12 @@ KPI_CARDS = {
         # went negative. Cash-in-Hand has its own card (kpi_cash_in_hand) and is not part of this figure.
         "query": """
             WITH bank AS (
+                -- every account under the 'Bank Accounts' header (tab BkAc), plus the primary and any fund-mapped bank
                 SELECT a.id, a.society_id FROM accounts a
-                WHERE a.society_id=%s AND a.parent_account_id=1310 AND a.is_active
+                WHERE a.society_id=%s AND a.is_active
+                  AND (a.parent_account_id IN (SELECT h.id FROM accounts h WHERE h.society_id=a.society_id AND h.tab_name='BkAc')
+                       OR a.id IN (SELECT s.primary_bank_account_id FROM societies s WHERE s.id=a.society_id)
+                       OR a.id IN (SELECT m.bank_acc_id FROM fund_bank_account_map m WHERE m.society_id=a.society_id))
             ),
             bf AS (
                 SELECT COALESCE(SUM(CASE WHEN f.drcr_bf='Dr' THEN f.bf_amount ELSE -f.bf_amount END),0) AS amt
@@ -311,6 +332,7 @@ KPI_CARDS = {
                 FROM bank b JOIN transactions t ON t.acc_id=b.id AND t.society_id=b.society_id
                 WHERE t.status='paid'
                   AND t.trx_date >= MAKE_DATE(fn_current_financial_year()::INT, 4, 1)
+                  AND t.trx_date <= CURRENT_DATE      -- same cut-off as Cash in Hand (fn_cih_balance_asof)
             )
             SELECT (bf.amt + mv.amt) AS v FROM bf, mv
         """,
@@ -1142,6 +1164,7 @@ KPI_CARDS = {
         "query": """
             SELECT COALESCE(SUM(amount), 0) AS v
             FROM receipts WHERE society_id=%s AND status='confirmed'
+              AND COALESCE(role,'other') NOT IN ('assets','deposits')
         """,
         "params": 1, "format": "currency",
         "icon": "fa-receipt", "color": "#17976e",

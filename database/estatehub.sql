@@ -3681,7 +3681,7 @@ CREATE TABLE legal_instrument_catalog (
     -- The Setup Wizard's Legal Hierarchy table shows a link only when this is set.
     source_url TEXT CHECK (
         source_url IS NULL
-        OR source_url ~ * '^https?://'
+        OR source_url ~* '^https?://'
     ),
     display_order INT NOT NULL DEFAULT 100,
     status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (
@@ -3731,7 +3731,7 @@ CREATE TABLE legal_instrument_catalog (
     candidate_notification_no VARCHAR(255),
     candidate_source_url TEXT CHECK (
         candidate_source_url IS NULL
-        OR candidate_source_url ~ * '^https?://'
+        OR candidate_source_url ~* '^https?://'
     ),
     candidate_note TEXT,
     candidate_checked_on DATE,
