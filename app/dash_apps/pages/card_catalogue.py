@@ -143,10 +143,13 @@ KPI_CARDS = {
 
     "kpi_apartments_dues": {
         "query": """
+            -- 'unverified' = payment reported by the owner but not yet confirmed: still owed (same rule as Total
+            -- Receivables). Ties to fn_apartments_list(..., p_has_dues => TRUE), the list this card opens.
             SELECT COUNT(DISTINCT entity_id) AS v
             FROM receivables
             WHERE society_id=%s AND role='apartment'
-              AND status IN ('pending','partial')
+              AND status IN ('pending','partial','unverified')
+              AND amount - paid_amount > 0
         """,
         "params": 1, "format": "number",
         "icon": "fa-exclamation-triangle", "color": "#de5c52",
@@ -155,12 +158,14 @@ KPI_CARDS = {
 
     "kpi_apartments_no_dues": {
         "query": """
+            -- Exact complement of "Apts With Dues": an apartment with an unverified claim still owes it.
             SELECT COUNT(*) AS v FROM apartments a
             WHERE a.society_id=%s AND a.active=TRUE
               AND NOT EXISTS (
                 SELECT 1 FROM receivables r
-                WHERE r.entity_id=a.id AND r.role='apartment'
-                  AND r.status IN ('pending','partial')
+                WHERE r.society_id=a.society_id AND r.entity_id=a.id AND r.role='apartment'
+                  AND r.status IN ('pending','partial','unverified')
+                  AND r.amount - r.paid_amount > 0
               )
         """,
         "params": 1, "format": "number",
@@ -811,10 +816,11 @@ KPI_CARDS = {
 
     "kpi_my_pending_dues": {
         "query": """
+            -- Includes 'unverified' (reported, not yet confirmed): the owner still owes it until it is verified.
             SELECT COALESCE(SUM(amount - paid_amount), 0) AS v
             FROM receivables
             WHERE society_id=%s AND entity_id=%s AND role='apartment'
-              AND status IN ('pending','partial')
+              AND status IN ('pending','partial','unverified')
         """,
         "params": 2, "format": "currency",    # second %s = apartment_id
         "icon": "fa-rupee-sign", "color": "#de5c52",
@@ -981,10 +987,11 @@ KPI_CARDS = {
  
     "kpi_maintenance_due": {
         "query": """
+            -- Includes 'unverified' so it reconciles with Total Receivables for the apartment role.
             SELECT COALESCE(SUM(amount - paid_amount), 0) AS v
             FROM receivables
             WHERE society_id=%s AND role='apartment'
-              AND status IN ('pending','partial')
+              AND status IN ('pending','partial','unverified')
         """,
         "params": 1, "format": "currency",
         "icon": "fa-home", "color": "#de5c52",

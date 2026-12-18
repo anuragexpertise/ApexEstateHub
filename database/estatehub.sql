@@ -10708,7 +10708,12 @@ BEGIN
     RETURN QUERY
     WITH dues AS (
         SELECT entity_id AS apt_id,
-            COALESCE(SUM(amount - paid_amount) FILTER (WHERE status IN ('pending','partial')), 0)::NUMERIC(15,2) AS pending_dues,
+            -- pending_dues = everything still owed, including 'unverified' (reported by the owner, not yet confirmed).
+            -- It drives the dues cards / has_dues filter, so those agree with Total Receivables.
+            COALESCE(SUM(amount - paid_amount) FILTER (WHERE status IN ('pending','partial','unverified')), 0)::NUMERIC(15,2) AS pending_dues,
+            -- confirmed_dues = pending/partial only: the rule behind noc_eligible, unchanged (NOC is decided by
+            -- fn_check_noc_eligibility / fn_get_standing, which this list must not contradict).
+            COALESCE(SUM(amount - paid_amount) FILTER (WHERE status IN ('pending','partial')), 0)::NUMERIC(15,2) AS confirmed_dues,
             COALESCE(SUM(amount - paid_amount) FILTER (WHERE status IN ('pending','partial') AND due_date < CURRENT_DATE AND NOT fn_receivable_disputed_asof(r.id, CURRENT_DATE)), 0)::NUMERIC(15,2) AS overdue_dues
         FROM receivables r WHERE r.society_id = p_society_id AND r.role = 'apartment'
         GROUP BY entity_id
@@ -10718,7 +10723,7 @@ BEGIN
            a.apartment_size::INT, a.active::BOOLEAN, a.society_id::INT,
            COALESCE(d.pending_dues, 0)::NUMERIC(15,2), COALESCE(d.overdue_dues, 0)::NUMERIC(15,2),
            (COALESCE(d.overdue_dues, 0) <= 0)::BOOLEAN,
-           (COALESCE(d.pending_dues, 0) <= 0)::BOOLEAN
+           (COALESCE(d.confirmed_dues, 0) <= 0)::BOOLEAN
     FROM apartments a LEFT JOIN dues d ON d.apt_id = a.id
     WHERE a.society_id = p_society_id
       AND (p_search IS NULL OR a.flat_number ILIKE '%'||p_search||'%' OR a.owner_name ILIKE '%'||p_search||'%')
@@ -10861,7 +10866,8 @@ BEGIN
     WHERE r.society_id = p_society_id
       AND (p_status IS NULL OR
            (p_status = 'overdue' AND r.status IN ('pending','partial') AND r.due_date < CURRENT_DATE AND NOT fn_receivable_disputed_asof(r.id, CURRENT_DATE)) OR
-           (p_status <> 'overdue' AND r.status = p_status))
+           (p_status = 'owed'    AND r.status IN ('pending','partial','unverified')) OR      -- what the "pending dues" cards total
+           (p_status NOT IN ('overdue','owed') AND r.status = p_status))
       AND (p_entity_id   IS NULL OR r.entity_id = p_entity_id)
       AND (p_entity_role IS NULL OR r.role = p_entity_role)
       AND (p_search IS NULL OR r.description ILIKE '%'||p_search||'%' OR a.name ILIKE '%'||p_search||'%')
@@ -15787,7 +15793,7 @@ SELECT
     COALESCE(
         SUM(r.amount - r.paid_amount) FILTER (
             WHERE
-                r.status IN ('pending', 'partial')
+                r.status IN ('pending', 'partial', 'unverified')   -- reported-but-unconfirmed is still owed
         ),
         0
     ) AS pending_dues,
@@ -15887,7 +15893,7 @@ SELECT
     COALESCE(
         SUM(r.amount - r.paid_amount) FILTER (
             WHERE
-                r.status IN ('pending', 'partial')
+                r.status IN ('pending', 'partial', 'unverified')   -- reported-but-unconfirmed is still owed
         ),
         0
     ) AS pending_dues,

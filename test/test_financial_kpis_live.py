@@ -39,6 +39,26 @@ def kpi(cur, kpi_id, soc=SOC):
     return Decimal(cur.fetchone()[0])
 
 
+def kpi_for_apartment(cur, kpi_id, apt, soc=SOC):
+    """Cards with params=2 take (society_id, apartment_id)."""
+    from app.dash_apps.pages.card_catalogue import KPI_CARDS
+    cur.execute(KPI_CARDS[kpi_id]["query"], (soc, apt))
+    return Decimal(cur.fetchone()[0])
+
+
+def a_clear_apartment(cur):
+    """An active apartment that owes nothing in any status that counts as owed."""
+    cur.execute("""SELECT a.id FROM apartments a
+                    WHERE a.society_id=%s AND a.active
+                      AND NOT EXISTS (SELECT 1 FROM receivables r WHERE r.entity_id=a.id AND r.role='apartment'
+                                         AND r.status IN ('pending','partial','unverified'))
+                    ORDER BY a.id LIMIT 1""", (SOC,))
+    row = cur.fetchone()
+    if not row:
+        pytest.skip("seed has no dues-free apartment")
+    return row[0]
+
+
 def scalar(cur, sql, args=None):
     cur.execute(sql, args)
     return Decimal(cur.fetchone()[0])
@@ -169,6 +189,57 @@ def test_receivables_this_month_is_bounded_and_net_of_part_payment(cur):
                           (%s,%s,'apartment',4230,'next month', date_trunc('month', CURRENT_DATE) + INTERVAL '1 month', 700, 700, 0, CURRENT_DATE+35, 'pending')""",
                 (SOC, apt, SOC, apt))
     assert kpi(cur, "kpi_receivables_this_month") == before + 500      # 800 - 300; next month's 700 is not this month's
+
+
+# ── Dues cards: 'unverified' counts as owed everywhere (same rule as Total Receivables) ────────────
+def test_apts_with_dues_and_clear_count_unverified_and_are_complements(cur):
+    apt = a_clear_apartment(cur)
+    dues0, clear0 = kpi(cur, "kpi_apartments_dues"), kpi(cur, "kpi_apartments_no_dues")
+    add_receivable(cur, apt, "2020-01-01", 1000, 0, "2020-01-10", "unverified")
+    assert kpi(cur, "kpi_apartments_dues") == dues0 + 1
+    assert kpi(cur, "kpi_apartments_no_dues") == clear0 - 1
+    total = scalar(cur, "SELECT COUNT(*) FROM apartments WHERE society_id=%s AND active", (SOC,))
+    assert kpi(cur, "kpi_apartments_dues") + kpi(cur, "kpi_apartments_no_dues") == total
+
+
+def test_apts_with_dues_ties_to_the_list_it_opens(cur):
+    apt = a_clear_apartment(cur)
+    add_receivable(cur, apt, "2020-01-01", 1000, 0, "2020-01-10", "unverified")
+    listed = scalar(cur, "SELECT COUNT(*) FROM fn_apartments_list(%s, NULL, TRUE)", (SOC,))
+    assert kpi(cur, "kpi_apartments_dues") == listed
+    cleared = scalar(cur, "SELECT COUNT(*) FROM fn_apartments_list(%s, NULL, FALSE)", (SOC,))
+    assert kpi(cur, "kpi_apartments_no_dues") == cleared
+
+
+def test_unverified_claim_does_not_change_noc_eligibility(cur):
+    # Cards show the claim as owed, but the NOC flag keeps its old rule (pending/partial only).
+    apt = a_clear_apartment(cur)
+    add_receivable(cur, apt, "2020-01-01", 1000, 0, "2020-01-10", "unverified")
+    cur.execute("SELECT pending_dues, noc_eligible FROM fn_apartments_list(%s, NULL, NULL) WHERE id=%s", (SOC, apt))
+    pending, noc = cur.fetchone()
+    assert pending == 1000
+    assert noc is True
+    cur.execute("SELECT eligible FROM fn_check_noc_eligibility(%s)", (apt,))
+    assert cur.fetchone()[0] is True
+
+
+def test_my_pending_dues_counts_unverified_and_ties_to_its_drilldown(cur):
+    apt = a_clear_apartment(cur)
+    before = kpi_for_apartment(cur, "kpi_my_pending_dues", apt)
+    add_receivable(cur, apt, "2020-01-01", 1000, 0, "2020-01-10", "unverified")
+    add_receivable(cur, apt, "2020-02-01", 800, 300, "2020-02-10", "partial")
+    got = kpi_for_apartment(cur, "kpi_my_pending_dues", apt)
+    assert got == before + 1000 + 500
+    listed = scalar(cur, "SELECT COALESCE(SUM(residual),0) FROM fn_receivables_named(%s,NULL,'owed',%s,'apartment')",
+                    (SOC, apt))
+    assert got == listed
+
+
+def test_maintenance_due_counts_unverified(cur):
+    apt = a_clear_apartment(cur)
+    before = kpi(cur, "kpi_maintenance_due")
+    add_receivable(cur, apt, "2020-01-01", 1000, 0, "2020-01-10", "unverified")
+    assert kpi(cur, "kpi_maintenance_due") == before + 1000
 
 
 # ── Receipts / Expenses ────────────────────────────────────────────

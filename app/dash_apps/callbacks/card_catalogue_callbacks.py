@@ -401,13 +401,13 @@ def register_card_catalogue_callbacks(app):
                     "kpi_apartments_dues": (
                         ("SELECT COALESCE(SUM(amount-paid_amount),0)::NUMERIC AS v "
                         "FROM receivables WHERE entity_id=%s AND role='apartment' "
-                        "AND status IN ('pending','partial')"),
+                        "AND status IN ('pending','partial','unverified')"),
                         (apt_id,),
                     ),
                     "kpi_receivables_total": (
                         ("SELECT COALESCE(SUM(amount-paid_amount),0)::NUMERIC AS v "
                         "FROM receivables WHERE entity_id=%s AND role='apartment' "
-                        "AND status IN ('pending','partial')"),
+                        "AND status IN ('pending','partial','unverified')"),
                         (apt_id,),
                     ),
                     "kpi_advance_credits": (
@@ -420,7 +420,7 @@ def register_card_catalogue_callbacks(app):
                         ("SELECT COALESCE(SUM(amount - paid_amount), 0) AS v "
                         "FROM receivables "
                         "WHERE society_id=%s AND entity_id=%s AND role='apartment' "
-                        "AND status IN ('pending','partial')"),
+                        "AND status IN ('pending','partial','unverified')"),
                         (sid, apt_id),
                     ),
                     # Same SQL as the card (one source of truth): a hand-copied twin of it here is what let the owner

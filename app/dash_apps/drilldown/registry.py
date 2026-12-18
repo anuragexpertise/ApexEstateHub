@@ -294,7 +294,9 @@ DRILLDOWN_MAP: dict = {
     "kpi_my_pending_dues": {
         "target": "list_receivables",
         "label": "My Pending Dues",
-        "filter": {"status": "pending"},
+        # 'owed' = pending + partial + unverified (fn_receivables_named). It used to be the exact status 'pending',
+        # which hid part-paid bills that the card's total already included.
+        "filter": {"status": "owed"},
     },
     "kpi_my_overdue_dues": {
         "target": "list_receivables",
