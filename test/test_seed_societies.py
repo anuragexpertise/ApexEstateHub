@@ -75,7 +75,11 @@ def test_patrol_points_are_complete():
 
 def test_bank_statement_files_were_generated_for_reconciliation():
     base = seed.REPO_ROOT / "demo_data"
-    for rel in ("Sunrise/bank_statements/SBI_Statement_FY2026-27.xlsx", "Sunrise/bank_statements/ICICI_Statement_FY2026-27.xlsx",
-                "Sunrise/bank_statements/SBI_Statement_FY2025-26.xlsx"):
+    for rel in ("Sunrise/bank_statements/SBI_Statement_FY2026-27.xlsx", "Sunrise/bank_statements/ICICI_Statement_FY2026-27.xlsx"):
         assert (base / rel).is_file(), rel
+    # The FY 2025-26 statement is only written by `seed.py --history --write-demo-files` (a plain seed starts Sunrise at
+    # its 1-Apr-2026 brought-forward date), so it is checked only when that run produced it.
+    hist = base / "Sunrise/bank_statements/SBI_Statement_FY2025-26.xlsx"
+    if hist.exists():
+        assert hist.stat().st_size > 0
     assert list((base / "Apple_Farms" / "bank_statements").glob("SBI_Statement_FY*.xlsx"))

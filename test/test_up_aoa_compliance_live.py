@@ -136,6 +136,9 @@ def test_bye_law7_cutoff_dates(cur):
 def test_bye_law7_disqualifies_only_arrears_older_than_60_days_at_cutoff(cur):
     apt_id, _ = first_apartment(cur)
     cur.execute("UPDATE receivables SET status='paid', paid_amount=amount, paid_principal=amount-interest_amount WHERE entity_id=%s AND role='apartment'", (apt_id,))
+    # the payment-log trigger stamps today's date on that settlement, which an as-at-cutoff test must not see
+    cur.execute("DELETE FROM receivable_payment_log WHERE receivable_id IN (SELECT id FROM receivables WHERE entity_id=%s AND role='apartment')", (apt_id,))
+    cur.execute("UPDATE owner_loans SET repaid_amount=principal WHERE society_id=%s AND apartment_id=%s", (SOC, apt_id))
     add_receivable(cur, apt_id, date(2026, 1, 15))       # >60 days before 31 Mar 2026, but not before 31 Dec 2025 - 60d
     fy = one(cur, "SELECT eligible, days_overdue FROM fn_bye_law7_eligibility(%s,%s) WHERE apartment_id=%s",
              (SOC, date(2026, 5, 10), apt_id))

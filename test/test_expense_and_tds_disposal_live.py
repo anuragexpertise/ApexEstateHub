@@ -87,7 +87,9 @@ def ctx(cur):
     cur.execute("SELECT id FROM users WHERE society_id=%s AND role='accountant' ORDER BY id LIMIT 1", (SOC,))
     accountant = cur.fetchone()[0]
     cur.execute("SELECT id FROM accounts WHERE society_id=%s AND drcr_account='Dr' AND tab_name <> 'CiH' "
-                "AND id BETWEEN 5100 AND 5199 ORDER BY id LIMIT 1", (SOC,))
+                "AND id BETWEEN 5100 AND 5199 "
+                "AND NOT EXISTS (SELECT 1 FROM accounts c WHERE c.society_id=accounts.society_id "
+                "AND c.parent_account_id=accounts.id) ORDER BY id LIMIT 1", (SOC,))
     expense_acc = cur.fetchone()[0]
     cur.execute("SELECT id FROM accounts WHERE society_id=%s AND drcr_account='Cr' AND id BETWEEN 4000 AND 4999 "
                 "ORDER BY id LIMIT 1", (SOC,))
@@ -169,9 +171,12 @@ def test_an_income_account_is_rejected_for_an_expense(cur, ctx):
 
 
 @live
-def test_a_large_cash_expense_returns_the_40a3_warning(cur, ctx):
-    warning = _save_expense(cur, ctx, amount=12000, mode="cash")[4]
-    assert warning and "40A(3)" in warning
+def test_a_large_cash_expense_is_refused_before_the_40a3_warning_is_reached(cur, ctx):
+    """The society's own cash limit (Model Bye-Laws, Rs 2,500 by default) now bites first, so a Rs 12,000 cash
+    expense is refused outright; the Sec 40A(3) tax warning only shows for a limit set above Rs 10,000."""
+    import psycopg2
+    with pytest.raises(psycopg2.errors.CheckViolation, match="cheque / bank transfer"):
+        _save_expense(cur, ctx, amount=12000, mode="cash")
 
 
 # ── disposals with TDS ────────────────────────────────────────────────────────────────────────────────────────

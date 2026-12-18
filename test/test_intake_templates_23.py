@@ -18,8 +18,8 @@ ob = pytest.importorskip("app.services.onboarding_service")
 
 
 def test_intakes_has_five_including_required_four():
-    """All four required intakes plus pending_receivables exist."""
-    assert set(pi.INTAKES) == {"declaration", "election", "ca_review", "balances", "pending_receivables"}
+    """All four required intakes, pending_receivables, and the historical bank-statement import exist."""
+    assert set(pi.INTAKES) == {"declaration", "election", "ca_review", "balances", "pending_receivables", "history"}
 
 
 def test_intake_declaration():

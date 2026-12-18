@@ -236,7 +236,8 @@ def flat_detail(society_id: int, apartment_id: int) -> dict | None:
         return None
     flat["users"] = _rows(
         """SELECT id, name, email, user_type FROM users
-            WHERE society_id = %(sid)s AND role = 'apartment' AND user_type IN ('owner', 'family') AND linked_id = %(aid)s
+            WHERE society_id = %(sid)s AND role IN ('apartment', 'admin')    -- seating an office promotes the owner to admin
+              AND user_type IN ('owner', 'family') AND linked_id = %(aid)s
             ORDER BY CASE user_type WHEN 'owner' THEN 0 WHEN 'family' THEN 1 ELSE 2 END, id""",
         {"sid": int(society_id), "aid": int(apartment_id)})
     return flat

@@ -263,7 +263,10 @@ def test_an_unconfirmed_newer_row_changes_nothing(cur):
 
 # ── rules ────────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_rule_rows_are_scoped_and_the_platform_row_is_unique(cur):
-    assert one(cur, "SELECT count(*) FROM rule_parameter_defs WHERE society_id IS NULL AND rule_key='poll_majority_of'") == 1
+    # one platform row PER REGIME (UP_AOA_2010 and UP_REG_SOC each carry their own), never two for the same regime
+    assert one(cur, "SELECT count(*) FROM rule_parameter_defs WHERE society_id IS NULL AND rule_key='poll_majority_of'") >= 1
+    assert one(cur, "SELECT count(*) FROM (SELECT regime_code FROM rule_parameter_defs WHERE society_id IS NULL AND rule_key='poll_majority_of' "
+                    "GROUP BY regime_code HAVING count(*) > 1) d") == 0
     assert one(cur, "SELECT count(*) FROM rule_parameter_defs WHERE society_id=%s AND rule_key='poll_majority_of'", (SOC,)) == 1
     fails(cur, """INSERT INTO rule_parameter_defs (regime_code, rule_key, label, instrument, provision, nature, base_source, value_type,
                   enforcement) SELECT regime_code, rule_key, label, instrument, provision, nature, base_source, value_type, enforcement

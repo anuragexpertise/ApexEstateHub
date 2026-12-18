@@ -148,7 +148,7 @@ def test_seeded_roles_are_assigned_and_the_admin_does_not_hold_secretary(cur):
     assert got["committee_member"] == 12        # ten working-committee members + vice-president + joint secretary
     cur.execute("""SELECT count(*) FROM user_role_assignments ura JOIN users u ON u.id = ura.user_id
                      JOIN role_definitions rd ON rd.id = ura.role_definition_id
-                    WHERE rd.code = 'society_secretary' AND u.role = 'admin'""")
+                    WHERE rd.code = 'society_secretary' AND u.role = 'admin' AND ura.society_id = 1""")
     assert cur.fetchone()[0] == 0
 
 

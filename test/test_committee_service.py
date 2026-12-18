@@ -155,9 +155,15 @@ def admin_uid(conn):
 
 
 def b202(conn):
-    """A flat in good standing with an owner login (the seeded B-202; the others carry overdue bills)."""
+    """The seeded B-202 owner login, with its dues settled. The seed gives B-202 opening maintenance dues (Rs 1.1 lakh,
+    deliberately: it is one of the arrears flats), so each test that needs a flat in good standing settles them first,
+    inside its own rolled-back transaction."""
     r = q(conn, """SELECT u.id AS uid, u.name, a.id AS aid FROM users u JOIN apartments a ON a.id = u.linked_id
                     WHERE u.society_id=1 AND a.flat_number='B-202' AND u.user_type='owner'""")[0]
+    cur = conn.cursor()
+    cur.execute("UPDATE receivables SET status='paid', paid_amount=amount, paid_principal=amount-interest_amount "
+                "WHERE society_id=1 AND entity_id=%s AND role='apartment'", (r["aid"],))
+    cur.execute("UPDATE owner_loans SET repaid_amount=principal WHERE society_id=1 AND apartment_id=%s", (r["aid"],))
     return r["aid"], r["uid"], r["name"]
 
 

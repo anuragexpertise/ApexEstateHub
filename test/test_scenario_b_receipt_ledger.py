@@ -30,6 +30,9 @@ def _signed_in_actor(monkeypatch):
     from app.dash_apps.callbacks import drilldown_callbacks as dc
     monkeypatch.setattr(dc, "get_current_user_id", lambda: _ACTOR["id"])
     monkeypatch.setattr(dc, "get_current_user_role", lambda: {1: "admin", 3: "security", 4: "accountant"}.get(_ACTOR["id"]))
+    # verify_receipt takes the society from the SESSION (tenant scoping), so the tests sign in to society 1 as well
+    from app.security import audit_context
+    monkeypatch.setattr(audit_context, "get_current_society_id", lambda: 1)
 
 
 def _save(patched_db, data, sid):
@@ -105,10 +108,10 @@ class TestScenarioB_ReceiptLedgerLoop:
             patched_db,
             {
                 "amount": 200,
-                "acc_id": 633,
+                "acc_id": 2311,    # an income account; Cash-in-hand (633) is refused for receipts
                 "particulars": "Gate cash",
-                "entity_id": None,
-                "role": "security",     # a guard may only record security-role receipts
+                "entity_id": 101,
+                "role": "apartment",    # a guard collects at the gate from a flat, a vendor or a visitor
                 "user_id": 3,  # security
             },
             1,
@@ -127,10 +130,10 @@ class TestScenarioB_ReceiptLedgerLoop:
             patched_db,
             {
                 "amount": 200,
-                "acc_id": 633,
+                "acc_id": 2311,    # an income account; Cash-in-hand (633) is refused for receipts
                 "particulars": "Gate cash",
-                "entity_id": None,
-                "role": "security",     # a guard may only record security-role receipts
+                "entity_id": 101,
+                "role": "apartment",    # a guard collects at the gate from a flat, a vendor or a visitor
                 "user_id": 3,  # security → pending
             },
             1,
@@ -168,8 +171,8 @@ class TestScenarioB_ReceiptLedgerLoop:
         })
         ok, msg, rid = _save(
             patched_db,
-            {"amount": 5000, "acc_id": 2311, "particulars": "Maint", "entity_id": None,
-             "role": "security", "user_id": 3},  # security → pending
+            {"amount": 5000, "acc_id": 2311, "particulars": "Maint", "entity_id": 101,
+             "role": "apartment", "user_id": 3},  # security → pending
             1,
         )
         assert ok

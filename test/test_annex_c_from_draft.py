@@ -11,6 +11,8 @@ def _accounts(monkeypatch):
         {"id": 3, "name": "Corpus", "tab_name": ob.FUND_TABS[2], "drcr_account": "Cr"},
     ]
     monkeypatch.setattr(ob, "_rows", lambda sql, params=None: accs)
+    # _annex_c also reads the society's calc_start_date (Historical Upload gap check); no row = no declared gap
+    monkeypatch.setattr(ob, "_row", lambda sql, params=None: {})
 
 
 def _decl(receivables, rows=None, inputs=None):

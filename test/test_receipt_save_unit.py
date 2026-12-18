@@ -35,7 +35,9 @@ audit_mod.check = lambda *a, **k: types.SimpleNamespace(allowed=True)
 audit_mod.blocks = lambda d: False
 auth_mod = types.ModuleType("app.security.authorization")
 auth_mod.Cap = types.SimpleNamespace(FINANCE_RECEIPT_PREPARE="finance.receipt.prepare")
-for n, m in (("app", types.ModuleType("app")), ("app.security", types.ModuleType("app.security")), ("app.security.service_guard", audit_mod), ("app.security.authorization", auth_mod)):
+_STUBBED = (("app", types.ModuleType("app")), ("app.security", types.ModuleType("app.security")), ("app.security.service_guard", audit_mod), ("app.security.authorization", auth_mod))
+_SAVED_MODULES = {n: sys.modules.get(n) for n, _ in _STUBBED}
+for n, m in _STUBBED:
     sys.modules[n] = m
 import importlib.util
 _mi_spec = importlib.util.spec_from_file_location("money_input_for_unit", ROOT / "app/services/money_input.py")
@@ -97,6 +99,14 @@ db = FakeDB(); state["audit"] = False; state["role"] = "admin"
 ok, msg, rid = f(db, dict(amount="100", acc_id=7, particulars="x", entity_id=3, role="apartment", mode="cash", receipt_date=today), 1)
 g = ok and "audit trail" in msg; print("PASS" if g else "FAIL", "audit failure surfaced, receipt still saved ->", msg[-70:]); res.append(g)
 print("\n%d/%d passed" % (sum(res), len(res)))
+
+# The stubs above must not leak into other test modules collected in the same pytest run: they replaced the real
+# `app`, `app.security`, `service_guard` and `authorization` modules for every test file imported after this one.
+for _n, _orig in _SAVED_MODULES.items():
+    if _orig is None:
+        sys.modules.pop(_n, None)
+    else:
+        sys.modules[_n] = _orig
 
 
 def test_receipt_save_rules():

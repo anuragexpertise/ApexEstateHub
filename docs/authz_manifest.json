@@ -312,7 +312,10 @@
       "classification": "unclassified"
     },
     "callback:drilldown_callbacks.py::download_xlsx": {
-      "classification": "unclassified"
+      "classification": "action",
+      "actions": [
+        "concern.triage"
+      ]
     },
     "callback:drilldown_callbacks.py::expense_tds_autofill": {
       "classification": "unclassified"
@@ -943,6 +946,10 @@
       "classification": "exempt",
       "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
     },
+    "callback:poll_callbacks.py::vote_basis_follows_kind": {
+      "classification": "exempt",
+      "reason": "Pure UI state: switches the 'Votes counted by' options when the poll kind changes (GBM toggle vs WC locked). Reads and writes no server data; the stored basis is validated again by normalise_vote_basis in save_poll (poll.manage) and by fn_create_poll."
+    },
     "callback:portal_callbacks.py::choose_portal": {
       "classification": "legacy-gated",
       "reason": "Session-guarded (@require_session). Moves the signed-in login between the Owner and Admin portals. The choice is only a request: portals.switch_portal re-resolves it against committee_offices on the server and refuses Admin unless a seat is held today; identity comes from the server session. Not 'action' because it confers nothing beyond what the committee seat already does."
@@ -1355,6 +1362,6 @@
       "classification": "unclassified"
     }
   },
-  "unclassified_baseline": 115,
+  "unclassified_baseline": 114,
   "version": 1
 }

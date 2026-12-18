@@ -305,7 +305,8 @@ def test_unlisted_state_falls_back_to_generic(pg):
 def test_changing_constitution_moves_the_scheme(pg):
     sid = _new_society(pg, "UP")
     pg.execute("UPDATE societies SET constitution='REG_SOCIETY' WHERE id=%s", (sid,))
-    assert _regime(pg, sid) == "GENERIC"
+    # a UP society under the Societies Registration Act has its own scheme (UP_REG_SOC), no longer the GENERIC fallback
+    assert _regime(pg, sid) == "UP_REG_SOC"
 
 
 # ── LoA Workflow: ratification of Layer 3 decisions ─────────────────────────────────
