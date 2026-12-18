@@ -19,7 +19,7 @@ import dash_bootstrap_components as dbc
 from dash import dcc, html
 
 from app.dash_apps.drilldown.profile_actions import PROFILE_ACTIONS
-from app.dash_apps.drilldown.registry import to_singular
+from app.dash_apps.drilldown.registry import PK_MAP, to_singular
 from database.db_manager import db
 from database.money import (  # noqa: F401  (Plan v4 C.9: rupee amounts are Decimal)
     D,
@@ -1111,7 +1111,9 @@ def render_list_card(card_id: str, title: str, icon: str,
     for row in rows:
         row_dict = (row.to_dict(include_calculated=True)
                     if hasattr(row, "to_dict") else dict(row))
-        pk_val = str(row_dict.get("id") or row_dict.get("ID") or "0")
+        # The row's key is the entity's PK_MAP column, not always "id": To Do tasks are keyed by task_key
+        # ("receipt:12"). Falling back to "0" for them made every row/eye click resolve to no record, so nothing opened.
+        pk_val = str(row_dict.get(PK_MAP.get(entity, "id")) or row_dict.get("id") or row_dict.get("ID") or "0")
 
         cells = []
         for c in visible_columns:

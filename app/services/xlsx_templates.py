@@ -389,7 +389,7 @@ def build_history_statement_template(accounts: list[dict], *, bank_acc_id=None, 
         return ws
 
     for title, sample in (("Transactions", "SAMPLE - DELETE THIS ROW: bank charge"),
-                          ("Cash", "SAMPLE - DELETE THIS ROW: cash paid for stationery")):
+                          ("Cash", "SAMPLE - DELETE THIS ROW: Amt for stationery")):
         ws = _txn_sheet(title, sample)
         dv_amt = DataValidation(type="decimal", operator="greaterThanOrEqual", formula1="0", allow_blank=True)
         dv_amt.add("C2:C2001")

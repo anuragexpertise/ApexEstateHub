@@ -75,10 +75,14 @@ CREATE TABLE societies (
     duty_hrs VARCHAR(2) DEFAULT '8' CHECK (duty_hrs IN ('8', '12')),
     -- Attendance proof. 'off' = the plain Clock In button still works (legacy); 'required' = a clock-in must carry proof:
     -- the timed attendance QR, a patrol QR / NFC tag, or a GPS fix inside the geofence below (employee_attendance.py).
-    attendance_proof_mode VARCHAR(10) NOT NULL DEFAULT 'off' CHECK (attendance_proof_mode IN ('off', 'required')),
+    attendance_proof_mode VARCHAR(10) NOT NULL DEFAULT 'off' CHECK (
+        attendance_proof_mode IN ('off', 'required')
+    ),
     geofence_lat NUMERIC(10, 7),
     geofence_lon NUMERIC(10, 7),
-    geofence_radius_m INT NOT NULL DEFAULT 150 CHECK (geofence_radius_m BETWEEN 20 AND 5000),
+    geofence_radius_m INT NOT NULL DEFAULT 150 CHECK (
+        geofence_radius_m BETWEEN 20 AND 5000
+    ),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     gstin VARCHAR(15),
     registration_number VARCHAR(100),
@@ -131,7 +135,10 @@ CREATE TABLE societies (
     -- Enforced in _save_receipt_v3 before calling fn_save_receipt.
     max_receipt_amount NUMERIC DEFAULT 1000000 CHECK (max_receipt_amount > 0),
     -- The society's UPI handle, shown to owners as a QR on the Pay Dues screen.
-    upi_vpa VARCHAR(100) CONSTRAINT ck_societies_upi_vpa CHECK (upi_vpa IS NULL OR upi_vpa ~ '^[A-Za-z0-9._-]{2,64}@[A-Za-z0-9.-]{2,32}$'),
+    upi_vpa VARCHAR(100) CONSTRAINT ck_societies_upi_vpa CHECK (
+        upi_vpa IS NULL
+        OR upi_vpa ~ '^[A-Za-z0-9._-]{2,64}@[A-Za-z0-9.-]{2,32}$'
+    ),
     upi_payee_name VARCHAR(100),
     -- V5 onboarding state machine. Registered societies start at 'registered'.
     -- The Setup Wizard drafts move it to 'setup draft'; the activation function
@@ -700,11 +707,18 @@ CREATE TABLE employee_agency (
     id SERIAL PRIMARY KEY,
     society_id INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
     vendor_id INT NOT NULL REFERENCES vendors (id) ON DELETE CASCADE,
-    role_code VARCHAR(3) NOT NULL CHECK (role_code IN ('SEC', 'SPV', 'STF')),
+    role_code VARCHAR(3) NOT NULL CHECK (
+        role_code IN ('SEC', 'SPV', 'STF')
+    ),
     entity_id INT NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    UNIQUE (society_id, role_code, entity_id)
+    UNIQUE (
+        society_id,
+        role_code,
+        entity_id
+    )
 );
+
 CREATE INDEX idx_employee_agency_vendor ON employee_agency (society_id, vendor_id);
 
 -- Direct employees for EPF/ESIC tracking (distinct from security_staff)
@@ -903,7 +917,7 @@ BEGIN
             amount, mode, status, created_by, created_at, source_table, source_id, journal_id
         ) VALUES (
             p_society_id, 'Cr', p_purchase_date, v_bank_acc, v_deposit_id, 'deposits',
-            'Cash paid - ' || v_desc,
+            'Amt - ' || v_desc,
             p_purchase_value, p_mode, 'paid', p_created_by, NOW(), 'deposits', v_deposit_id, v_journal_id
         );
     END IF;
@@ -1156,7 +1170,7 @@ CREATE TABLE events (
     ticket_price2 NUMERIC(10, 2) DEFAULT 0,
     image TEXT,
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW()      -- trg_events_updated stamps this on every UPDATE
+    updated_at TIMESTAMP NOT NULL DEFAULT NOW() -- trg_events_updated stamps this on every UPDATE
 );
 
 CREATE TABLE concerns (
@@ -1238,7 +1252,15 @@ CREATE TABLE concerns_assigns (
     society_id INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
     -- ADM / SPV / STF: entity_id is users.id (admin, supervisor and staff are login rows with no table of their own).
     -- VND: vendors.id.  SEC: security_staff.id.
-    role VARCHAR(10) NOT NULL CHECK (role IN ('ADM', 'VND', 'SEC', 'SPV', 'STF')),
+    role VARCHAR(10) NOT NULL CHECK (
+        role IN (
+            'ADM',
+            'VND',
+            'SEC',
+            'SPV',
+            'STF'
+        )
+    ),
     entity_id INT NOT NULL,
     invited_by INT REFERENCES users (id),
     assigned_by INT REFERENCES users (id),
@@ -1279,7 +1301,13 @@ CREATE TABLE concern_transitions (
     -- Must match concerns_assigns.role: SPV/STF were missing, so every
     -- supervisor/staff transition raised CheckViolation AFTER the status write.
     entity_role VARCHAR(10) CHECK (
-        entity_role IN ('ADM', 'VND', 'SEC', 'SPV', 'STF')
+        entity_role IN (
+            'ADM',
+            'VND',
+            'SEC',
+            'SPV',
+            'STF'
+        )
     ),
     entity_id INT,
     from_state VARCHAR(20),
@@ -1633,7 +1661,11 @@ CREATE TABLE bank_statement_lines (
     source VARCHAR(10) NOT NULL DEFAULT 'bank' CONSTRAINT ck_bank_lines_source CHECK (source IN ('bank', 'cash')),
     onboarding_history BOOLEAN NOT NULL DEFAULT FALSE,
     entry_type VARCHAR(10) NOT NULL DEFAULT 'journal' CONSTRAINT ck_bank_lines_entry_type CHECK (
-        entry_type IN ('journal', 'receipt', 'expense')
+        entry_type IN (
+            'journal',
+            'receipt',
+            'expense'
+        )
     ),
     entity_role VARCHAR(10) CONSTRAINT ck_bank_lines_entity_role CHECK (
         entity_role IN (
@@ -1694,9 +1726,19 @@ CREATE TABLE onboarding_history_batches (
     CONSTRAINT ck_history_batch_period CHECK (period_to >= period_from)
 );
 
-CREATE INDEX idx_history_batches_society ON onboarding_history_batches (society_id, bank_acc_id, period_from);
-CREATE INDEX idx_bank_lines_history ON bank_statement_lines (society_id, onboarding_history, review_status)
-WHERE onboarding_history;
+CREATE INDEX idx_history_batches_society ON onboarding_history_batches (
+    society_id,
+    bank_acc_id,
+    period_from
+);
+
+CREATE INDEX idx_bank_lines_history ON bank_statement_lines (
+    society_id,
+    onboarding_history,
+    review_status
+)
+WHERE
+    onboarding_history;
 
 -- ── RECEIPTS — manual credits, deemed paid on creation ────────
 CREATE TABLE receipts (
@@ -2484,10 +2526,19 @@ CREATE TABLE gate_access (
     updated_by INT,
     -- How an employee clock-in was proved: manual (button, legacy), qr (timed attendance QR), patrol (patrol QR),
     -- nfc (patrol tag with nfc_enabled), geofence (GPS inside the society geofence), admin (recorded by an admin).
-    method VARCHAR(10) CHECK (method IN ('manual', 'qr', 'patrol', 'nfc', 'geofence', 'admin')),
+    method VARCHAR(10) CHECK (
+        method IN (
+            'manual',
+            'qr',
+            'patrol',
+            'nfc',
+            'geofence',
+            'admin'
+        )
+    ),
     proof_lat NUMERIC(10, 7),
     proof_lon NUMERIC(10, 7),
-    patrol_location_id INT   -- patrol_locations.id (no FK: that table is created later in this file)
+    patrol_location_id INT -- patrol_locations.id (no FK: that table is created later in this file)
 );
 
 CREATE TABLE brought_forward (
@@ -3630,7 +3681,7 @@ CREATE TABLE legal_instrument_catalog (
     -- The Setup Wizard's Legal Hierarchy table shows a link only when this is set.
     source_url TEXT CHECK (
         source_url IS NULL
-        OR source_url ~* '^https?://'
+        OR source_url ~ * '^https?://'
     ),
     display_order INT NOT NULL DEFAULT 100,
     status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (
@@ -3680,7 +3731,7 @@ CREATE TABLE legal_instrument_catalog (
     candidate_notification_no VARCHAR(255),
     candidate_source_url TEXT CHECK (
         candidate_source_url IS NULL
-        OR candidate_source_url ~* '^https?://'
+        OR candidate_source_url ~ * '^https?://'
     ),
     candidate_note TEXT,
     candidate_checked_on DATE,
@@ -4108,6 +4159,7 @@ ADD CONSTRAINT fk_primary_bank_account FOREIGN KEY (id, primary_bank_account_id)
 -- Auto-generate human-friendly receipt_number / transaction_number.
 -- ════════════════════════════════════════════════════════════════
 CREATE SEQUENCE seq_receipt_number;
+
 CREATE SEQUENCE seq_receipt_provisional;
 
 CREATE SEQUENCE seq_transaction_number;
@@ -4184,16 +4236,24 @@ CREATE TABLE concern_resolution_notes (
     assignment_id INT REFERENCES concerns_assigns (id) ON DELETE SET NULL,
     society_id INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
     author_id INT REFERENCES users (id),
-    author_role VARCHAR(10) NOT NULL CHECK (author_role IN ('ADM', 'SPV', 'STF', 'VND', 'SEC')),
+    author_role VARCHAR(10) NOT NULL CHECK (
+        author_role IN (
+            'ADM',
+            'SPV',
+            'STF',
+            'VND',
+            'SEC'
+        )
+    ),
     on_behalf BOOLEAN NOT NULL DEFAULT FALSE,
-    remark TEXT NOT NULL CHECK (length(btrim(remark)) > 0),
+    remark TEXT NOT NULL CHECK (length(btrim (remark)) > 0),
     photo BYTEA,
     photo_mime VARCHAR(30),
     photo_sha256 CHAR(64),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_concern_resolution_notes_concern
-    ON concern_resolution_notes (society_id, concern_id);
+
+CREATE INDEX idx_concern_resolution_notes_concern ON concern_resolution_notes (society_id, concern_id);
 
 CREATE INDEX idx_concerns_assigns_status ON concerns_assigns (concern_id, status);
 
@@ -6348,7 +6408,7 @@ BEGIN
             amount, mode, status, created_by, created_at, source_table, source_id, journal_id
         ) VALUES (
             v_rec.society_id, 'Cr', v_rec.expense_date, v_bank_acc, v_rec.entity_id, v_rec.role,
-            'Cash paid - ' || v_rec.particulars,
+            'Amt - ' || v_rec.particulars,
             v_net_amt, v_mode, 'paid',
             p_confirmed_by, NOW(), 'expenses', v_rec.id, v_journal_id
         );
@@ -7630,7 +7690,7 @@ BEGIN
             amount, mode, status, created_by, created_at, source_table, source_id, journal_id
         ) VALUES (
             v_pay.society_id, 'Cr', CURRENT_DATE, v_bank_acc, v_pay.entity_id, v_pay.role,
-            'Cash paid - ' || v_pay.description,
+            'Amt - ' || v_pay.description,
             v_net_amt, p_mode, 'paid', p_confirmed_by, NOW(), 'payables', v_pay.id, v_journal_id
         );
     END IF;
@@ -8145,7 +8205,7 @@ BEGIN
             amount, mode, status, created_by, created_at, source_table, source_id, journal_id
         ) VALUES (
             p_society_id, 'Cr', p_purchase_date, v_bank_acc, v_asset_id, 'assets',
-            'Cash paid - ' || v_desc,
+            'Amt - ' || v_desc,
             p_purchase_value, p_mode, 'paid', p_created_by, NOW(), 'assets', v_asset_id, v_journal_id
         );
     END IF;
@@ -17558,109 +17618,925 @@ INSERT INTO rule_parameter_defs (regime_code, rule_key, label, instrument, provi
  ('UP_REG_SOC', 'election_dispute_reference_pct', 'Election dispute: members needed to refer (%)', 'Societies Registration Act, 1860 (as amended in Uttar Pradesh)', 's.25', NULL, 'statutory', 'state_act_rules', 'num', '%', 1, 100, 1, 100, ARRAY[]::TEXT[], ARRAY[]::INT[], 'none', FALSE, 'tracked', ARRAY[]::TEXT[], 'provisional', NULL, FALSE, FALSE, NULL)
 ON CONFLICT DO NOTHING;
 
-INSERT INTO regime_rule_parameters (regime_code, rule_key, value, value_text, unit, source_reference, effective_from) VALUES
- ('GENERIC', 'cash_limit_default_mode', NULL, 'block', NULL, 'Engine policy, not statute: warn = record a compliance flag; block = refuse the posting', DATE '2000-01-01'),
- ('GENERIC', 'reserve_appropriation_pct', 25, NULL, '%', 'Engine policy: share of net surplus moved to the Reserve Fund at FY close. No state statute is loaded for this scheme; the society sets it by resolution', DATE '2000-01-01'),
- ('GENERIC', 'fund_collection_mode', NULL, 'on_bill', NULL, 'Engine policy: no state statute is loaded for this scheme, so a fund with a rate is added to the monthly bill (the behaviour before the regime parameter existed). Set fy_close or none by resolution, or load the state''s scheme pack.', DATE '2000-01-01'),
- ('GENERIC', 'fund_allocation_basis', NULL, 'per_sq_ft', NULL, 'Engine policy: per sq ft of apartment area, as before. A state with a prescribed basis (for example % of construction cost) should say so in its own scheme pack.', DATE '2000-01-01'),
- ('UP_AOA_2010', 's22_default_months', 6, NULL, 'months', 'UP Apartment Act 2010 s.22: service cut-off only after MORE than 6 months of default', DATE '2011-11-16'),
- ('UP_AOA_2010', 's22_notice_days', 7, NULL, 'days', 'UP Apartment Act 2010 s.22: 7 days notice to the defaulter', DATE '2011-11-16'),
- ('UP_AOA_2010', 's22_wait_months', 1, NULL, 'months', 'UP Apartment Act 2010 s.22: one-month wait after the certified copy is sent to the competent authority and the owner', DATE '2011-11-16'),
- ('UP_AOA_2010', 's22_appeal_days', 15, NULL, 'days', 'UP Apartment Act 2010 s.22: 15 days for the owner to appeal', DATE '2011-11-16'),
- ('UP_AOA_2010', 's20_recovery_months', 12, NULL, 'months', 'UP Apartment Act 2010 s.20(2): common expenses unpaid for more than 12 months may be recovered through the Competent Authority as arrears of land revenue', DATE '2011-11-16'),
- ('UP_AOA_2010', 'arrears_disqualify_days', 60, NULL, 'days', 'Model Bye-Laws 2011, bye-law 7: arrears of more than 60 days bar voting / standing for the Board', DATE '2011-11-16'),
- ('UP_AOA_2010', 'transfer_fee_pct', 0.5, NULL, '% of value', 'Model Bye-Laws 2011, bye-law 39: 1/2% of transfer value, payable by the transferor on a sale, to the association for the major-repair fund', DATE '2011-11-16'),
- ('UP_AOA_2010', 'nodues_deemed_days', 15, NULL, 'days', 'Model Bye-Laws 2011, bye-law 39: No Dues Certificate deemed granted if not refused within 15 days', DATE '2011-11-16'),
- ('UP_AOA_2010', 'cash_payment_cheque_threshold', 2500, NULL, 'INR', 'Model Bye-Laws 2011, financial provisions (bye-laws 46-52): payments above this by cheque (Secretary + one Board member). Pre-dates UPI/NEFT; this engine treats only mode=cash as the breach', DATE '2011-11-16'),
- ('UP_AOA_2010', 'petty_cash_limit', 20000, NULL, 'INR', 'Model Bye-Laws 2011, financial provisions (bye-laws 46-52): petty cash ceiling', DATE '2011-11-16'),
- ('UP_AOA_2010', 'statement_publish_due_month', 7, NULL, 'month', 'Model Bye-Laws 2011, bye-law 49: audited statement published by 31 July', DATE '2011-11-16'),
- ('UP_AOA_2010', 'statement_publish_due_day', 31, NULL, 'day', 'Model Bye-Laws 2011, bye-law 49', DATE '2011-11-16'),
- ('UP_AOA_2010', 'authority_copy_due_month', 8, NULL, 'month', 'Model Bye-Laws 2011, bye-law 49: copy to the competent authority by 15 August', DATE '2011-11-16'),
- ('UP_AOA_2010', 'authority_copy_due_day', 15, NULL, 'day', 'Model Bye-Laws 2011, bye-law 49', DATE '2011-11-16'),
- ('UP_AOA_2010', 'owner_summary_days', 15, NULL, 'days', 'Model Bye-Laws 2011, bye-law 49: summary to every owner within 15 days of publication', DATE '2011-11-16'),
- ('UP_AOA_2010', 'bye_law7_year_basis', NULL, 'financial_year', NULL, 'Bye-law 7 says "the year preceding the election". Whether that is the financial or the calendar year is contested (advocate commentary differs); default financial_year, overridable per call', DATE '2011-11-16'),
- ('UP_AOA_2010', 'cash_limit_default_mode', NULL, 'block', NULL, 'Engine policy, not statute: warn = record a compliance flag; block = refuse the posting. Override per society in societies.cash_limit_mode', DATE '2011-11-16'),
- ('UP_AOA_2010', 'owner_loan_blocks_nodues', 1, NULL, '0/1', 'Engine policy (not statute): a loan outstanding from the association is a due to it, so the No Dues Certificate is not issued until it is recovered; the Board may instead record a refusal', DATE '2011-11-16'),
- ('UP_AOA_2010', 'owner_loan_counts_bye_law7', 0, NULL, '0/1', 'Engine policy (not statute): OFF by default - bye-law 7 speaks only of arrears of contributions for common expenses, so an overdue owner loan is not counted unless the society opts in on advice', DATE '2011-11-16'),
- ('UP_AOA_2010', 'owner_loan_counts_s22', 0, NULL, '0/1', 'Engine policy (not statute): off by default - s.22 concerns unpaid charges, so an overdue loan does not by itself justify cutting a service; enable only on advice', DATE '2011-11-16'),
- ('UP_AOA_2010', 'reserve_appropriation_pct', 25, NULL, '%', 'Engine policy (not statute): share of net surplus moved to the Reserve Fund at FY close. Neither the UP Apartment Act 2010 nor the 2011 Model Bye-Laws fix a percentage (common profits are only said to form the nucleus of the reserve funds); 25% follows the co-operative-society convention. Set it by General Body resolution', DATE '2011-11-16'),
- ('UP_AOA_2010', 'poll_quorum_pct', 30, NULL, '% of owners', 'Model Bye-Laws 2011, bye-law 9: the presence in person of 30 percent of owners is a quorum (a head-count of owners, not of votes)', DATE '2011-11-16'),
- ('UP_AOA_2010', 'poll_majority_pct', 51, NULL, '% of votes', 'Model Bye-Laws 2011, bye-law 2(e): ''majority'' of owners means owners holding 51 per cent of the votes; bye-law 8 weights each vote by the owner''s percentage in the Declaration (Act s.12(1)(f): percentage ''for all purposes, including voting'')', DATE '2011-11-16'),
- ('UP_AOA_2010', 'poll_majority_of', NULL, 'all_votes', NULL, 'Engine policy, not statute: bye-law 2(e) defines a majority as owners holding 51% of THE votes (read here as all eligible votes, so abstentions count against a motion), while bye-law 10 speaks of a majority of owners CASTING votes. The stricter reading is the default; choose votes_cast only on advice', DATE '2011-11-16'),
- ('UP_AOA_2010', 'owner_loan_resolution_mode', NULL, 'linked', NULL, 'Engine policy, not statute: bye-law 3(1)(f) allows a short-term loan to an owner ''with the consent of the apartment owners'' in an emergent necessity. linked = the loan must cite a passed Approve Owner Loan resolution of a General Body meeting with quorum; text = any resolution reference is accepted (the old behaviour)', DATE '2011-11-16'),
- ('UP_AOA_2010', 'owner_loan_max_term_days', 365, NULL, 'days', 'Engine policy, not statute: the bye-law says only ''short-term'' and fixes no number of days. Applied when owner_loan_resolution_mode = linked, where a repayment date is mandatory', DATE '2011-11-16'),
- ('UP_AOA_2010', 'entrance_fee', 1000, NULL, 'INR', 'Model Bye-Laws 2011, bye-law 4: entrance fee of ₹1,000 per owner on admission', DATE '2011-11-16'),
- ('UP_AOA_2010', 'share_face_value', 100, NULL, 'INR', 'Model Bye-Laws 2011, bye-law 5: one share per owner, face value set by General Body', DATE '2011-11-16'),
- ('UP_AOA_2010', 'cashbook_daily_signature', 1, NULL, '0/1', 'Model Bye-Laws 2011, bye-law 23(f): daily cashbook to be signed by the Secretary and one Board member', DATE '2011-11-16'),
- ('UP_AOA_2010', 'investment_allowed_types', NULL, 'coop_bank,trust_securities,approved_bank', NULL, 'Model Bye-Laws 2011, bye-law 45: investments only in co-operative banks, Trust Act securities, or banks approved by the Competent Authority', DATE '2011-11-16'),
- ('UP_AOA_2010', 'borrowing_ca_approval', 1, NULL, '0/1', 'Model Bye-Laws 2011, bye-law 44(d): borrowing requires Competent Authority approval', DATE '2011-11-16'),
- ('UP_AOA_2010', 'tenant_joint_liability', 1, NULL, '0/1', 'UP Apartment Act 2010 s.18(2): tenant is jointly liable with the owner for common expenses', DATE '2011-11-16'),
- ('UP_AOA_2010', 'board_election_voting_basis', NULL, 'undivided_interest', NULL, 'Model Bye-Laws 2011, bye-law 8: voting by percentage in Declaration (Act s.12(1)(f): percentage for all purposes including voting). Advisory polls may use one-apartment-one-vote.', DATE '2011-11-16'),
- ('UP_AOA_2010', 'depreciation_fund_pct', 5, NULL, '% or INR', 'Not in the Act, the Rules or the Model Bye-Laws 2011 (bye-law 46(d) is about raising loans; 46(c) makes common profits the nucleus of the reserve funds). A society may keep a depreciation fund by General Body resolution; its rate and basis are its own, and the default shown is an engine default, not a legal figure. This parameter is the share of the yearly contribution', DATE '2011-11-16'),
- ('UP_AOA_2010', 'depreciation_fund_basis', NULL, 'pct_of_asset_value', NULL, 'Not in the Act, the Rules or the Model Bye-Laws 2011 (bye-law 46(d) is about raising loans; 46(c) makes common profits the nucleus of the reserve funds). A society may keep a depreciation fund by General Body resolution; its rate and basis are its own, and the default shown is an engine default, not a legal figure. This parameter is the basis of the yearly contribution', DATE '2011-11-16'),
- ('UP_AOA_2010', 'depreciation_fund_rate', 2.0, NULL, 'INR per sq ft/flat', 'Not in the Act, the Rules or the Model Bye-Laws 2011 (bye-law 46(d) is about raising loans; 46(c) makes common profits the nucleus of the reserve funds). A society may keep a depreciation fund by General Body resolution; its rate and basis are its own, and the default shown is an engine default, not a legal figure. This parameter is the rate when the basis is a fixed amount', DATE '2011-11-16'),
- ('UP_AOA_2010', 'investment_register', 1, NULL, '0/1', 'Model Bye-Laws 2011, bye-law 47: Board shall maintain a register of all investments', DATE '2011-11-16'),
- ('UP_AOA_2010', 'affiliation_register', 1, NULL, '0/1', 'Model Bye-Laws 2011, bye-law 48: association may affiliate with federation; register maintained', DATE '2011-11-16'),
- ('UP_AOA_2010', 'accounts_inspection_allowed', 1, NULL, '0/1', 'Model Bye-Laws 2011, bye-law 48: books of account open to inspection by any member at reasonable times', DATE '2011-11-16'),
- ('UP_AOA_2010', 'accounts_publication_enabled', 1, NULL, '0/1', 'Model Bye-Laws 2011, bye-law 50: annual accounts to be published and circulated to members', DATE '2011-11-16'),
- ('UP_AOA_2010', 'auditor_appointment_by_gbm', 1, NULL, '0/1', 'Model Bye-Laws 2011, bye-law 51: auditor appointed at each Annual General Body Meeting', DATE '2011-11-16'),
- ('UP_AOA_2010', 'auditor_remuneration_gbm', 1, NULL, '0/1', 'Model Bye-Laws 2011, bye-law 52: auditor remuneration fixed by General Body Meeting', DATE '2011-11-16'),
- ('UP_AOA_2010', 'mortgage_notice_required', 1, NULL, '0/1', 'Model Bye-Laws 2011, bye-law 53: owner must notify association of any mortgage/charge', DATE '2011-11-16'),
- ('UP_AOA_2010', 'unpaid_assessments_notice', 1, NULL, '0/1', 'Model Bye-Laws 2011, bye-law 54: association provides statement of unpaid assessments on transfer', DATE '2011-11-16'),
- ('UP_AOA_2010', 'act_prevails_over_byelaws', 1, NULL, '0/1', 'Model Bye-Laws 2011, bye-law 55: UP Apartment Act 2010 prevails over inconsistent bye-laws', DATE '2011-11-16'),
- ('UP_AOA_2010', 'seal_register_maintained', 1, NULL, '0/1', 'Model Bye-Laws 2011, bye-law 56: association shall have a common seal and maintain register of its use', DATE '2011-11-16'),
- ('UP_AOA_2010', 'ca_inspection', 1, NULL, '0/1', 'Model Bye-Laws 2011, bye-law 57: Competent Authority may inspect association records', DATE '2011-11-16'),
- ('UP_AOA_2010', 'bye_law_amendment_tracker', 1, NULL, '0/1', 'Model Bye-Laws 2011, bye-law 58: track all amendments to society bye-laws with GBM resolution references (2/3 majority + CA approval)', DATE '2011-11-16'),
- ('UP_AOA_2010', 'arrears_interest_pct', 1.75, NULL, '%/month', 'SUPERSEDED (Oct 2026): the interest engine now reads apt_charges_fines_basis.apt_interest_pct, the rate the admin records on Apartment Charges, which is the General Body resolved rate under bye-law 46(a). This row is kept for reference only and is no longer read by any function.', DATE '2011-11-16'),
- ('UP_AOA_2010', 'billing_basis_required', 1, NULL, '0/1', 'UP Apartment Act 2010 s.18(1): common expenses are charged by percentage of undivided interest; for a UP AOA society this is the statutory basis, not an optional toggle.', DATE '2011-11-16'),
- ('UP_AOA_2010', 'fund_collection_mode', NULL, 'fy_close', NULL, 'Engine default for UP, not a statutory rate. Bye-law 46 lists the ways funds MAY be raised (shares, contributions and donations, common profits forming the nucleus of the reserve funds, loans); bye-law 3(1)(d) sends rent from common areas to a reserve for major repairs. No fixed sinking-fund rate was found, so by default no fund is added to the monthly bill and the reserve is built from surplus at FY close. A General Body resolution to levy a fund switches that fund to on_bill. Provisional: have an advocate confirm against the full Act, Rules and bye-laws.', DATE '2011-11-16'),
- ('UP_AOA_2010', 'fund_allocation_basis', NULL, 'undivided_interest', NULL, 'Engine default: owners share common expenses by their undivided interest (Act s.18(1), as used for maintenance billing), so a fund is shared the same way. Applies when a fund is billed on_bill; at FY close the reserve is one collective pool (fy_close does not allocate to flats).', DATE '2011-11-16'),
- ('UP_AOA_2010', 'cash_receipt_limit', 200000, NULL, 'INR', 'Central law, not a society choice: receiving Rs 2,00,000 or more in cash from one person in a day, for one transaction, or for one event is prohibited; penalty equals the amount. The 1961-to-2025 section mapping (269ST -> 186) rests on secondary tax-publisher sources; the bare Act text has not been checked, so this stays provisional until the society''s CA confirms it. The engine tests the day''s total from one person; ''one event'' cannot be known to it.', DATE '2011-11-16'),
- ('UP_REG_SOC', 'arrears_disqualify_days', 60, NULL, 'days', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 7: arrears of more than 60 days bar voting / standing for the Board', DATE '1975-01-01'),
- ('UP_REG_SOC', 'nodues_deemed_days', 15, NULL, 'days', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 39: No Dues Certificate deemed granted if not refused within 15 days', DATE '1975-01-01'),
- ('UP_REG_SOC', 'cash_payment_cheque_threshold', 2500, NULL, 'INR', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, financial provisions (bye-laws 46-52): payments above this by cheque (Secretary + one Board member). Pre-dates UPI/NEFT; this engine treats only mode=cash as the breach', DATE '1975-01-01'),
- ('UP_REG_SOC', 'petty_cash_limit', 20000, NULL, 'INR', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, financial provisions (bye-laws 46-52): petty cash ceiling', DATE '1975-01-01'),
- ('UP_REG_SOC', 'statement_publish_due_month', 7, NULL, 'month', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 49: audited statement published by 31 July', DATE '1975-01-01'),
- ('UP_REG_SOC', 'statement_publish_due_day', 31, NULL, 'day', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 49', DATE '1975-01-01'),
- ('UP_REG_SOC', 'authority_copy_due_month', 8, NULL, 'month', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 49: copy to the competent authority by 15 August', DATE '1975-01-01'),
- ('UP_REG_SOC', 'authority_copy_due_day', 15, NULL, 'day', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 49', DATE '1975-01-01'),
- ('UP_REG_SOC', 'owner_summary_days', 15, NULL, 'days', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 49: summary to every owner within 15 days of publication', DATE '1975-01-01'),
- ('UP_REG_SOC', 'cash_limit_default_mode', NULL, 'block', NULL, 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy, not statute: warn = record a compliance flag; block = refuse the posting. Override per society in societies.cash_limit_mode', DATE '1975-01-01'),
- ('UP_REG_SOC', 'owner_loan_blocks_nodues', 1, NULL, '0/1', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy (not statute): a loan outstanding from the association is a due to it, so the No Dues Certificate is not issued until it is recovered; the Board may instead record a refusal', DATE '1975-01-01'),
- ('UP_REG_SOC', 'reserve_appropriation_pct', 25, NULL, '%', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy (not statute): share of net surplus moved to the Reserve Fund at FY close. Neither the UP Apartment Act 2010 nor the 2011 Model Bye-Laws fix a percentage (common profits are only said to form the nucleus of the reserve funds); 25% follows the co-operative-society convention. Set it by General Body resolution', DATE '1975-01-01'),
- ('UP_REG_SOC', 'poll_quorum_pct', 30, NULL, '% of owners', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 9: the presence in person of 30 percent of owners is a quorum (a head-count of owners, not of votes)', DATE '1975-01-01'),
- ('UP_REG_SOC', 'poll_majority_pct', 51, NULL, '% of votes', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 2(e): ''majority'' of owners means owners holding 51 per cent of the votes; bye-law 8 weights each vote by the owner''s percentage in the Declaration (Act s.12(1)(f): percentage ''for all purposes, including voting'')', DATE '1975-01-01'),
- ('UP_REG_SOC', 'poll_majority_of', NULL, 'all_votes', NULL, 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy, not statute: bye-law 2(e) defines a majority as owners holding 51% of THE votes (read here as all eligible votes, so abstentions count against a motion), while bye-law 10 speaks of a majority of owners CASTING votes. The stricter reading is the default; choose votes_cast only on advice', DATE '1975-01-01'),
- ('UP_REG_SOC', 'owner_loan_resolution_mode', NULL, 'linked', NULL, 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy, not statute: bye-law 3(1)(f) allows a short-term loan to an owner ''with the consent of the apartment owners'' in an emergent necessity. linked = the loan must cite a passed Approve Owner Loan resolution of a General Body meeting with quorum; text = any resolution reference is accepted (the old behaviour)', DATE '1975-01-01'),
- ('UP_REG_SOC', 'owner_loan_max_term_days', 365, NULL, 'days', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy, not statute: the bye-law says only ''short-term'' and fixes no number of days. Applied when owner_loan_resolution_mode = linked, where a repayment date is mandatory', DATE '1975-01-01'),
- ('UP_REG_SOC', 'entrance_fee', 1000, NULL, 'INR', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 4: entrance fee of ₹1,000 per owner on admission', DATE '1975-01-01'),
- ('UP_REG_SOC', 'share_face_value', 100, NULL, 'INR', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 5: one share per owner, face value set by General Body', DATE '1975-01-01'),
- ('UP_REG_SOC', 'cashbook_daily_signature', 1, NULL, '0/1', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 23(f): daily cashbook to be signed by the Secretary and one Board member', DATE '1975-01-01'),
- ('UP_REG_SOC', 'investment_allowed_types', NULL, 'coop_bank,trust_securities,approved_bank', NULL, 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 45: investments only in co-operative banks, Trust Act securities, or banks approved by the Competent Authority', DATE '1975-01-01'),
- ('UP_REG_SOC', 'borrowing_ca_approval', 1, NULL, '0/1', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 44(d): borrowing requires Competent Authority approval', DATE '1975-01-01'),
- ('UP_REG_SOC', 'board_election_voting_basis', NULL, 'undivided_interest', NULL, 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 8: voting by percentage in Declaration (Act s.12(1)(f): percentage for all purposes including voting). Advisory polls may use one-apartment-one-vote.', DATE '1975-01-01'),
- ('UP_REG_SOC', 'depreciation_fund_pct', 5, NULL, '% or INR', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Not in the Act, the Rules or the Model Bye-Laws 2011 (bye-law 46(d) is about raising loans; 46(c) makes common profits the nucleus of the reserve funds). A society may keep a depreciation fund by General Body resolution; its rate and basis are its own, and the default shown is an engine default, not a legal figure. This parameter is the share of the yearly contribution', DATE '1975-01-01'),
- ('UP_REG_SOC', 'depreciation_fund_basis', NULL, 'pct_of_asset_value', NULL, 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Not in the Act, the Rules or the Model Bye-Laws 2011 (bye-law 46(d) is about raising loans; 46(c) makes common profits the nucleus of the reserve funds). A society may keep a depreciation fund by General Body resolution; its rate and basis are its own, and the default shown is an engine default, not a legal figure. This parameter is the basis of the yearly contribution', DATE '1975-01-01'),
- ('UP_REG_SOC', 'depreciation_fund_rate', 2.0, NULL, 'INR per sq ft/flat', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Not in the Act, the Rules or the Model Bye-Laws 2011 (bye-law 46(d) is about raising loans; 46(c) makes common profits the nucleus of the reserve funds). A society may keep a depreciation fund by General Body resolution; its rate and basis are its own, and the default shown is an engine default, not a legal figure. This parameter is the rate when the basis is a fixed amount', DATE '1975-01-01'),
- ('UP_REG_SOC', 'investment_register', 1, NULL, '0/1', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 47: Board shall maintain a register of all investments', DATE '1975-01-01'),
- ('UP_REG_SOC', 'affiliation_register', 1, NULL, '0/1', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 48: association may affiliate with federation; register maintained', DATE '1975-01-01'),
- ('UP_REG_SOC', 'accounts_inspection_allowed', 1, NULL, '0/1', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 48: books of account open to inspection by any member at reasonable times', DATE '1975-01-01'),
- ('UP_REG_SOC', 'accounts_publication_enabled', 1, NULL, '0/1', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 50: annual accounts to be published and circulated to members', DATE '1975-01-01'),
- ('UP_REG_SOC', 'auditor_appointment_by_gbm', 1, NULL, '0/1', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 51: auditor appointed at each Annual General Body Meeting', DATE '1975-01-01'),
- ('UP_REG_SOC', 'auditor_remuneration_gbm', 1, NULL, '0/1', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 52: auditor remuneration fixed by General Body Meeting', DATE '1975-01-01'),
- ('UP_REG_SOC', 'seal_register_maintained', 1, NULL, '0/1', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 56: association shall have a common seal and maintain register of its use', DATE '1975-01-01'),
- ('UP_REG_SOC', 'ca_inspection', 1, NULL, '0/1', 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 57: Competent Authority may inspect association records', DATE '1975-01-01'),
- ('UP_REG_SOC', 'fund_collection_mode', NULL, 'fy_close', NULL, 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine default for UP, not a statutory rate. Bye-law 46 lists the ways funds MAY be raised (shares, contributions and donations, common profits forming the nucleus of the reserve funds, loans); bye-law 3(1)(d) sends rent from common areas to a reserve for major repairs. No fixed sinking-fund rate was found, so by default no fund is added to the monthly bill and the reserve is built from surplus at FY close. A General Body resolution to levy a fund switches that fund to on_bill. Provisional: have an advocate confirm against the full Act, Rules and bye-laws.', DATE '1975-01-01'),
- ('UP_REG_SOC', 'fund_allocation_basis', NULL, 'undivided_interest', NULL, 'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine default: owners share common expenses by their undivided interest (Act s.18(1), as used for maintenance billing), so a fund is shared the same way. Applies when a fund is billed on_bill; at FY close the reserve is one collective pool (fy_close does not allocate to flats).', DATE '1975-01-01'),
- ('UP_REG_SOC', 'cash_receipt_limit', 200000, NULL, 'INR', 'Central law, not a society choice: receiving Rs 2,00,000 or more in cash from one person in a day, for one transaction, or for one event is prohibited; penalty equals the amount. The 1961-to-2025 section mapping (269ST -> 186) rests on secondary tax-publisher sources; the bare Act text has not been checked, so this stays provisional until the society''s CA confirms it. The engine tests the day''s total from one person; ''one event'' cannot be known to it.', DATE '1975-01-01'),
- ('UP_REG_SOC', 'renewal_years', 5, NULL, 'years', 'Registration of a society must be renewed every 5 years (s.3-A, UP Act 52 of 1975 as later amended). Confirmed by the owner; public commentary differs (2 vs 5), so have an advocate confirm against the current UP text.', DATE '1975-01-01'),
- ('UP_REG_SOC', 'renewal_apply_months', 1, NULL, 'months', 'Renewal application within 1 month of expiry of the registration period (s.3-A).', DATE '1975-01-01'),
- ('UP_REG_SOC', 'annual_list_days', 14, NULL, 'days', 's.4: list of governing-body members filed with the Registrar within 14 days after the annual general meeting, with certified rules and the previous balance sheet.', DATE '1975-01-01'),
- ('UP_REG_SOC', 'rule_change_notify_days', 30, NULL, 'days', 's.4-A: change of rules or registered address notified within 30 days, certified by at least 3 governing-body members.', DATE '1975-01-01'),
- ('UP_REG_SOC', 'member_list_update_months', 1, NULL, 'months', 's.4-B and s.15(2): list and register of members kept and updated within 1 month of any change.', DATE '1975-01-01'),
- ('UP_REG_SOC', 'name_change_majority_pct', 66.67, NULL, '%', 's.12-A: change of name needs a two-thirds majority of members at a general meeting called for it.', DATE '1975-01-01'),
- ('UP_REG_SOC', 'election_dispute_reference_pct', 25, NULL, '%', 's.25: election disputes go to the prescribed authority on a reference by the Registrar or by at least one-fourth of the members.', DATE '1975-01-01')
-ON CONFLICT DO NOTHING;
+INSERT INTO
+    regime_rule_parameters (
+        regime_code,
+        rule_key,
+        value,
+        value_text,
+        unit,
+        source_reference,
+        effective_from
+    )
+VALUES (
+        'GENERIC',
+        'cash_limit_default_mode',
+        NULL,
+        'block',
+        NULL,
+        'Engine policy, not statute: warn = record a compliance flag; block = refuse the posting',
+        DATE '2000-01-01'
+    ),
+    (
+        'GENERIC',
+        'reserve_appropriation_pct',
+        25,
+        NULL,
+        '%',
+        'Engine policy: share of net surplus moved to the Reserve Fund at FY close. No state statute is loaded for this scheme; the society sets it by resolution',
+        DATE '2000-01-01'
+    ),
+    (
+        'GENERIC',
+        'fund_collection_mode',
+        NULL,
+        'on_bill',
+        NULL,
+        'Engine policy: no state statute is loaded for this scheme, so a fund with a rate is added to the monthly bill (the behaviour before the regime parameter existed). Set fy_close or none by resolution, or load the state''s scheme pack.',
+        DATE '2000-01-01'
+    ),
+    (
+        'GENERIC',
+        'fund_allocation_basis',
+        NULL,
+        'per_sq_ft',
+        NULL,
+        'Engine policy: per sq ft of apartment area, as before. A state with a prescribed basis (for example % of construction cost) should say so in its own scheme pack.',
+        DATE '2000-01-01'
+    ),
+    (
+        'UP_AOA_2010',
+        's22_default_months',
+        6,
+        NULL,
+        'months',
+        'UP Apartment Act 2010 s.22: service cut-off only after MORE than 6 months of default',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        's22_notice_days',
+        7,
+        NULL,
+        'days',
+        'UP Apartment Act 2010 s.22: 7 days notice to the defaulter',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        's22_wait_months',
+        1,
+        NULL,
+        'months',
+        'UP Apartment Act 2010 s.22: one-month wait after the certified copy is sent to the competent authority and the owner',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        's22_appeal_days',
+        15,
+        NULL,
+        'days',
+        'UP Apartment Act 2010 s.22: 15 days for the owner to appeal',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        's20_recovery_months',
+        12,
+        NULL,
+        'months',
+        'UP Apartment Act 2010 s.20(2): common expenses unpaid for more than 12 months may be recovered through the Competent Authority as arrears of land revenue',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'arrears_disqualify_days',
+        60,
+        NULL,
+        'days',
+        'Model Bye-Laws 2011, bye-law 7: arrears of more than 60 days bar voting / standing for the Board',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'transfer_fee_pct',
+        0.5,
+        NULL,
+        '% of value',
+        'Model Bye-Laws 2011, bye-law 39: 1/2% of transfer value, payable by the transferor on a sale, to the association for the major-repair fund',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'nodues_deemed_days',
+        15,
+        NULL,
+        'days',
+        'Model Bye-Laws 2011, bye-law 39: No Dues Certificate deemed granted if not refused within 15 days',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'cash_payment_cheque_threshold',
+        2500,
+        NULL,
+        'INR',
+        'Model Bye-Laws 2011, financial provisions (bye-laws 46-52): payments above this by cheque (Secretary + one Board member). Pre-dates UPI/NEFT; this engine treats only mode=cash as the breach',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'petty_cash_limit',
+        20000,
+        NULL,
+        'INR',
+        'Model Bye-Laws 2011, financial provisions (bye-laws 46-52): petty cash ceiling',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'statement_publish_due_month',
+        7,
+        NULL,
+        'month',
+        'Model Bye-Laws 2011, bye-law 49: audited statement published by 31 July',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'statement_publish_due_day',
+        31,
+        NULL,
+        'day',
+        'Model Bye-Laws 2011, bye-law 49',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'authority_copy_due_month',
+        8,
+        NULL,
+        'month',
+        'Model Bye-Laws 2011, bye-law 49: copy to the competent authority by 15 August',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'authority_copy_due_day',
+        15,
+        NULL,
+        'day',
+        'Model Bye-Laws 2011, bye-law 49',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'owner_summary_days',
+        15,
+        NULL,
+        'days',
+        'Model Bye-Laws 2011, bye-law 49: summary to every owner within 15 days of publication',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'bye_law7_year_basis',
+        NULL,
+        'financial_year',
+        NULL,
+        'Bye-law 7 says "the year preceding the election". Whether that is the financial or the calendar year is contested (advocate commentary differs); default financial_year, overridable per call',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'cash_limit_default_mode',
+        NULL,
+        'block',
+        NULL,
+        'Engine policy, not statute: warn = record a compliance flag; block = refuse the posting. Override per society in societies.cash_limit_mode',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'owner_loan_blocks_nodues',
+        1,
+        NULL,
+        '0/1',
+        'Engine policy (not statute): a loan outstanding from the association is a due to it, so the No Dues Certificate is not issued until it is recovered; the Board may instead record a refusal',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'owner_loan_counts_bye_law7',
+        0,
+        NULL,
+        '0/1',
+        'Engine policy (not statute): OFF by default - bye-law 7 speaks only of arrears of contributions for common expenses, so an overdue owner loan is not counted unless the society opts in on advice',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'owner_loan_counts_s22',
+        0,
+        NULL,
+        '0/1',
+        'Engine policy (not statute): off by default - s.22 concerns unpaid charges, so an overdue loan does not by itself justify cutting a service; enable only on advice',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'reserve_appropriation_pct',
+        25,
+        NULL,
+        '%',
+        'Engine policy (not statute): share of net surplus moved to the Reserve Fund at FY close. Neither the UP Apartment Act 2010 nor the 2011 Model Bye-Laws fix a percentage (common profits are only said to form the nucleus of the reserve funds); 25% follows the co-operative-society convention. Set it by General Body resolution',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'poll_quorum_pct',
+        30,
+        NULL,
+        '% of owners',
+        'Model Bye-Laws 2011, bye-law 9: the presence in person of 30 percent of owners is a quorum (a head-count of owners, not of votes)',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'poll_majority_pct',
+        51,
+        NULL,
+        '% of votes',
+        'Model Bye-Laws 2011, bye-law 2(e): ''majority'' of owners means owners holding 51 per cent of the votes; bye-law 8 weights each vote by the owner''s percentage in the Declaration (Act s.12(1)(f): percentage ''for all purposes, including voting'')',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'poll_majority_of',
+        NULL,
+        'all_votes',
+        NULL,
+        'Engine policy, not statute: bye-law 2(e) defines a majority as owners holding 51% of THE votes (read here as all eligible votes, so abstentions count against a motion), while bye-law 10 speaks of a majority of owners CASTING votes. The stricter reading is the default; choose votes_cast only on advice',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'owner_loan_resolution_mode',
+        NULL,
+        'linked',
+        NULL,
+        'Engine policy, not statute: bye-law 3(1)(f) allows a short-term loan to an owner ''with the consent of the apartment owners'' in an emergent necessity. linked = the loan must cite a passed Approve Owner Loan resolution of a General Body meeting with quorum; text = any resolution reference is accepted (the old behaviour)',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'owner_loan_max_term_days',
+        365,
+        NULL,
+        'days',
+        'Engine policy, not statute: the bye-law says only ''short-term'' and fixes no number of days. Applied when owner_loan_resolution_mode = linked, where a repayment date is mandatory',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'entrance_fee',
+        1000,
+        NULL,
+        'INR',
+        'Model Bye-Laws 2011, bye-law 4: entrance fee of ₹1,000 per owner on admission',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'share_face_value',
+        100,
+        NULL,
+        'INR',
+        'Model Bye-Laws 2011, bye-law 5: one share per owner, face value set by General Body',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'cashbook_daily_signature',
+        1,
+        NULL,
+        '0/1',
+        'Model Bye-Laws 2011, bye-law 23(f): daily cashbook to be signed by the Secretary and one Board member',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'investment_allowed_types',
+        NULL,
+        'coop_bank,trust_securities,approved_bank',
+        NULL,
+        'Model Bye-Laws 2011, bye-law 45: investments only in co-operative banks, Trust Act securities, or banks approved by the Competent Authority',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'borrowing_ca_approval',
+        1,
+        NULL,
+        '0/1',
+        'Model Bye-Laws 2011, bye-law 44(d): borrowing requires Competent Authority approval',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'tenant_joint_liability',
+        1,
+        NULL,
+        '0/1',
+        'UP Apartment Act 2010 s.18(2): tenant is jointly liable with the owner for common expenses',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'board_election_voting_basis',
+        NULL,
+        'undivided_interest',
+        NULL,
+        'Model Bye-Laws 2011, bye-law 8: voting by percentage in Declaration (Act s.12(1)(f): percentage for all purposes including voting). Advisory polls may use one-apartment-one-vote.',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'depreciation_fund_pct',
+        5,
+        NULL,
+        '% or INR',
+        'Not in the Act, the Rules or the Model Bye-Laws 2011 (bye-law 46(d) is about raising loans; 46(c) makes common profits the nucleus of the reserve funds). A society may keep a depreciation fund by General Body resolution; its rate and basis are its own, and the default shown is an engine default, not a legal figure. This parameter is the share of the yearly contribution',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'depreciation_fund_basis',
+        NULL,
+        'pct_of_asset_value',
+        NULL,
+        'Not in the Act, the Rules or the Model Bye-Laws 2011 (bye-law 46(d) is about raising loans; 46(c) makes common profits the nucleus of the reserve funds). A society may keep a depreciation fund by General Body resolution; its rate and basis are its own, and the default shown is an engine default, not a legal figure. This parameter is the basis of the yearly contribution',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'depreciation_fund_rate',
+        2.0,
+        NULL,
+        'INR per sq ft/flat',
+        'Not in the Act, the Rules or the Model Bye-Laws 2011 (bye-law 46(d) is about raising loans; 46(c) makes common profits the nucleus of the reserve funds). A society may keep a depreciation fund by General Body resolution; its rate and basis are its own, and the default shown is an engine default, not a legal figure. This parameter is the rate when the basis is a fixed amount',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'investment_register',
+        1,
+        NULL,
+        '0/1',
+        'Model Bye-Laws 2011, bye-law 47: Board shall maintain a register of all investments',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'affiliation_register',
+        1,
+        NULL,
+        '0/1',
+        'Model Bye-Laws 2011, bye-law 48: association may affiliate with federation; register maintained',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'accounts_inspection_allowed',
+        1,
+        NULL,
+        '0/1',
+        'Model Bye-Laws 2011, bye-law 48: books of account open to inspection by any member at reasonable times',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'accounts_publication_enabled',
+        1,
+        NULL,
+        '0/1',
+        'Model Bye-Laws 2011, bye-law 50: annual accounts to be published and circulated to members',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'auditor_appointment_by_gbm',
+        1,
+        NULL,
+        '0/1',
+        'Model Bye-Laws 2011, bye-law 51: auditor appointed at each Annual General Body Meeting',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'auditor_remuneration_gbm',
+        1,
+        NULL,
+        '0/1',
+        'Model Bye-Laws 2011, bye-law 52: auditor remuneration fixed by General Body Meeting',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'mortgage_notice_required',
+        1,
+        NULL,
+        '0/1',
+        'Model Bye-Laws 2011, bye-law 53: owner must notify association of any mortgage/charge',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'unpaid_assessments_notice',
+        1,
+        NULL,
+        '0/1',
+        'Model Bye-Laws 2011, bye-law 54: association provides statement of unpaid assessments on transfer',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'act_prevails_over_byelaws',
+        1,
+        NULL,
+        '0/1',
+        'Model Bye-Laws 2011, bye-law 55: UP Apartment Act 2010 prevails over inconsistent bye-laws',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'seal_register_maintained',
+        1,
+        NULL,
+        '0/1',
+        'Model Bye-Laws 2011, bye-law 56: association shall have a common seal and maintain register of its use',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'ca_inspection',
+        1,
+        NULL,
+        '0/1',
+        'Model Bye-Laws 2011, bye-law 57: Competent Authority may inspect association records',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'bye_law_amendment_tracker',
+        1,
+        NULL,
+        '0/1',
+        'Model Bye-Laws 2011, bye-law 58: track all amendments to society bye-laws with GBM resolution references (2/3 majority + CA approval)',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'arrears_interest_pct',
+        1.75,
+        NULL,
+        '%/month',
+        'SUPERSEDED (Oct 2026): the interest engine now reads apt_charges_fines_basis.apt_interest_pct, the rate the admin records on Apartment Charges, which is the General Body resolved rate under bye-law 46(a). This row is kept for reference only and is no longer read by any function.',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'billing_basis_required',
+        1,
+        NULL,
+        '0/1',
+        'UP Apartment Act 2010 s.18(1): common expenses are charged by percentage of undivided interest; for a UP AOA society this is the statutory basis, not an optional toggle.',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'fund_collection_mode',
+        NULL,
+        'fy_close',
+        NULL,
+        'Engine default for UP, not a statutory rate. Bye-law 46 lists the ways funds MAY be raised (shares, contributions and donations, common profits forming the nucleus of the reserve funds, loans); bye-law 3(1)(d) sends rent from common areas to a reserve for major repairs. No fixed sinking-fund rate was found, so by default no fund is added to the monthly bill and the reserve is built from surplus at FY close. A General Body resolution to levy a fund switches that fund to on_bill. Provisional: have an advocate confirm against the full Act, Rules and bye-laws.',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'fund_allocation_basis',
+        NULL,
+        'undivided_interest',
+        NULL,
+        'Engine default: owners share common expenses by their undivided interest (Act s.18(1), as used for maintenance billing), so a fund is shared the same way. Applies when a fund is billed on_bill; at FY close the reserve is one collective pool (fy_close does not allocate to flats).',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_AOA_2010',
+        'cash_receipt_limit',
+        200000,
+        NULL,
+        'INR',
+        'Central law, not a society choice: receiving Rs 2,00,000 or more in cash from one person in a day, for one transaction, or for one event is prohibited; penalty equals the amount. The 1961-to-2025 section mapping (269ST -> 186) rests on secondary tax-publisher sources; the bare Act text has not been checked, so this stays provisional until the society''s CA confirms it. The engine tests the day''s total from one person; ''one event'' cannot be known to it.',
+        DATE '2011-11-16'
+    ),
+    (
+        'UP_REG_SOC',
+        'arrears_disqualify_days',
+        60,
+        NULL,
+        'days',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 7: arrears of more than 60 days bar voting / standing for the Board',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'nodues_deemed_days',
+        15,
+        NULL,
+        'days',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 39: No Dues Certificate deemed granted if not refused within 15 days',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'cash_payment_cheque_threshold',
+        2500,
+        NULL,
+        'INR',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, financial provisions (bye-laws 46-52): payments above this by cheque (Secretary + one Board member). Pre-dates UPI/NEFT; this engine treats only mode=cash as the breach',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'petty_cash_limit',
+        20000,
+        NULL,
+        'INR',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, financial provisions (bye-laws 46-52): petty cash ceiling',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'statement_publish_due_month',
+        7,
+        NULL,
+        'month',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 49: audited statement published by 31 July',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'statement_publish_due_day',
+        31,
+        NULL,
+        'day',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 49',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'authority_copy_due_month',
+        8,
+        NULL,
+        'month',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 49: copy to the competent authority by 15 August',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'authority_copy_due_day',
+        15,
+        NULL,
+        'day',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 49',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'owner_summary_days',
+        15,
+        NULL,
+        'days',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 49: summary to every owner within 15 days of publication',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'cash_limit_default_mode',
+        NULL,
+        'block',
+        NULL,
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy, not statute: warn = record a compliance flag; block = refuse the posting. Override per society in societies.cash_limit_mode',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'owner_loan_blocks_nodues',
+        1,
+        NULL,
+        '0/1',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy (not statute): a loan outstanding from the association is a due to it, so the No Dues Certificate is not issued until it is recovered; the Board may instead record a refusal',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'reserve_appropriation_pct',
+        25,
+        NULL,
+        '%',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy (not statute): share of net surplus moved to the Reserve Fund at FY close. Neither the UP Apartment Act 2010 nor the 2011 Model Bye-Laws fix a percentage (common profits are only said to form the nucleus of the reserve funds); 25% follows the co-operative-society convention. Set it by General Body resolution',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'poll_quorum_pct',
+        30,
+        NULL,
+        '% of owners',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 9: the presence in person of 30 percent of owners is a quorum (a head-count of owners, not of votes)',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'poll_majority_pct',
+        51,
+        NULL,
+        '% of votes',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 2(e): ''majority'' of owners means owners holding 51 per cent of the votes; bye-law 8 weights each vote by the owner''s percentage in the Declaration (Act s.12(1)(f): percentage ''for all purposes, including voting'')',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'poll_majority_of',
+        NULL,
+        'all_votes',
+        NULL,
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy, not statute: bye-law 2(e) defines a majority as owners holding 51% of THE votes (read here as all eligible votes, so abstentions count against a motion), while bye-law 10 speaks of a majority of owners CASTING votes. The stricter reading is the default; choose votes_cast only on advice',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'owner_loan_resolution_mode',
+        NULL,
+        'linked',
+        NULL,
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy, not statute: bye-law 3(1)(f) allows a short-term loan to an owner ''with the consent of the apartment owners'' in an emergent necessity. linked = the loan must cite a passed Approve Owner Loan resolution of a General Body meeting with quorum; text = any resolution reference is accepted (the old behaviour)',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'owner_loan_max_term_days',
+        365,
+        NULL,
+        'days',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine policy, not statute: the bye-law says only ''short-term'' and fixes no number of days. Applied when owner_loan_resolution_mode = linked, where a repayment date is mandatory',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'entrance_fee',
+        1000,
+        NULL,
+        'INR',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 4: entrance fee of ₹1,000 per owner on admission',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'share_face_value',
+        100,
+        NULL,
+        'INR',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 5: one share per owner, face value set by General Body',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'cashbook_daily_signature',
+        1,
+        NULL,
+        '0/1',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 23(f): daily cashbook to be signed by the Secretary and one Board member',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'investment_allowed_types',
+        NULL,
+        'coop_bank,trust_securities,approved_bank',
+        NULL,
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 45: investments only in co-operative banks, Trust Act securities, or banks approved by the Competent Authority',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'borrowing_ca_approval',
+        1,
+        NULL,
+        '0/1',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 44(d): borrowing requires Competent Authority approval',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'board_election_voting_basis',
+        NULL,
+        'undivided_interest',
+        NULL,
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 8: voting by percentage in Declaration (Act s.12(1)(f): percentage for all purposes including voting). Advisory polls may use one-apartment-one-vote.',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'depreciation_fund_pct',
+        5,
+        NULL,
+        '% or INR',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Not in the Act, the Rules or the Model Bye-Laws 2011 (bye-law 46(d) is about raising loans; 46(c) makes common profits the nucleus of the reserve funds). A society may keep a depreciation fund by General Body resolution; its rate and basis are its own, and the default shown is an engine default, not a legal figure. This parameter is the share of the yearly contribution',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'depreciation_fund_basis',
+        NULL,
+        'pct_of_asset_value',
+        NULL,
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Not in the Act, the Rules or the Model Bye-Laws 2011 (bye-law 46(d) is about raising loans; 46(c) makes common profits the nucleus of the reserve funds). A society may keep a depreciation fund by General Body resolution; its rate and basis are its own, and the default shown is an engine default, not a legal figure. This parameter is the basis of the yearly contribution',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'depreciation_fund_rate',
+        2.0,
+        NULL,
+        'INR per sq ft/flat',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Not in the Act, the Rules or the Model Bye-Laws 2011 (bye-law 46(d) is about raising loans; 46(c) makes common profits the nucleus of the reserve funds). A society may keep a depreciation fund by General Body resolution; its rate and basis are its own, and the default shown is an engine default, not a legal figure. This parameter is the rate when the basis is a fixed amount',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'investment_register',
+        1,
+        NULL,
+        '0/1',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 47: Board shall maintain a register of all investments',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'affiliation_register',
+        1,
+        NULL,
+        '0/1',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 48: association may affiliate with federation; register maintained',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'accounts_inspection_allowed',
+        1,
+        NULL,
+        '0/1',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 48: books of account open to inspection by any member at reasonable times',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'accounts_publication_enabled',
+        1,
+        NULL,
+        '0/1',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 50: annual accounts to be published and circulated to members',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'auditor_appointment_by_gbm',
+        1,
+        NULL,
+        '0/1',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 51: auditor appointed at each Annual General Body Meeting',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'auditor_remuneration_gbm',
+        1,
+        NULL,
+        '0/1',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 52: auditor remuneration fixed by General Body Meeting',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'seal_register_maintained',
+        1,
+        NULL,
+        '0/1',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 56: association shall have a common seal and maintain register of its use',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'ca_inspection',
+        1,
+        NULL,
+        '0/1',
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Model Bye-Laws 2011, bye-law 57: Competent Authority may inspect association records',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'fund_collection_mode',
+        NULL,
+        'fy_close',
+        NULL,
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine default for UP, not a statutory rate. Bye-law 46 lists the ways funds MAY be raised (shares, contributions and donations, common profits forming the nucleus of the reserve funds, loans); bye-law 3(1)(d) sends rent from common areas to a reserve for major repairs. No fixed sinking-fund rate was found, so by default no fund is added to the monthly bill and the reserve is built from surplus at FY close. A General Body resolution to levy a fund switches that fund to on_bill. Provisional: have an advocate confirm against the full Act, Rules and bye-laws.',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'fund_allocation_basis',
+        NULL,
+        'undivided_interest',
+        NULL,
+        'Society policy (UP Societies Registration Act, 1860 prescribes no such rule). Starting value copied from the UP_AOA_2010 Model Bye-Laws; the society may adopt it in its own rules. Origin: Engine default: owners share common expenses by their undivided interest (Act s.18(1), as used for maintenance billing), so a fund is shared the same way. Applies when a fund is billed on_bill; at FY close the reserve is one collective pool (fy_close does not allocate to flats).',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'cash_receipt_limit',
+        200000,
+        NULL,
+        'INR',
+        'Central law, not a society choice: receiving Rs 2,00,000 or more in cash from one person in a day, for one transaction, or for one event is prohibited; penalty equals the amount. The 1961-to-2025 section mapping (269ST -> 186) rests on secondary tax-publisher sources; the bare Act text has not been checked, so this stays provisional until the society''s CA confirms it. The engine tests the day''s total from one person; ''one event'' cannot be known to it.',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'renewal_years',
+        5,
+        NULL,
+        'years',
+        'Registration of a society must be renewed every 5 years (s.3-A, UP Act 52 of 1975 as later amended). Confirmed by the owner; public commentary differs (2 vs 5), so have an advocate confirm against the current UP text.',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'renewal_apply_months',
+        1,
+        NULL,
+        'months',
+        'Renewal application within 1 month of expiry of the registration period (s.3-A).',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'annual_list_days',
+        14,
+        NULL,
+        'days',
+        's.4: list of governing-body members filed with the Registrar within 14 days after the annual general meeting, with certified rules and the previous balance sheet.',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'rule_change_notify_days',
+        30,
+        NULL,
+        'days',
+        's.4-A: change of rules or registered address notified within 30 days, certified by at least 3 governing-body members.',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'member_list_update_months',
+        1,
+        NULL,
+        'months',
+        's.4-B and s.15(2): list and register of members kept and updated within 1 month of any change.',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'name_change_majority_pct',
+        66.67,
+        NULL,
+        '%',
+        's.12-A: change of name needs a two-thirds majority of members at a general meeting called for it.',
+        DATE '1975-01-01'
+    ),
+    (
+        'UP_REG_SOC',
+        'election_dispute_reference_pct',
+        25,
+        NULL,
+        '%',
+        's.25: election disputes go to the prescribed authority on a reference by the Registrar or by at least one-fourth of the members.',
+        DATE '1975-01-01'
+    ) ON CONFLICT DO NOTHING;
 -- <<< END GENERATED
 
 -- ── LAYERED RULE RESOLVER ─────────────────────────────────────────────────────
@@ -21274,7 +22150,7 @@ CREATE TABLE committee_offices (
     evidence_file VARCHAR(255),
     evidence_hash VARCHAR(64),
     user_id INT REFERENCES users (id),
-    term_start DATE NOT NULL DEFAULT fn_today_ist(),
+    term_start DATE NOT NULL DEFAULT fn_today_ist (),
     term_end DATE,
     elected_via_poll_id INT REFERENCES polls (id),
     resolution_ref VARCHAR(255),
@@ -22986,35 +23862,68 @@ CREATE TRIGGER trg_receipts_cash_limit
 -- Receipt / payment hardening (guard receipts, owner payments, officer verification)
 -- ════════════════════════════════════════════════════════════════════════════
 -- A bank reference (UTR / transaction id) can back only one live receipt in a society.
-CREATE UNIQUE INDEX uq_receipts_txn_ref ON receipts (society_id, lower(btrim(transaction_id)))
-    WHERE transaction_id IS NOT NULL AND btrim(transaction_id) <> '' AND status NOT IN ('cancelled', 'rejected');
+CREATE UNIQUE INDEX uq_receipts_txn_ref ON receipts (
+    society_id,
+    lower(btrim (transaction_id))
+)
+WHERE
+    transaction_id IS NOT NULL
+    AND btrim (transaction_id) <> ''
+    AND status NOT IN('cancelled', 'rejected');
 
 -- (G3) a guard hands the cash collected on a shift to the society; the system computes what it expected
 CREATE TABLE cash_handovers (
-    id            SERIAL PRIMARY KEY,
-    society_id    INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    id SERIAL PRIMARY KEY,
+    society_id INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
     guard_user_id INT NOT NULL REFERENCES users (id),
-    shift_date    DATE NOT NULL,
+    shift_date DATE NOT NULL,
     receipts_count INT NOT NULL CHECK (receipts_count >= 0),
     expected_cash NUMERIC(12, 2) NOT NULL CHECK (expected_cash >= 0),
     declared_cash NUMERIC(12, 2) NOT NULL CHECK (declared_cash >= 0),
-    difference    NUMERIC(12, 2) GENERATED ALWAYS AS (declared_cash - expected_cash) STORED,
-    status        VARCHAR(10) NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted', 'accepted', 'disputed')),
-    note          TEXT,
-    submitted_at  TIMESTAMP NOT NULL DEFAULT NOW(),
-    accepted_by   INT REFERENCES users (id),
-    accepted_at   TIMESTAMP,
-    CONSTRAINT uq_cash_handover_shift UNIQUE (society_id, guard_user_id, shift_date)
+    difference NUMERIC(12, 2) GENERATED ALWAYS AS (declared_cash - expected_cash) STORED,
+    status VARCHAR(10) NOT NULL DEFAULT 'submitted' CHECK (
+        status IN (
+            'submitted',
+            'accepted',
+            'disputed'
+        )
+    ),
+    note TEXT,
+    submitted_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    accepted_by INT REFERENCES users (id),
+    accepted_at TIMESTAMP,
+    CONSTRAINT uq_cash_handover_shift UNIQUE (
+        society_id,
+        guard_user_id,
+        shift_date
+    )
 );
+
 CREATE INDEX idx_cash_handovers_society ON cash_handovers (society_id, shift_date);
 
 -- (G3) pending receipts with their age, so a supervisor can see what has waited too long
 CREATE OR REPLACE VIEW v_pending_receipts_aged AS
-SELECT r.id AS receipt_id, r.society_id, r.created_by, r.role, r.entity_id, r.amount, r.mode,
-       r.provisional_no, r.verifier_policy, r.created_at,
-       ROUND(EXTRACT(EPOCH FROM (NOW() - r.created_at)) / 3600.0, 1) AS age_hours
-  FROM receipts r
- WHERE r.status = 'pending';
+SELECT
+    r.id AS receipt_id,
+    r.society_id,
+    r.created_by,
+    r.role,
+    r.entity_id,
+    r.amount,
+    r.mode,
+    r.provisional_no,
+    r.verifier_policy,
+    r.created_at,
+    ROUND(
+        EXTRACT(
+            EPOCH
+            FROM (NOW() - r.created_at)
+        ) / 3600.0,
+        1
+    ) AS age_hours
+FROM receipts r
+WHERE
+    r.status = 'pending';
 
 -- True when the user raising a receipt is, or speaks for, the flat it is paid for: an admin who owns that flat, or an
 -- office-bearer (president .. treasurer) seated for it. Such a receipt cannot be verified by an ordinary admin or accountant.
@@ -23403,7 +24312,6 @@ BEGIN
        AND fn_mc_check_error_for(k.id, p_user_id) IS NULL;
 END;
 $$;
-
 
 -- ---------------------------------------------------------------------------
 -- G-01  A resolution's validity is enforced in the database
@@ -26281,7 +27189,6 @@ VALUES (
         'Central Acts that bind every society whatever its state: Income-tax Act, CGST Act, RERA, labour laws'
     ) ON CONFLICT (code) DO NOTHING;
 
-
 -- ═══════════════════════════════════════════════════════════════════════════════════════════════════════
 -- MAKER / CHECKER (UP_AOA_2010 default). app/security/maker_checker.py is the SPECIFICATION; fn_mc_rules() below is
 -- generated from its RULES and test/test_maker_checker_sql_live.py fails when the two differ. Enforced next to the
@@ -26294,63 +27201,121 @@ VALUES (
 -- A declared absence (leave, illness, travel) lets the deputy stand in: Vice President for the President, Joint
 -- Secretary for the Secretary. A vacant seat counts as absent without any row here.
 CREATE TABLE committee_absences (
-    id             SERIAL PRIMARY KEY,
-    society_id     INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
-    office_code    VARCHAR(30) NOT NULL CHECK (office_code IN ('president', 'vice_president', 'secretary',
-                                                               'joint_secretary', 'treasurer', 'working_committee_member')),
-    start_date     DATE NOT NULL,
-    end_date       DATE,
-    reason         TEXT NOT NULL,
+    id SERIAL PRIMARY KEY,
+    society_id INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    office_code VARCHAR(30) NOT NULL CHECK (
+        office_code IN (
+            'president',
+            'vice_president',
+            'secretary',
+            'joint_secretary',
+            'treasurer',
+            'working_committee_member'
+        )
+    ),
+    start_date DATE NOT NULL,
+    end_date DATE,
+    reason TEXT NOT NULL,
     resolution_ref VARCHAR(255),
-    declared_by    INT REFERENCES users (id),
-    user_id        INT REFERENCES users (id) ON DELETE CASCADE,   -- set for a person's own In-office / Leave switch
-    source         VARCHAR(10) NOT NULL DEFAULT 'declared' CHECK (source IN ('declared', 'self')),
-    created_at     TIMESTAMP NOT NULL DEFAULT NOW(),
-    CONSTRAINT ck_committee_absence_dates CHECK (end_date IS NULL OR end_date >= start_date)
+    declared_by INT REFERENCES users (id),
+    user_id INT REFERENCES users (id) ON DELETE CASCADE, -- set for a person's own In-office / Leave switch
+    source VARCHAR(10) NOT NULL DEFAULT 'declared' CHECK (
+        source IN ('declared', 'self')
+    ),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT ck_committee_absence_dates CHECK (
+        end_date IS NULL
+        OR end_date >= start_date
+    )
 );
-CREATE INDEX idx_committee_absences_lookup ON committee_absences (society_id, office_code, start_date);
+
+CREATE INDEX idx_committee_absences_lookup ON committee_absences (
+    society_id,
+    office_code,
+    start_date
+);
 -- one open self-declared leave per person per office (the avatar-menu switch is idempotent)
-CREATE UNIQUE INDEX uq_committee_absence_self_open ON committee_absences (society_id, office_code, user_id)
-    WHERE source = 'self' AND end_date IS NULL;
+CREATE UNIQUE INDEX uq_committee_absence_self_open ON committee_absences (
+    society_id,
+    office_code,
+    user_id
+)
+WHERE
+    source = 'self'
+    AND end_date IS NULL;
 
 -- A reversal of a receipt or expense is a REQUEST that a checker approves. Nothing is deleted: a confirmed entry is
 -- reversed by a contra journal (kind 'contra'), a pending one is voided (kind 'void').
 CREATE TABLE mc_reversal_requests (
-    id            SERIAL PRIMARY KEY,
-    society_id    INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
-    resource_type VARCHAR(20) NOT NULL CHECK (resource_type IN ('receipts', 'expenses')),
-    resource_id   INT NOT NULL,
-    kind          VARCHAR(10) NOT NULL CHECK (kind IN ('void', 'contra')),
-    reason        TEXT NOT NULL,
-    amount        NUMERIC(15, 2) NOT NULL,
-    maker_class   VARCHAR(20) NOT NULL,
-    requested_by  INT NOT NULL REFERENCES users (id),
-    requested_at  TIMESTAMP NOT NULL DEFAULT NOW(),
-    status        VARCHAR(10) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'executed', 'rejected')),
-    approved_at   TIMESTAMP,
-    executed_at   TIMESTAMP,
-    decided_by    INT REFERENCES users (id),
+    id SERIAL PRIMARY KEY,
+    society_id INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    resource_type VARCHAR(20) NOT NULL CHECK (
+        resource_type IN ('receipts', 'expenses')
+    ),
+    resource_id INT NOT NULL,
+    kind VARCHAR(10) NOT NULL CHECK (kind IN ('void', 'contra')),
+    reason TEXT NOT NULL,
+    amount NUMERIC(15, 2) NOT NULL,
+    maker_class VARCHAR(20) NOT NULL,
+    requested_by INT NOT NULL REFERENCES users (id),
+    requested_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    status VARCHAR(10) NOT NULL DEFAULT 'pending' CHECK (
+        status IN (
+            'pending',
+            'approved',
+            'executed',
+            'rejected'
+        )
+    ),
+    approved_at TIMESTAMP,
+    executed_at TIMESTAMP,
+    decided_by INT REFERENCES users (id),
     decision_note TEXT
 );
+
 CREATE UNIQUE INDEX uq_mc_reversal_open ON mc_reversal_requests (resource_type, resource_id)
-    WHERE status IN ('pending', 'approved');
-CREATE INDEX idx_mc_reversal_society ON mc_reversal_requests (society_id, status, requested_at);
+WHERE
+    status IN ('pending', 'approved');
+
+CREATE INDEX idx_mc_reversal_society ON mc_reversal_requests (
+    society_id,
+    status,
+    requested_at
+);
 
 -- One signature per person per thing. `seat` is the Core seat the signature counts for: the President's login and
 -- the society admin login share one seat, and one person holding two offices signs once.
 CREATE TABLE mc_signoffs (
-    id            SERIAL PRIMARY KEY,
-    society_id    INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
-    resource_type VARCHAR(20) NOT NULL CHECK (resource_type IN ('receipts', 'expenses')),
-    resource_id   INT NOT NULL,
-    action        VARCHAR(10) NOT NULL CHECK (action IN ('create', 'reverse')),
-    request_id    INT REFERENCES mc_reversal_requests (id) ON DELETE CASCADE,
-    user_id       INT NOT NULL REFERENCES users (id),
-    seat          VARCHAR(30) NOT NULL,
-    signed_at     TIMESTAMP NOT NULL DEFAULT NOW()
+    id SERIAL PRIMARY KEY,
+    society_id INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    resource_type VARCHAR(20) NOT NULL CHECK (
+        resource_type IN ('receipts', 'expenses')
+    ),
+    resource_id INT NOT NULL,
+    action VARCHAR(10) NOT NULL CHECK (
+        action IN ('create', 'reverse')
+    ),
+    request_id INT REFERENCES mc_reversal_requests (id) ON DELETE CASCADE,
+    user_id INT NOT NULL REFERENCES users (id),
+    seat VARCHAR(30) NOT NULL,
+    signed_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
-CREATE UNIQUE INDEX uq_mc_signoff_user ON mc_signoffs (resource_type, resource_id, action, user_id, COALESCE(request_id, 0));
-CREATE UNIQUE INDEX uq_mc_signoff_seat ON mc_signoffs (resource_type, resource_id, action, seat, COALESCE(request_id, 0));
+
+CREATE UNIQUE INDEX uq_mc_signoff_user ON mc_signoffs (
+    resource_type,
+    resource_id,
+    action,
+    user_id,
+    COALESCE(request_id, 0)
+);
+
+CREATE UNIQUE INDEX uq_mc_signoff_seat ON mc_signoffs (
+    resource_type,
+    resource_id,
+    action,
+    seat,
+    COALESCE(request_id, 0)
+);
 
 -- The table. Rows: (domain, activity, action, maker_class, checker classes, distinct signees). 0 signees = no checker.
 -- Checker classes: accountant, supervisor, treasurer, secretary, core (any of President / Secretary / Treasurer).
@@ -26510,6 +27475,7 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+
 CREATE TRIGGER trg_doc_signature_absent BEFORE INSERT ON document_signatures
     FOR EACH ROW EXECUTE FUNCTION fn_trg_doc_signature_absent();
 
@@ -26853,16 +27819,27 @@ $$;
 -- Recorded by triggers, so no workflow can skip it. One person doing all three steps for one vendor is flagged
 -- (SOD_CONFLICT); a society that wants the strict rule (any two) passes p_strict.
 CREATE TABLE sod_step_log (
-    id           SERIAL PRIMARY KEY,
-    society_id   INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
-    vendor_id    INT NOT NULL,
-    step         TEXT NOT NULL CHECK (step IN ('vendor_create', 'invoice_approve', 'payment_release')),
+    id SERIAL PRIMARY KEY,
+    society_id INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    vendor_id INT NOT NULL,
+    step TEXT NOT NULL CHECK (
+        step IN (
+            'vendor_create',
+            'invoice_approve',
+            'payment_release'
+        )
+    ),
     subject_type TEXT NOT NULL,
-    subject_id   INT NOT NULL,
-    user_id      INT,
-    recorded_at  TIMESTAMP NOT NULL DEFAULT NOW()
+    subject_id INT NOT NULL,
+    user_id INT,
+    recorded_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
-CREATE INDEX idx_sod_step_log_vendor ON sod_step_log (society_id, vendor_id, user_id);
+
+CREATE INDEX idx_sod_step_log_vendor ON sod_step_log (
+    society_id,
+    vendor_id,
+    user_id
+);
 
 CREATE OR REPLACE FUNCTION fn_sod_record() RETURNS TRIGGER LANGUAGE plpgsql AS $$
 DECLARE v_actor INT; v_vendor INT;
@@ -26893,13 +27870,16 @@ $$;
 
 CREATE TRIGGER trg_sod_vendor_create AFTER INSERT ON vendors
     FOR EACH ROW EXECUTE FUNCTION fn_sod_record();
+
 CREATE TRIGGER trg_sod_invoice_approve AFTER UPDATE OF status ON expenses
     FOR EACH ROW WHEN (NEW.status = 'confirmed' AND OLD.status IS DISTINCT FROM 'confirmed' AND NEW.role = 'vendor'
                        AND NEW.entity_id IS NOT NULL)
     EXECUTE FUNCTION fn_sod_record();
+
 CREATE TRIGGER trg_sod_expense_signature AFTER INSERT ON document_signatures
     FOR EACH ROW WHEN (NEW.subject_kind = 'expense' AND NEW.action IN ('sign', 'approve'))
     EXECUTE FUNCTION fn_sod_record();
+
 CREATE TRIGGER trg_sod_payment_release AFTER UPDATE OF status ON payables
     FOR EACH ROW WHEN (NEW.status = 'verified' AND OLD.status IS DISTINCT FROM 'verified' AND NEW.role = 'vendor'
                        AND NEW.entity_id IS NOT NULL)
@@ -26943,15 +27923,24 @@ $$;
 -- werkzeug hash, which the database cannot do). The gate and the non-financial decision CONSUME a proof newer than 10
 -- minutes for that very subject, so a checker's signature cannot be recorded by calling these functions alone.
 CREATE TABLE mc_signature_proofs (
-    id           SERIAL PRIMARY KEY,
-    society_id   INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
-    user_id      INT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    subject_type TEXT NOT NULL CHECK (subject_type IN ('reversal', 'check')),
-    subject_id   INT NOT NULL,
-    proved_at    TIMESTAMP NOT NULL DEFAULT NOW(),
-    consumed_at  TIMESTAMP
+    id SERIAL PRIMARY KEY,
+    society_id INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    user_id INT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    subject_type TEXT NOT NULL CHECK (
+        subject_type IN ('reversal', 'check')
+    ),
+    subject_id INT NOT NULL,
+    proved_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    consumed_at TIMESTAMP
 );
-CREATE INDEX idx_mc_signature_proofs_open ON mc_signature_proofs (user_id, subject_type, subject_id) WHERE consumed_at IS NULL;
+
+CREATE INDEX idx_mc_signature_proofs_open ON mc_signature_proofs (
+    user_id,
+    subject_type,
+    subject_id
+)
+WHERE
+    consumed_at IS NULL;
 
 CREATE OR REPLACE FUNCTION fn_mc_record_proof(p_society_id INT, p_user INT, p_type TEXT, p_id INT) RETURNS INT
 LANGUAGE sql AS $$
@@ -27095,27 +28084,38 @@ $$;
 -- 'non_financial' rows: Owner / Security / Staff / Vendor -> Supervisor; Supervisor -> Secretary or Core;
 -- Accountant -> Treasurer or Core; Core officer -> two different Core seats.
 CREATE TABLE mc_checks (
-    id            SERIAL PRIMARY KEY,
-    society_id    INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
-    activity      VARCHAR(40) NOT NULL,
-    subject_type  VARCHAR(40),
-    subject_id    VARCHAR(40),
-    summary       TEXT NOT NULL,
-    maker_class   VARCHAR(20) NOT NULL,
-    requested_by  INT NOT NULL REFERENCES users (id),
-    requested_at  TIMESTAMP NOT NULL DEFAULT NOW(),
-    status        VARCHAR(10) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
-    decided_by    INT REFERENCES users (id),
-    decided_at    TIMESTAMP,
+    id SERIAL PRIMARY KEY,
+    society_id INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    activity VARCHAR(40) NOT NULL,
+    subject_type VARCHAR(40),
+    subject_id VARCHAR(40),
+    summary TEXT NOT NULL,
+    maker_class VARCHAR(20) NOT NULL,
+    requested_by INT NOT NULL REFERENCES users (id),
+    requested_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    status VARCHAR(10) NOT NULL DEFAULT 'pending' CHECK (
+        status IN (
+            'pending',
+            'approved',
+            'rejected'
+        )
+    ),
+    decided_by INT REFERENCES users (id),
+    decided_at TIMESTAMP,
     decision_note TEXT
 );
-CREATE INDEX idx_mc_checks_society ON mc_checks (society_id, status, requested_at);
+
+CREATE INDEX idx_mc_checks_society ON mc_checks (
+    society_id,
+    status,
+    requested_at
+);
 
 CREATE TABLE mc_check_signoffs (
-    id        SERIAL PRIMARY KEY,
-    check_id  INT NOT NULL REFERENCES mc_checks (id) ON DELETE CASCADE,
-    user_id   INT NOT NULL REFERENCES users (id),
-    seat      VARCHAR(30) NOT NULL,
+    id SERIAL PRIMARY KEY,
+    check_id INT NOT NULL REFERENCES mc_checks (id) ON DELETE CASCADE,
+    user_id INT NOT NULL REFERENCES users (id),
+    seat VARCHAR(30) NOT NULL,
     signed_at TIMESTAMP NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_mc_check_signoff_user UNIQUE (check_id, user_id),
     CONSTRAINT uq_mc_check_signoff_seat UNIQUE (check_id, seat)
@@ -27254,6 +28254,7 @@ $$;
 CREATE TRIGGER trg_receipts_zz_mc_reversal BEFORE UPDATE OF status ON receipts
     FOR EACH ROW WHEN (NEW.status = 'cancelled' AND OLD.status IS DISTINCT FROM 'cancelled')
     EXECUTE FUNCTION trg_mc_reversal_required();
+
 CREATE TRIGGER trg_expenses_zz_mc_reversal BEFORE UPDATE OF status ON expenses
     FOR EACH ROW WHEN (NEW.status = 'cancelled' AND OLD.status IS DISTINCT FROM 'cancelled')
     EXECUTE FUNCTION trg_mc_reversal_required();

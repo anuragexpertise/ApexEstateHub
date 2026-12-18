@@ -296,6 +296,47 @@ def _officer_may_verify(receipt_id: int) -> bool:
         return False
 
 
+def _route_todo_task(store, task_key, sid):
+    """The navigation state for the screen that COMPLETES a To Do task, or None to fall back to the Task profile.
+
+    Clicking a task should land where the work is done, not on an intermediate summary:
+      receipt:<id>        -> the receipt (evidence + Verify / Reject buttons; money is never posted by a bare row click)
+      dues:<apt>          -> Pay Dues form, pre-filled with the overdue amount
+      handover_day:<date> -> the guard's Hand-over-cash form for that shift
+      reversal:/check:<id>-> Check & Sign form
+      concern:<id>        -> the concern
+      setup:upi           -> Society Profile (Edit)
+    Bill-group verification and accepting a guard's hand-over stay on the Task profile: they post money and the profile
+    shows what is being accepted. fn_todo_tasks only returns tasks THIS user can act on, so an unlisted key gives None.
+    """
+    task = loaders.load_profile("todo_task", task_key, sid)
+    if not task:
+        return None
+    kind, _, ref = str(task_key).partition(":")
+    go = nav_state.navigate_to
+    if kind == "receipt" and ref.isdigit():
+        return go(store, "profile_receipt", "Receipt Details", entity_pk=int(ref))
+    if kind == "dues" and ref.isdigit():
+        rec = loaders.load_profile("apartment", int(ref), sid) or {}
+        prefill = {"entity_id": int(ref), "role": "apartment",
+                   "amount": rec.get("pending_dues") or rec.get("overdue_dues") or task.get("amount"),
+                   "mode": "cash", "particulars": f"Maintenance Payment — {rec.get('flat_number', 'Flat')}"}
+        return go(store, "form_pay_dues_new", "Pay Dues", prefill=prefill, entity_pk=int(ref))
+    if kind == "handover_day":
+        return go(store, "form_cash_handover_new", "Hand Over Cash",
+                  prefill={"shift_date": task.get("ref_id"), "detail": task.get("detail"), "title": task.get("title")},
+                  entity_pk=task.get("ref_id"))
+    if kind in ("reversal", "check") and ref.isdigit():
+        return go(store, "form_check_decide", "Check & Sign",
+                  prefill={"task_key": task_key, "title": task.get("title"), "detail": task.get("detail")},
+                  entity_pk=task_key)
+    if kind == "concern" and ref.isdigit():
+        return go(store, "profile_concern", "Concern Details", entity_pk=int(ref))
+    if kind == "setup" and ref == "upi" and sid:
+        return go(store, "profile_society", "Society Profile", entity_pk=sid)
+    return None
+
+
 def _todo_return(store, auth, ok, msg):
     """After a task's action: leave the task (it is gone once done), show the refreshed To Do list and a toast."""
     invalidate_kpi_cache()
@@ -1016,7 +1057,14 @@ def register_drilldown_callbacks(app):
             singular = to_singular(entity)
             record = loaders.load_profile(singular, pk, sid)
             if not record:
+                if entity == "todo_tasks":
+                    # Done (or taken) by someone else since the list was drawn: refresh instead of a dead click.
+                    return _todo_return(store, auth, False, "This task is no longer waiting for you.")
                 return no_update, no_update, no_update, no_update, no_update
+            if entity == "todo_tasks":
+                _direct = _route_todo_task(store, pk, sid)
+                if _direct is not None:
+                    return _direct, *_render_current(_direct, auth)[:2], {"display": "none"}, no_update
             meta = get_entity_meta().get(entity, {})
             store = nav_state.navigate_to(
                 store,
@@ -2641,6 +2689,11 @@ def register_drilldown_callbacks(app):
         _bm = re.search(r"\[\[back:(\d+)\]\]", msg or "")
         if ok and _bm:
             back_levels = max(1, int(_bm.group(1)))
+            # "[[back:2]]" means form + the profile it was opened from. A To Do task opens its form straight from the
+            # list, so there is no profile in between: going back 2 would overshoot past the list to the dashboard.
+            _stk = (store or {}).get("stack") or []
+            if back_levels > 1 and len(_stk) >= 2 and not str(_stk[-2].get("card_id", "")).startswith("profile_"):
+                back_levels -= 1
         _push_warn = bool(ok and msg and _PUSH_WARN_MARKER in msg)
         if _push_warn:
             msg = msg.replace(_PUSH_WARN_MARKER, "").strip()

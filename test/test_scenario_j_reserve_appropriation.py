@@ -107,7 +107,7 @@ def _seed_surplus_world(patched_db, income=100000.0, expense=40000.0):
          "created_by": 1},
         {"id": 4, "society_id": 1, "acc_id": 633, "amount": expense,
          "entry_side": "Cr", "mode": "cash", "status": "paid",
-         "trx_date": "2025-07-01", "acc_particulars": "Cash paid out",
+         "trx_date": "2025-07-01", "acc_particulars": "Amt out",
          "created_by": 1},
     ])
     # A closeable year has declared opening balances that balance (the export/close gate's `balanced` control
