@@ -44,6 +44,15 @@ def scalar(cur, sql, args=None):
     return Decimal(cur.fetchone()[0])
 
 
+def kpi_for_apartment(cur, kpi_id, apt, soc=SOC):
+    """Owner-portal cards take (society_id, apartment_id), unlike the admin cards that bind society_id only."""
+    from app.dash_apps.pages.card_catalogue import KPI_CARDS
+    card = KPI_CARDS[kpi_id]
+    assert card["params"] == 2
+    cur.execute(card["query"], (soc, apt))
+    return Decimal(cur.fetchone()[0])
+
+
 def a_apartment(cur):
     cur.execute("SELECT id FROM apartments WHERE society_id=%s AND active ORDER BY id LIMIT 1", (SOC,))
     return cur.fetchone()[0]
@@ -54,8 +63,18 @@ def add_receivable(cur, apt, period, amount, paid, due, status):
     cur.execute(
         """INSERT INTO receivables (society_id, entity_id, role, acc_id, description, period_month,
                                     base_amount, amount, paid_amount, due_date, status)
-           VALUES (%s,%s,'apartment',4230,'kpi test',%s,%s,%s,%s,%s,%s)""",
+           VALUES (%s,%s,'apartment',4230,'kpi test',%s,%s,%s,%s,%s,%s)
+           RETURNING id""",
         (SOC, apt, period, amount, amount, paid, due, status))
+    return cur.fetchone()[0]
+
+
+def open_dispute(cur, receivable_id, raised_on="2020-01-15"):
+    """A bill held by an open dispute (task 1.5): not in default, accrues no interest."""
+    cur.execute(
+        """INSERT INTO receivable_disputes (society_id, receivable_id, amount_held, reason, resolution_ref, raised_on)
+           VALUES (%s,%s,100,'owner disputes the charge','GBM/2026/01',%s)""",
+        (SOC, receivable_id, raised_on))
 
 
 # ── Current Balance ────────────────────────────────────────────────
@@ -104,6 +123,41 @@ def test_unverified_claim_is_still_owed(cur):
 def test_overdue_excludes_disputed_bills_like_the_list_it_opens(cur):
     listed = scalar(cur, "SELECT COALESCE(SUM(residual),0) FROM fn_receivables_named(%s,NULL,'overdue')", (SOC,))
     assert kpi(cur, "kpi_receivables_overdue") == listed
+
+
+def test_overdue_card_matches_the_list_with_disputed_and_unverified_bills_present(cur):
+    """The card and the list it opens must agree on live data, not just on a clean seed: an old bill that is
+    disputed, and an old bill whose payment the owner reported but nobody has verified yet. Neither is in default
+    (the list, the apartment list and fn_apartment_overdue_outstanding, which gate pass / NOC hang off, agree)."""
+    apt = a_apartment(cur)
+    before = kpi(cur, "kpi_receivables_overdue")
+    add_receivable(cur, apt, "2020-01-01", 1000, 0, "2020-01-10", "pending")
+    held = add_receivable(cur, apt, "2020-02-01", 400, 0, "2020-02-10", "pending")
+    add_receivable(cur, apt, "2020-03-01", 250, 0, "2020-03-10", "unverified")
+    open_dispute(cur, held)
+    listed = scalar(cur, "SELECT COALESCE(SUM(residual),0) FROM fn_receivables_named(%s,NULL,'overdue')", (SOC,))
+    assert kpi(cur, "kpi_receivables_overdue") == listed == before + 1000
+
+
+def test_unverified_claim_is_owed_but_not_overdue(cur):
+    apt = a_apartment(cur)
+    owed, overdue = kpi(cur, "kpi_receivables_total"), kpi(cur, "kpi_receivables_overdue")
+    add_receivable(cur, apt, "2020-01-01", 1000, 0, "2020-01-10", "unverified")
+    assert kpi(cur, "kpi_receivables_total") == owed + 1000
+    assert kpi(cur, "kpi_receivables_overdue") == overdue
+
+
+# ── Owner portal ───────────────────────────────────────────────────
+def test_owner_overdue_leaves_out_a_disputed_bill_and_matches_the_gate_pass_helper(cur):
+    """An owner must not be shown an overdue figure for a bill the society itself holds under dispute."""
+    apt = a_apartment(cur)
+    before = kpi_for_apartment(cur, "kpi_my_overdue_dues", apt)
+    rid = add_receivable(cur, apt, "2020-01-01", 1000, 0, "2020-01-10", "pending")
+    assert kpi_for_apartment(cur, "kpi_my_overdue_dues", apt) == before + 1000
+    open_dispute(cur, rid)
+    got = kpi_for_apartment(cur, "kpi_my_overdue_dues", apt)
+    assert got == before
+    assert got == scalar(cur, "SELECT fn_apartment_overdue_outstanding(%s)", (apt,))
 
 
 def test_receivables_this_month_is_bounded_and_net_of_part_payment(cur):

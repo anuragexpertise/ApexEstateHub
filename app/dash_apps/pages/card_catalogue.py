@@ -92,11 +92,14 @@ KPI_CARDS = {
 
     "kpi_receivables_overdue": {
         "query": """
-            -- A bill held by an open dispute is not in default (task 1.5): same rule as the Overdue list
-            -- (fn_receivables_named) and fn_apartments_list, so the card and the list it opens agree.
+            -- Same rule as the Overdue list (fn_receivables_named), fn_apartments_list and
+            -- fn_apartment_overdue_outstanding (what gate pass / NOC hang off), so the card and the list it opens agree:
+            --  * a bill held by an open dispute is not in default (task 1.5);
+            --  * an 'unverified' bill is still OWED (see Total Receivables) but is not OVERDUE: the owner has reported
+            --    paying and nobody has verified it yet, so it is not counted as a default while that claim is pending.
             SELECT COALESCE(SUM(r.amount - r.paid_amount), 0) AS v
             FROM receivables r
-            WHERE r.society_id=%s AND r.status IN ('pending','partial','unverified')
+            WHERE r.society_id=%s AND r.status IN ('pending','partial')
               AND r.due_date < CURRENT_DATE
               AND NOT fn_receivable_disputed_asof(r.id, CURRENT_DATE)
         """,
@@ -841,10 +844,13 @@ KPI_CARDS = {
 
     "kpi_my_overdue_dues": {
         "query": """
-            SELECT COALESCE(SUM(amount - paid_amount), 0) AS v
-            FROM receivables
-            WHERE society_id=%s AND entity_id=%s AND role='apartment'
-              AND status IN ('pending','partial') AND due_date<CURRENT_DATE
+            -- A bill the society holds under an open dispute is not in default (task 1.5): the owner is shown the same
+            -- figure the admin's Overdue list and fn_apartment_overdue_outstanding (gate pass / NOC) use for them.
+            SELECT COALESCE(SUM(r.amount - r.paid_amount), 0) AS v
+            FROM receivables r
+            WHERE r.society_id=%s AND r.entity_id=%s AND r.role='apartment'
+              AND r.status IN ('pending','partial') AND r.due_date<CURRENT_DATE
+              AND NOT fn_receivable_disputed_asof(r.id, CURRENT_DATE)
         """,
         "params": 2, "format": "currency",
         "icon": "fa-exclamation-circle", "color": "#de5c52",

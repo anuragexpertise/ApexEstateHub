@@ -423,13 +423,9 @@ def register_card_catalogue_callbacks(app):
                         "AND status IN ('pending','partial')"),
                         (sid, apt_id),
                     ),
-                    "kpi_my_overdue_dues": (
-                        ("SELECT COALESCE(SUM(amount - paid_amount), 0) AS v "
-                        "FROM receivables "
-                        "WHERE society_id=%s AND entity_id=%s AND role='apartment' "
-                        "AND status IN ('pending','partial') AND due_date<CURRENT_DATE"),
-                        (sid, apt_id),
-                    ),
+                    # Same SQL as the card (one source of truth): a hand-copied twin of it here is what let the owner
+                    # portal keep counting disputed bills as overdue after the admin card stopped.
+                    "kpi_my_overdue_dues": (KPI_CARDS["kpi_my_overdue_dues"]["query"], (sid, apt_id)),
                     "kpi_receipts_month": (
                         ("SELECT COALESCE(SUM(amount),0)::NUMERIC AS v FROM receipts "
                         "WHERE entity_id=%s AND role='apartment' AND status='confirmed' "
