@@ -451,8 +451,10 @@ KNOWN_DIVERGENCES = (
     "The password itself is verified by the application (werkzeug hash); the database cannot check it. What the database "
     "now enforces is that a signature needs a fresh, one-use proof recorded for that checker and subject. Anyone who "
     "can run arbitrary SQL as the application role can still write a proof.",
-    "The SoD rule is per vendor chain: enrolment, bill approval (expense confirmed) and payment release (payable "
-    "verified). Steps taken outside those three tables (e.g. an approval-ladder signature) are not logged.",
+    "The SoD rule is per vendor chain: enrolment, bill approval (expense confirmed, or signed on the above-threshold "
+    "approval ladder) and payment release (payable verified). The log covers vendor bills and payments only: an "
+    "expense that is not for a vendor (salary, utility) has no chain, and an approval given outside those tables, "
+    "such as a Managing Committee resolution reference, is not logged.",
     "DELIBERATE: a committee poll counts one vote per FLAT, so two members from one flat share a vote (the voter is warned of \
 a possible conflict of interest), and the society's admin login can see such a poll but cannot vote in it.",
     "DELIBERATE: a Vice-President / Joint Secretary acting for a principal on leave does not get the Admin-first landing \

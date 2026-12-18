@@ -1,4 +1,3 @@
-import json
 import logging
 
 from dash import Input, Output, State, html, no_update
@@ -112,7 +111,37 @@ def _denied_alert():
     ], className="alert alert-danger mt-2")
 
 
+def normalise_vote_basis(open_to, vote_basis):
+    """(vote_basis, error) for a NEW poll. WC (committee) is always one vote per flat; a GBM poll (GBM ALL, GBM No Due)
+    is counted by undivided interest (the default) or flat area, and by nothing else from this screen."""
+    from app.dash_apps.pages.poll_page import GBM_VOTE_BASES
+    if (open_to or "no_dues") == "committee":
+        return "apartment", None
+    if not vote_basis or vote_basis == "apartment":
+        return "undivided_interest", None            # the screen's default; the old one-vote default is not offered for GBM
+    if vote_basis not in GBM_VOTE_BASES:
+        return None, "A GBM poll is counted by undivided interest or by flat area."
+    return vote_basis, None
+
+
 def register_poll_callbacks(app):
+
+    @app.callback(
+        Output("poll-vote-basis", "options"),
+        Output("poll-vote-basis", "value"),
+        Input("poll-open-to", "value"),
+        State("poll-vote-basis", "value"),
+        State("poll-edit-id", "value"),
+        prevent_initial_call=True,
+    )
+    @require_session
+    def vote_basis_follows_kind(open_to, current, poll_id):
+        """GBM ALL / GBM No Due offer the undivided-interest / area toggle; WC is locked to one vote per flat."""
+        from app.dash_apps.pages.poll_page import vote_basis_choices
+        if poll_id:                                    # an existing poll's basis never changes
+            return no_update, no_update
+        options, value, _locked = vote_basis_choices(open_to, current)
+        return options, value
 
     @app.callback(
         Output("poll-extra-choices", "style"),
@@ -141,13 +170,12 @@ def register_poll_callbacks(app):
         State("poll-ends-at", "value"),
         State("poll-open-to", "value"),
         State("poll-vote-basis", "value"),
-        State("poll-custom-weights", "value"),
         State("auth-store", "data"),
         prevent_initial_call=True,
     )
     @require_session
     def save_poll(n_clicks, poll_id, title, description, choice_count,
-                  c1, c2, c3, c4, c5, ends_at, open_to, vote_basis, custom_weights, auth_data):
+                  c1, c2, c3, c4, c5, ends_at, open_to, vote_basis, auth_data):
         """Handles both Create Poll (poll_id empty) and Edit Poll
         (poll_id set — the hidden field from poll_page.poll_form)."""
         _user_id, society_id, auth_error = _require_auth(auth_data, required_role="admin")
@@ -228,14 +256,9 @@ def register_poll_callbacks(app):
                     f"Poll '{title}' updated successfully.",
                 ], className="alert alert-success mt-2")
 
-            weights = None
-            if (vote_basis or "apartment") == "custom":
-                # Parsed BEFORE the poll exists, so a bad weight list never leaves a half-made poll behind.
-                flats = db._execute("SELECT id, flat_number FROM apartments WHERE society_id = %s AND active",
-                                    (society_id,), fetch_all=True) or []
-                weights, werr = parse_custom_weights(custom_weights, {f["flat_number"]: f["id"] for f in flats})
-                if werr:
-                    return html.Div(werr, className="alert alert-warning mt-2")
+            vote_basis, basis_err = normalise_vote_basis(open_to, vote_basis)
+            if basis_err:
+                return html.Div(basis_err, className="alert alert-warning mt-2")
 
             result = db._execute(
                 "SELECT fn_create_poll(%s::INT, %s::VARCHAR(200), %s::TEXT, "
@@ -247,9 +270,6 @@ def register_poll_callbacks(app):
                 fetch_one=True
             )
             new_poll_id = result["poll_id"] if result else None
-            if weights is not None and new_poll_id:
-                db._execute("SELECT fn_set_poll_weights(%s::INT, %s::INT, %s::JSONB) AS n",
-                            (new_poll_id, society_id, json.dumps(weights)), fetch_one=True)
             audit_event("poll.create", "poll", new_poll_id,
                         after={"title": title, "choice_count": choice_count,
                                "open_to": open_to or "no_dues", "ends_at": ends_at},

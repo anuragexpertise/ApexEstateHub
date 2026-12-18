@@ -26847,7 +26847,8 @@ $$;
 --     one cancelling UPDATE through. A stale request (older than 7 days) is flagged for the Core.
 -- ── Segregation of duties: who did which step of a vendor's procure-to-pay chain ─────────────────────────────────────
 -- vendor_create   = the vendor was enrolled (actor: app.actor_id of the session)
--- invoice_approve = a bill for the vendor was confirmed (expenses.status -> 'confirmed', actor: confirmed_by)
+-- invoice_approve = a bill for the vendor was confirmed (expenses.status -> 'confirmed', actor: confirmed_by) or signed
+--                   on the above-threshold approval ladder (document_signatures, kind 'expense', actor: the signer)
 -- payment_release = a payment to the vendor was verified / released (payables.status -> 'verified', actor: confirmed_by)
 -- Recorded by triggers, so no workflow can skip it. One person doing all three steps for one vendor is flagged
 -- (SOD_CONFLICT); a society that wants the strict rule (any two) passes p_strict.
@@ -26864,7 +26865,7 @@ CREATE TABLE sod_step_log (
 CREATE INDEX idx_sod_step_log_vendor ON sod_step_log (society_id, vendor_id, user_id);
 
 CREATE OR REPLACE FUNCTION fn_sod_record() RETURNS TRIGGER LANGUAGE plpgsql AS $$
-DECLARE v_actor INT;
+DECLARE v_actor INT; v_vendor INT;
 BEGIN
     IF TG_TABLE_NAME = 'vendors' THEN
         v_actor := NULLIF(current_setting('app.actor_id', TRUE), '')::INT;
@@ -26873,6 +26874,15 @@ BEGIN
     ELSIF TG_TABLE_NAME = 'expenses' THEN
         INSERT INTO sod_step_log (society_id, vendor_id, step, subject_type, subject_id, user_id)
         VALUES (NEW.society_id, NEW.entity_id, 'invoice_approve', 'expenses', NEW.id, NEW.confirmed_by);
+    ELSIF TG_TABLE_NAME = 'document_signatures' THEN
+        -- an above-threshold expense's approval-ladder signature (document_signing kind 'expense') is a bill approval too;
+        -- it counts for a vendor's bill only
+        SELECT e.entity_id INTO v_vendor FROM expenses e
+         WHERE e.id = NEW.subject_id AND e.society_id = NEW.society_id AND e.role = 'vendor' AND e.entity_id IS NOT NULL;
+        IF v_vendor IS NOT NULL THEN
+            INSERT INTO sod_step_log (society_id, vendor_id, step, subject_type, subject_id, user_id)
+            VALUES (NEW.society_id, v_vendor, 'invoice_approve', 'expense_signature', NEW.subject_id, NEW.user_id);
+        END IF;
     ELSIF TG_TABLE_NAME = 'payables' THEN
         INSERT INTO sod_step_log (society_id, vendor_id, step, subject_type, subject_id, user_id)
         VALUES (NEW.society_id, NEW.entity_id, 'payment_release', 'payables', NEW.id, NEW.confirmed_by);
@@ -26886,6 +26896,9 @@ CREATE TRIGGER trg_sod_vendor_create AFTER INSERT ON vendors
 CREATE TRIGGER trg_sod_invoice_approve AFTER UPDATE OF status ON expenses
     FOR EACH ROW WHEN (NEW.status = 'confirmed' AND OLD.status IS DISTINCT FROM 'confirmed' AND NEW.role = 'vendor'
                        AND NEW.entity_id IS NOT NULL)
+    EXECUTE FUNCTION fn_sod_record();
+CREATE TRIGGER trg_sod_expense_signature AFTER INSERT ON document_signatures
+    FOR EACH ROW WHEN (NEW.subject_kind = 'expense' AND NEW.action IN ('sign', 'approve'))
     EXECUTE FUNCTION fn_sod_record();
 CREATE TRIGGER trg_sod_payment_release AFTER UPDATE OF status ON payables
     FOR EACH ROW WHEN (NEW.status = 'verified' AND OLD.status IS DISTINCT FROM 'verified' AND NEW.role = 'vendor'

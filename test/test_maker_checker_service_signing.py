@@ -70,10 +70,17 @@ def test_refusing_a_check_needs_no_password(monkeypatch):
     assert not any("fn_mc_record_proof" in q for q in db.sent)
 
 
-def test_known_divergences_is_the_honest_short_list():
+def test_known_divergences_lists_exactly_the_open_points():
+    """Seven entries, one per open point. Adding or removing one is a deliberate change to this test."""
     from app.security import maker_checker as mc
-    text = " ".join(mc.KNOWN_DIVERGENCES)
-    assert "SoD" in text and "password" in text and "concern closure" in text
+    entries = mc.KNOWN_DIVERGENCES
+    assert len(entries) == 7
+    keywords = ("concern closure", "own approval rules", "password", "SoD rule", "one vote per FLAT",
+                "Vice-President / Joint Secretary", "In office / On leave")
+    for keyword, entry in zip(keywords, entries):
+        assert keyword in " ".join(entry.split()), (keyword, entry[:60])
+    sod = entries[3]
+    assert "approval ladder" in sod and "payment release" in sod       # the ladder step is now logged, not listed as a gap
 
 
 def test_leave_switch_passes_the_state_to_the_database_and_reports_it():

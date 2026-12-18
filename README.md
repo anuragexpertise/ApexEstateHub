@@ -1345,6 +1345,10 @@ If the primary checker's role is not filled (no Accountant, no Supervisor) the s
     concern asks for one (`loaders.close_concern`).
   - **Committee-only polls** (`polls.open_to = 'committee'`): enforced when voting and counting, hidden from non-members
     (`fn_poll_visible_to`), one vote per flat.
+  - **Poll kinds and weighting** (`polls.open_to` / `polls.vote_basis`, stored values unchanged): GBM ALL (`all_members`) and GBM No Due
+    (`no_dues`) are counted by a toggle, **undivided interest %** (default, UP_AOA_2010 bye-law 8) or **flat area**; WC (`committee`) is
+    always one vote per flat and has no toggle. The create screen offers only those two weights for a GBM poll; older polls keep and show
+    their stored basis.
   - **Admin-first landing**: a Core officer lands on the Admin portal (`portals.preferred_portal`); a stated Owner choice is honoured.
   - **Segregation of duties**: vendor enrolment, bill approval and payment release are logged by triggers (`sod_step_log`); one
     person doing all three is flagged `SOD_CONFLICT`.
@@ -1353,7 +1357,8 @@ If the primary checker's role is not filled (no Accountant, no Supervisor) the s
   - Only concern closure asks for a non-financial check; notices, rule changes and the like are not wired in yet (engine ready).
   - Payables, fund withdrawals, asset / deposit disposals and event tickets keep their own approval rules on purpose.
   - The password is checked by the application; the database only enforces that a fresh one-use proof exists.
-  - SoD covers the three vendor steps only; other steps (e.g. an approval-ladder signature) are not logged.
+  - SoD covers a vendor's bills and payments only (enrolment, bill confirmed or signed on the approval ladder, payment verified);
+    expenses that are not for a vendor have no chain.
   - **Deliberate:** a committee poll gives one vote per flat (two members from one flat share a vote and the voter sees a
     conflict-of-interest warning); the admin login can see such a poll but not vote; a deputy (Vice-President / Joint Secretary)
     standing in for a principal does not get the Admin-first landing.

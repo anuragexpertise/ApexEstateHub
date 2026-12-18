@@ -43,6 +43,31 @@ so they were dead code kept alive only by poll_callbacks.py's now-also
 """
 
 
+# How a poll's votes are counted. Only a General Body Meeting poll (GBM ALL / GBM No Due) is weighted, and under
+# UP_AOA_2010 it is weighted by each flat's undivided interest (bye-law 8) or, if the society chooses, by flat area.
+# A Working Committee (WC) poll is always one vote per flat. The stored values are unchanged.
+VOTE_BASIS_LABELS = {
+    "undivided_interest": "Undivided interest % (UP_AOA_2010 bye-law 8)",
+    "area": "Flat area (frozen when the poll is created)",
+    "apartment": "One vote per flat",
+    "custom": "Weights entered per flat (older polls)",
+}
+GBM_VOTE_BASES = ("undivided_interest", "area")
+
+
+def vote_basis_choices(open_to, current=None):
+    """(options, value, locked) for the 'Votes counted by' toggle of a poll of kind `open_to`.
+
+    WC: one vote per flat, locked. GBM ALL / GBM No Due: undivided interest (default) or area. A stored value outside
+    the toggle (an older one-vote-per-flat or custom-weight GBM poll) is shown as it is, so it can still be read."""
+    if open_to == "committee":
+        return [{"label": VOTE_BASIS_LABELS["apartment"], "value": "apartment"}], "apartment", True
+    options = [{"label": VOTE_BASIS_LABELS[v], "value": v} for v in GBM_VOTE_BASES]
+    if current and current not in GBM_VOTE_BASES and current in VOTE_BASIS_LABELS:
+        return [{"label": VOTE_BASIS_LABELS[current], "value": current}], current, True
+    return options, (current if current in GBM_VOTE_BASES else "undivided_interest"), False
+
+
 def poll_form(sid=None, user_id=None, role=None, prefill: dict | None = None):
     """Shared Create/Edit Poll form.
 
@@ -54,6 +79,9 @@ def poll_form(sid=None, user_id=None, role=None, prefill: dict | None = None):
     prefill = prefill or {}
     is_edit = bool(prefill.get("id"))
     choice_count = prefill.get("choice_count") or 2
+    _vb_options, _vb_value, _vb_locked = vote_basis_choices(prefill.get("open_to") or "no_dues", prefill.get("vote_basis"))
+    if prefill or _vb_locked:                      # an existing poll's basis is fixed; a WC poll has no choice
+        _vb_options = [dict(o, disabled=True) for o in _vb_options]
 
     return html.Div([
         html.H4("Edit Poll" if is_edit else "Create New Poll",
@@ -104,30 +132,17 @@ def poll_form(sid=None, user_id=None, role=None, prefill: dict | None = None):
                     ),
                 ], width=4, className="mb-3"),
                 dbc.Col([
-                    dbc.Label("Vote counted as", html_for="poll-vote-basis"),
-                    dcc.Dropdown(
+                    dbc.Label("Votes counted by", html_for="poll-vote-basis"),
+                    dbc.RadioItems(
                         id="poll-vote-basis",
-                        options=[
-                            {"label": "One vote per flat (advisory)", "value": "apartment"},
-                            {"label": "Weighted by undivided interest (bye-law 8)", "value": "undivided_interest"},
-                            {"label": "Weighted by flat area (frozen when the poll is created)", "value": "area"},
-                            {"label": "Weighted by weights I enter, per flat", "value": "custom"},
-                        ],
-                        value=prefill.get("vote_basis") or "apartment",
-                        clearable=False,
-                        disabled=bool(prefill),   # fixed once the poll exists: changing it would change how cast votes count
+                        options=_vb_options, value=_vb_value, inline=False,
+                        # fixed once the poll exists: changing it would change how cast votes count
+                        inputClassName="me-1", style={"fontSize": "13px"},
                     ),
-                    dbc.FormText("Every flat has exactly one vote, shared by all its family members; this only sets how much that vote weighs. "
+                    dbc.FormText("Every flat has exactly one vote, shared by all its family members; this only sets how much "
+                                 "that vote weighs, and only for a GBM poll. A WC poll is always one vote per flat. "
                                  "An online poll is not a General Body resolution (bye-law 10: votes are cast in person)."),
                 ], width=4, className="mb-3"),
-            ]),
-            dbc.Row([
-                dbc.Col([
-                    dbc.Label("Custom weights (only for 'weights I enter')", html_for="poll-custom-weights"),
-                    dbc.Textarea(id="poll-custom-weights", placeholder="One line per flat, e.g.\nA-101=2\nA-201=1.5\n(every active flat needs a weight)",
-                                 rows=4, disabled=bool(prefill)),
-                    dbc.FormText("Weights are scaled to add up to 100 and cannot change once the poll exists."),
-                ], width=8, className="mb-3"),
             ]),
             dbc.Row([
                 dbc.Col([
