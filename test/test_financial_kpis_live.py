@@ -211,16 +211,51 @@ def test_apts_with_dues_ties_to_the_list_it_opens(cur):
     assert kpi(cur, "kpi_apartments_no_dues") == cleared
 
 
-def test_unverified_claim_does_not_change_noc_eligibility(cur):
-    # Cards show the claim as owed, but the NOC flag keeps its old rule (pending/partial only).
+def test_unverified_claim_blocks_noc_everywhere(cur):
+    # Owed-but-unconfirmed money blocks a NOC: the check, the standing resolver, the list flag and the view all agree.
     apt = a_clear_apartment(cur)
-    add_receivable(cur, apt, "2020-01-01", 1000, 0, "2020-01-10", "unverified")
-    cur.execute("SELECT pending_dues, noc_eligible FROM fn_apartments_list(%s, NULL, NULL) WHERE id=%s", (SOC, apt))
-    pending, noc = cur.fetchone()
-    assert pending == 1000
-    assert noc is True
     cur.execute("SELECT eligible FROM fn_check_noc_eligibility(%s)", (apt,))
     assert cur.fetchone()[0] is True
+    add_receivable(cur, apt, "2020-01-01", 1000, 0, "2020-01-10", "unverified")
+
+    cur.execute("SELECT eligible, reason, outstanding FROM fn_check_noc_eligibility(%s)", (apt,))
+    eligible, reason, outstanding = cur.fetchone()
+    assert eligible is False
+    assert outstanding == 1000
+    assert "1000" in reason and "not yet verified" in reason
+
+    cur.execute("SELECT noc_eligible, pending_dues FROM fn_apartments_list(%s, NULL, NULL) WHERE id=%s", (SOC, apt))
+    assert cur.fetchone() == (False, 1000)
+    cur.execute("SELECT noc_eligible, pending_dues FROM v_apartment_dues WHERE apartment_id=%s", (apt,))
+    assert cur.fetchone() == (False, 1000)
+    cur.execute("SELECT noc_blocked FROM fn_get_standing(%s,%s,CURRENT_DATE)", (SOC, apt))
+    assert cur.fetchone()[0] is True
+    assert scalar(cur, "SELECT fn_apartment_outstanding(%s)", (apt,)) == 1000
+    assert scalar(cur, "SELECT receivables_outstanding FROM fn_apartment_dues_position(%s)", (apt,)) == 1000
+
+
+def test_unverified_claim_is_owed_but_not_overdue_or_a_default(cur):
+    # Reported-paid-awaiting-verification must not cost the owner the gate pass, a vote, candidacy or trigger s.22.
+    apt = a_clear_apartment(cur)
+    add_receivable(cur, apt, "2020-01-01", 1000, 0, "2020-01-10", "unverified")     # long past its due date
+    cur.execute("SELECT dues_overdue, arrears_bye_law7, ineligible_vote, ineligible_stand, s22_blocked, dues_outstanding"
+                " FROM fn_get_standing(%s,%s,CURRENT_DATE)", (SOC, apt))
+    overdue, arrears, no_vote, no_stand, s22_blocked, confirmed = cur.fetchone()
+    assert (overdue, arrears, confirmed) == (0, 0, 0)
+    assert no_vote is False and no_stand is False
+    assert s22_blocked is True                       # no confirmed default, so no service cut-off
+    cur.execute("SELECT gate_pass, overdue_dues FROM fn_apartments_list(%s, NULL, NULL) WHERE id=%s", (SOC, apt))
+    assert cur.fetchone() == (True, 0)
+    assert scalar(cur, "SELECT fn_apartment_overdue_outstanding(%s)", (apt,)) == 0
+
+
+def test_confirmed_dues_still_block_noc_with_the_old_message(cur):
+    apt = a_clear_apartment(cur)
+    add_receivable(cur, apt, "2020-01-01", 1000, 0, "2020-01-10", "pending")
+    cur.execute("SELECT eligible, reason, outstanding FROM fn_check_noc_eligibility(%s)", (apt,))
+    eligible, reason, outstanding = cur.fetchone()
+    assert eligible is False and outstanding == 1000
+    assert "not yet verified" not in reason
 
 
 def test_my_pending_dues_counts_unverified_and_ties_to_its_drilldown(cur):

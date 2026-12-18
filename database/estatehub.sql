@@ -4720,12 +4720,15 @@ $$;
 -- SECTION 3: APARTMENT HELPER FUNCTIONS (used by trigger + gate pass + NOC)
 -- ════════════════════════════════════════════════════════════════
 
+-- Everything the flat still owes, INCLUDING 'unverified' (the owner reported a payment nobody has confirmed yet: nothing
+-- is posted until fn_verify_*, so it is still a debtor balance). Drives the NOC check and the deactivation guard.
+-- It is owed but NOT overdue: fn_apartment_overdue_outstanding (gate pass) deliberately stays pending/partial.
 CREATE OR REPLACE FUNCTION fn_apartment_outstanding(p_apartment_id INT)
 RETURNS NUMERIC(15,2) LANGUAGE SQL STABLE AS $$
     SELECT COALESCE(SUM(amount - paid_amount), 0)::NUMERIC(15,2)
     FROM receivables r
     WHERE r.entity_id = p_apartment_id AND r.role = 'apartment'
-      AND r.status IN ('pending','partial');
+      AND r.status IN ('pending','partial','unverified');
 $$;
 
 CREATE OR REPLACE FUNCTION fn_apartment_overdue_outstanding(p_apartment_id INT)
@@ -5043,20 +5046,27 @@ $$;
 CREATE OR REPLACE FUNCTION fn_check_noc_eligibility(p_apartment_id INT)
 RETURNS TABLE(eligible BOOLEAN, reason TEXT, outstanding NUMERIC(15,2))
 LANGUAGE plpgsql STABLE AS $$
-DECLARE v_standing RECORD;
+DECLARE v_standing RECORD; v_dues NUMERIC(15,2); v_unverified NUMERIC(15,2);
 BEGIN
     SELECT * INTO v_standing FROM fn_get_standing(
         (SELECT society_id FROM apartments WHERE id = p_apartment_id),
         p_apartment_id,
         CURRENT_DATE
     );
+    -- What the flat owes for NOC purposes = pending + partial + unverified (same figure fn_get_standing.noc_blocked
+    -- tests). An unverified claim is a payment the owner reported that nobody has confirmed yet: still owed.
+    v_dues := fn_apartment_outstanding(p_apartment_id);
+    SELECT COALESCE(SUM(r.amount - r.paid_amount), 0) INTO v_unverified
+      FROM receivables r WHERE r.entity_id = p_apartment_id AND r.role = 'apartment' AND r.status = 'unverified';
     IF v_standing.noc_blocked THEN
         RETURN QUERY SELECT FALSE,
             ('NOC blocked: ' || 
-             CASE WHEN v_standing.dues_outstanding > 0 THEN 'outstanding dues Rs.' || v_standing.dues_outstanding ELSE '' END ||
-             CASE WHEN v_standing.dues_outstanding > 0 AND v_standing.loan_outstanding > 0 THEN '; ' ELSE '' END ||
+             CASE WHEN v_dues > 0 THEN 'outstanding dues Rs.' || v_dues ||
+                  CASE WHEN v_unverified > 0 THEN ' (incl. Rs.' || v_unverified || ' reported paid but not yet verified)' ELSE '' END
+                  ELSE '' END ||
+             CASE WHEN v_dues > 0 AND v_standing.loan_outstanding > 0 THEN '; ' ELSE '' END ||
              CASE WHEN v_standing.loan_outstanding > 0 THEN 'outstanding owner loan Rs.' || v_standing.loan_outstanding ELSE '' END)::TEXT,
-            (v_standing.dues_outstanding + v_standing.loan_outstanding)::NUMERIC(15,2);
+            (v_dues + v_standing.loan_outstanding)::NUMERIC(15,2);
     ELSE
         RETURN QUERY SELECT TRUE, 'No outstanding dues — eligible for NOC'::TEXT, 0::NUMERIC(15,2);
     END IF;
@@ -10709,11 +10719,9 @@ BEGIN
     WITH dues AS (
         SELECT entity_id AS apt_id,
             -- pending_dues = everything still owed, including 'unverified' (reported by the owner, not yet confirmed).
-            -- It drives the dues cards / has_dues filter, so those agree with Total Receivables.
+            -- It drives the dues cards, the has_dues filter AND noc_eligible, so all agree with Total Receivables and
+            -- with fn_check_noc_eligibility / fn_get_standing.noc_blocked (an unverified claim blocks a NOC).
             COALESCE(SUM(amount - paid_amount) FILTER (WHERE status IN ('pending','partial','unverified')), 0)::NUMERIC(15,2) AS pending_dues,
-            -- confirmed_dues = pending/partial only: the rule behind noc_eligible, unchanged (NOC is decided by
-            -- fn_check_noc_eligibility / fn_get_standing, which this list must not contradict).
-            COALESCE(SUM(amount - paid_amount) FILTER (WHERE status IN ('pending','partial')), 0)::NUMERIC(15,2) AS confirmed_dues,
             COALESCE(SUM(amount - paid_amount) FILTER (WHERE status IN ('pending','partial') AND due_date < CURRENT_DATE AND NOT fn_receivable_disputed_asof(r.id, CURRENT_DATE)), 0)::NUMERIC(15,2) AS overdue_dues
         FROM receivables r WHERE r.society_id = p_society_id AND r.role = 'apartment'
         GROUP BY entity_id
@@ -10723,7 +10731,7 @@ BEGIN
            a.apartment_size::INT, a.active::BOOLEAN, a.society_id::INT,
            COALESCE(d.pending_dues, 0)::NUMERIC(15,2), COALESCE(d.overdue_dues, 0)::NUMERIC(15,2),
            (COALESCE(d.overdue_dues, 0) <= 0)::BOOLEAN,
-           (COALESCE(d.confirmed_dues, 0) <= 0)::BOOLEAN
+           (COALESCE(d.pending_dues, 0) <= 0)::BOOLEAN
     FROM apartments a LEFT JOIN dues d ON d.apt_id = a.id
     WHERE a.society_id = p_society_id
       AND (p_search IS NULL OR a.flat_number ILIKE '%'||p_search||'%' OR a.owner_name ILIKE '%'||p_search||'%')
@@ -15816,7 +15824,7 @@ SELECT
     COALESCE(
         SUM(r.amount - r.paid_amount) FILTER (
             WHERE
-                r.status IN ('pending', 'partial')
+                r.status IN ('pending', 'partial', 'unverified')   -- an unverified claim still blocks a NOC
         ),
         0
     ) <= 0 AS noc_eligible
@@ -19638,7 +19646,7 @@ $$;
 --   owner_loan_blocks_nodues    1  an outstanding loan blocks ISSUING a No Dues Certificate
 --   owner_loan_counts_bye_law7  0  an overdue loan balance counts as arrears for bye-law 7 (opt-in)
 --   owner_loan_counts_s22       0  an overdue loan balance counts toward the s.22 "dues remain" test
--- fn_apartment_outstanding is deliberately untouched (it also drives NOC and the deactivation guard).
+-- fn_apartment_outstanding counts pending + partial + unverified (it also drives NOC and the deactivation guard).
 -- owner_loans.due_date / owner_loans_due_after_loan are declared inline on the
 -- table itself (see the owner_loans CREATE TABLE earlier in this file).
 -- ═══════════════════════════════════════════════════════════════════════════════
@@ -19662,7 +19670,7 @@ RETURNS TABLE (receivables_outstanding NUMERIC, loan_outstanding NUMERIC, loan_o
 LANGUAGE sql STABLE AS $$
     WITH rec AS (
         SELECT COALESCE(SUM(r.amount - r.paid_amount), 0) AS v FROM receivables r
-         WHERE r.entity_id = p_apartment_id AND r.role = 'apartment' AND r.status IN ('pending', 'partial')
+         WHERE r.entity_id = p_apartment_id AND r.role = 'apartment' AND r.status IN ('pending', 'partial', 'unverified')
     ), ln AS (
         SELECT COALESCE(SUM(l.principal - l.repaid_amount), 0) AS o,
                COALESCE(SUM(l.principal - l.repaid_amount) FILTER (WHERE l.due_date IS NOT NULL AND l.due_date < p_asof), 0) AS od,
@@ -19837,9 +19845,9 @@ BEGIN
     -- (fn_check_noc_eligibility); by default only an owner loan blocks, as documented in the README and tested in
     -- test_owner_loan_dues_live.py. A society resolution may widen this to ordinary dues too (policy
     -- nodues_blocks_on = 'dues_and_loans'). (fn_get_standing.noc_blocked always counts receivables.)
-    IF COALESCE(v_standing.dues_outstanding, 0) > 0 AND fn_society_policy(t.society_id, 'nodues_blocks_on', p_asof) = 'dues_and_loans' THEN
-        can_issue := FALSE;
-        reason := format('dues of %s are still outstanding on this flat; recover them first, or record the certificate as refused', v_standing.dues_outstanding);
+    IF fn_apartment_outstanding(t.apartment_id) > 0 AND fn_society_policy(t.society_id, 'nodues_blocks_on', p_asof) = 'dues_and_loans' THEN
+        can_issue := FALSE;   -- owed = pending + partial + unverified, like the NOC check
+        reason := format('dues of %s are still outstanding on this flat; recover them first, or record the certificate as refused', fn_apartment_outstanding(t.apartment_id));
     ELSIF loan_outstanding > 0 AND COALESCE(fn_regime_param_num(t.society_id, 'owner_loan_blocks_nodues', p_asof), 1) = 1 THEN
         can_issue := FALSE;
         reason := format('an owner loan of %s is still outstanding on this flat; recover it first, or record the certificate as refused', loan_outstanding);
@@ -21211,14 +21219,14 @@ CREATE OR REPLACE FUNCTION fn_get_standing(
     p_asof        DATE DEFAULT CURRENT_DATE
 )
 RETURNS TABLE (
-    dues_outstanding       NUMERIC,   -- receivables pending + partial (excludes paid/credit)
+    dues_outstanding       NUMERIC,   -- confirmed arrears: receivables pending + partial (excludes paid/credit/unverified)
     dues_overdue           NUMERIC,   -- receivables past due_date
     arrears_bye_law7       NUMERIC,   -- receivables past due_date by MORE than arrears_disqualify_days (bye-law 7; exactly 60 is eligible)
     loan_outstanding       NUMERIC,   -- owner_loans principal - repaid
     loan_overdue           NUMERIC,   -- loan_outstanding WHERE due_date <= asof - arrears_days
     ineligible_vote        BOOLEAN,   -- overdue bill (or, by society policy, bye-law-7 arrears) OR loan arrears
     ineligible_stand       BOOLEAN,   -- same as vote, plus any additional criteria
-    noc_blocked            BOOLEAN,   -- dues_outstanding > 0 OR (loan_outstanding > 0 AND owner_loan_blocks_nodues)
+    noc_blocked            BOOLEAN,   -- anything owed incl. 'unverified' > 0 OR (loan_outstanding > 0 AND owner_loan_blocks_nodues)
     s22_blocked            BOOLEAN    -- TRUE if cut-off is BLOCKED (no >6mo overdue dues OR loan_overdue if policy)
 )
 LANGUAGE plpgsql STABLE AS $$
@@ -21238,9 +21246,12 @@ BEGIN
 
     RETURN QUERY
     WITH rec AS (
-        -- Receivables: pending + partial only (excludes paid, credit)
+        -- Receivables: pending + partial (excludes paid, credit). 'unverified' (owner-reported, not yet confirmed) is
+        -- still OWED, so it is counted only in owed_all, which feeds noc_blocked. It is not overdue and not a default,
+        -- so it is kept out of every overdue / bye-law 7 / s.22 / vote figure below.
         SELECT
             COALESCE(SUM(r.amount - r.paid_amount) FILTER (WHERE r.status IN ('pending', 'partial')), 0) AS outstanding,
+            COALESCE(SUM(r.amount - r.paid_amount) FILTER (WHERE r.status IN ('pending', 'partial', 'unverified')), 0) AS owed_all,
             COALESCE(SUM(r.amount - r.paid_amount) FILTER (
                 WHERE r.status IN ('pending', 'partial') AND r.due_date IS NOT NULL AND r.due_date < p_asof
                   AND NOT fn_receivable_disputed_asof(r.id, p_asof)       -- task 1.5
@@ -21293,7 +21304,7 @@ BEGIN
                    THEN ln.overdue_s22 ELSE ln.overdue_bye_law7 END) > 0)) AS ineligible_vote,
         -- bye-law 7 candidacy: arrears must EXCEED arrears_disqualify_days (60) - 60 days exactly is still eligible
         (rec.arrears_bl7 > 0 OR (v_counts_bye_law7 = 1 AND ln.overdue_bye_law7 > 0)) AS ineligible_stand,
-        (rec.outstanding > 0 OR (v_blocks_nodues = 1 AND ln.outstanding > 0)) AS noc_blocked,
+        (rec.owed_all > 0 OR (v_blocks_nodues = 1 AND ln.outstanding > 0)) AS noc_blocked,
         -- s22_blocked = TRUE means cut-off is BLOCKED
         -- Cut-off is allowed if there ARE receivables overdue > 6 months (default condition met)
         -- So blocked when overdue_s22_months = 0 (no >6mo default) OR loan_overdue if policy
@@ -25137,8 +25148,8 @@ BEGIN
         reason := 'The flat holds a serving office; the seat must end first.'; RETURN NEXT;
     END IF;
     SELECT * INTO s FROM fn_get_standing(p_society_id, p_apartment_id, CURRENT_DATE) LIMIT 1;
-    IF FOUND AND COALESCE(s.dues_outstanding, 0) > 0 THEN
-        reason := 'Dues of Rs ' || s.dues_outstanding || ' are still outstanding (hold for recovery).'; RETURN NEXT;
+    IF FOUND AND fn_apartment_outstanding(p_apartment_id) > 0 THEN
+        reason := 'Dues of Rs ' || fn_apartment_outstanding(p_apartment_id) || ' are still outstanding (hold for recovery).'; RETURN NEXT;
     END IF;
     IF FOUND AND COALESCE(s.loan_outstanding, 0) > 0 THEN
         reason := 'An owner loan of Rs ' || s.loan_outstanding || ' is still outstanding.'; RETURN NEXT;
