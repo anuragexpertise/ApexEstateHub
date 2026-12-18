@@ -258,7 +258,7 @@ def decide_check(society_id: int, check_id: int, actor_id: int, approve: bool, n
 
 def flag_stale_reversals(society_id: int | None = None, db=None) -> list[dict]:
     """Flag reversal requests unactioned for STALE_DAYS; returns the newly flagged ones (idempotent)."""
-    return [dict(r) for r in _rows("SELECT * FROM fn_mc_flag_stale_reversals(%s)", (society_id,), db)]
+    return [dict(r) for r in _rows("SELECT * FROM fn_mc_flag_stale_reversals(%s::int)", (society_id,), db)]
 
 
 def run_approved_check(society_id: int, check_id: int, db=None) -> tuple[bool, str]:
@@ -293,4 +293,4 @@ def sod_conflicts(society_id: int, strict: bool = False, db=None) -> list[dict]:
 
 def flag_sod_conflicts(society_id: int | None = None, db=None) -> list[dict]:
     """Flag each conflicting vendor once (SOD_CONFLICT); returns the newly flagged ones."""
-    return [dict(r) for r in _rows("SELECT * FROM fn_sod_flag_conflicts(%s)", (society_id,), db)]
+    return [dict(r) for r in _rows("SELECT * FROM fn_sod_flag_conflicts(%s::int)", (society_id,), db)]

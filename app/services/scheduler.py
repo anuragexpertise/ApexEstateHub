@@ -18,6 +18,12 @@ logger = logging.getLogger(__name__)
 
 poll_event_signal = threading.Event()
 
+
+def _is_missing_schema(exc: BaseException) -> bool:
+    """True for 'relation/function does not exist' (UndefinedTable / UndefinedFunction): the database is reachable but the
+    schema has not been installed, which is an install problem to report once, not a traceback every sweep."""
+    return getattr(exc, "pgcode", None) in ("42P01", "42883") or type(exc).__name__ in ("UndefinedTable", "UndefinedFunction")
+
 def _get_next_poll_event_time():
     query = '''
     SELECT MIN(event_time) AS next_run FROM (
@@ -30,7 +36,10 @@ def _get_next_poll_event_time():
         res = db._execute(query, fetch_one=True)
         return res.get('next_run') if res else None
     except Exception as e:  # noqa: BLE001
-        logger.error(f"Error fetching next poll event time: {e}")
+        if _is_missing_schema(e):
+            logger.warning("Poll scheduler idle: database schema is not installed (run `python3 database/migrate.py`).")
+        else:
+            logger.error(f"Error fetching next poll event time: {e}")
         return None
 
 def poll_scheduler_loop():
@@ -167,11 +176,17 @@ def sweep_stale_reversals_job():
         from app.services import maker_checker_service as mcs
         try:
             mcs.flag_sod_conflicts()            # one person ran a vendor's whole enrol -> approve -> pay chain
-        except Exception:
-            logger.exception("segregation-of-duties sweep failed")
+        except Exception as exc:  # noqa: BLE001
+            if not _is_missing_schema(exc):
+                logger.exception("segregation-of-duties sweep failed")
+            else:
+                raise
         flagged = mcs.flag_stale_reversals()
-    except Exception:
-        logger.exception("stale reversal sweep failed")
+    except Exception as exc:  # noqa: BLE001
+        if _is_missing_schema(exc):
+            logger.warning("stale reversal sweep skipped: database schema is not installed (run `python3 database/migrate.py`).")
+        else:
+            logger.exception("stale reversal sweep failed")
         return []
     by_society: dict = {}
     for r in flagged:

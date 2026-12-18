@@ -284,7 +284,11 @@ def create_app(config_name: str | None = None) -> Flask:
             if _fail_closed:
                 log.error("Database unreachable at startup: %s", e)
                 raise RuntimeError(f"Database unavailable at startup: {e}") from e
-            log.warning("Database unreachable at startup — running in OFFLINE/degraded mode: %s", e)
+            if getattr(e, "pgcode", None) == "42P01" or type(e).__name__ == "UndefinedTable":
+                log.warning("Database is reachable but its schema is not installed (%s) — running in OFFLINE/degraded mode. "
+                            "Install it with: python3 database/migrate.py --seed", str(e).splitlines()[0])
+            else:
+                log.warning("Database unreachable at startup — running in OFFLINE/degraded mode: %s", e)
             app.config["DB_AVAILABLE"] = False
 
     # Initialize background jobs

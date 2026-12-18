@@ -709,6 +709,8 @@ def register_onboarding_wizard_callbacks(app):
         Output("sw-hist-grid", "data", allow_duplicate=True),
         Input("sw-bf-as-on", "date"),
         Input("sw-hist-to-date", "date"),
+        # allow_duplicate outputs need prevent_initial_call; 'initial_duplicate' keeps the first-load refresh of the rule text
+        prevent_initial_call="initial_duplicate",
     )
     @require_session
     def sw_hist_refresh(bf_as_on, hist_to):
