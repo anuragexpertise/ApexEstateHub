@@ -25615,6 +25615,10 @@ END $$;
 CREATE TRIGGER trg_audit_check_runs_append_only BEFORE UPDATE OR DELETE ON audit_check_runs
     FOR EACH ROW EXECUTE FUNCTION trg_audit_check_runs_append_only();
 
+-- TRUNCATE bypasses the row-level trigger above; the statement-level guard stops it (same pattern as the ledger and audit log).
+CREATE TRIGGER trg_audit_check_runs_no_truncate BEFORE TRUNCATE ON audit_check_runs
+    FOR EACH STATEMENT EXECUTE FUNCTION trg_no_truncate();
+
 -- ── Phase 3.2: tie-out report — statements = ledger = source documents ──────────────────────────────────────────
 -- Each row compares two figures that must agree and says whether they do. A difference is listed, never hidden.
 -- Source documents are matched to the ledger by (source_table, source_id); a document the ledger holds under no such

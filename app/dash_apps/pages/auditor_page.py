@@ -122,12 +122,14 @@ def _stored_runs_table(sid):
                      size="sm", style={"fontSize": "12px", "marginTop": "8px"})
 
 
-def _instrument_verify_card():
-    """Statute catalogue workflow (Plan v3 2.7): mark an instrument verified with its source, notification number and opinion."""
+def _instrument_verify_card(sid=None):
+    """Statute catalogue workflow (Plan v3 2.7): mark an instrument verified with its source, notification number and opinion.
+    Only the instruments that bind this society (CENTRAL + its own regime) are offered."""
     try:
+        from app.services.auditor_checks import REGIME_SCOPE_SQL
         from database.db_manager import db
-        rows = db._execute("SELECT id, title, enactment_year, verification FROM legal_instrument_catalog ORDER BY (verification='verified'), display_order, title",
-                           fetch_all=True) or []
+        rows = db._execute("SELECT id, title, enactment_year, verification FROM legal_instrument_catalog WHERE " + REGIME_SCOPE_SQL +
+                           " ORDER BY (verification='verified'), display_order, title", (sid,), fetch_all=True) or []
     except Exception:  # noqa: BLE001
         rows = []
     opts = [{"label": f"{r['title']} ({r['enactment_year'] or 'n/a'}) - {r['verification']}", "value": r["id"]} for r in rows]
@@ -162,7 +164,7 @@ def render_auditor_body(sid, color: str, page_title) -> html.Div:
                   html.Div(_stored_runs_table(sid))], className="mb-3"),
         html.Div(id="aud-toast"),
         *[_card(*c) for c in CHECKS],
-        _instrument_verify_card(),
+        _instrument_verify_card(sid),
         dbc.Accordion([dbc.AccordionItem([
             html.P("Start at database/estatehub.sql (the schema is the source of truth), then the "
                    "legal_instrument_catalog, regime_rule_parameters and regime_rule_audit tables.",

@@ -31,21 +31,48 @@ def verifier_role(society_id: int, user_id: int, db=None) -> str | None:
     return None
 
 
+DEFAULT_REGIME = "UP_AOA_2010"     # the regime of a society with no society_legal_regime row (same default as statutory_rules)
+
+
+def regimes_for_society(society_id: int, db=None) -> set[str]:
+    """The regimes whose instruments bind a society: CENTRAL plus its own (UP_AOA_2010 when none is recorded)."""
+    r = _db(db)._execute("SELECT regime_code FROM society_legal_regime WHERE society_id=%s", (society_id,), fetch_one=True) or {}
+    return {"CENTRAL", r.get("regime_code") or DEFAULT_REGIME}
+
+
 def verify(society_id, user_id, instrument_id, notification_no, source_url, opinion_ref, verified_on=None, db=None) -> str:
+    """Mark one instrument verified. The Treasurer or an Auditor may verify only instruments that bind their own society
+    (CENTRAL, or the society's own regime). The verification and its audit row commit together or not at all, and the audit
+    payload is built with json.dumps (a notification number with a backslash or newline used to make the ::jsonb cast fail
+    AFTER the instrument had already been marked verified)."""
     d = _db(db)
     role = verifier_role(society_id, user_id, d)
     if not role:
         raise ds.SigningRefused("Only the Treasurer or an Auditor can verify an instrument.")
     try:
-        r = d._execute("SELECT fn_verify_instrument(%s,%s,%s,%s,%s,%s,%s) AS r",
-                       (int(instrument_id), user_id, role, (notification_no or "").strip(), (source_url or "").strip(),
-                        (opinion_ref or "").strip(), verified_on or today_ist()), fetch_one=True)
-    except Exception as exc:
+        inst_id = int(instrument_id)
+    except (TypeError, ValueError):
+        raise ds.SigningRefused("Select an instrument.") from None
+    inst = d._execute("SELECT regime_code FROM legal_instrument_catalog WHERE id=%s", (inst_id,), fetch_one=True)
+    if not inst:
+        raise ds.SigningRefused("Instrument not found.")
+    if inst["regime_code"] not in regimes_for_society(society_id, d):
+        raise ds.SigningRefused("This instrument belongs to a legal regime that does not apply to your society.")
+    notif = (notification_no or "").strip()
+    payload = json.dumps({"role": role, "notification_no": notif, "regime": inst["regime_code"]})
+    try:
+        with d._conn() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT fn_verify_instrument(%s,%s,%s,%s,%s,%s,%s)",
+                        (inst_id, user_id, role, notif, (source_url or "").strip(), (opinion_ref or "").strip(), verified_on or today_ist()))
+            cur.execute("INSERT INTO audit_events (society_id, actor_id, actor_role, action, resource_type, resource_id, after_value, source) "
+                        "VALUES (%s,%s,%s,'INSTRUMENT_VERIFIED','legal_instrument_catalog',%s,%s::jsonb,'app')",
+                        (society_id, user_id, role, str(inst_id), payload))
+    except ds.SigningRefused:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the transaction has rolled back; show the database's own reason
         raise ds.SigningRefused(str(exc).split("\n")[0].replace("ERROR:", "").strip()) from exc
-    d._execute("INSERT INTO audit_events (society_id, actor_id, action, resource_type, resource_id, after_value, source) "
-               "VALUES (%s,%s,'INSTRUMENT_VERIFIED','legal_instrument_catalog',%s,%s::jsonb,'app')",
-               (society_id, user_id, str(instrument_id), '{{"role": "{}", "notification_no": "{}"}}'.format(role, (notification_no or "").replace('"', ""))))
-    return r["r"]
+    return "verified"
 
 
 def is_master(user_id: int, db=None) -> bool:

@@ -36,7 +36,14 @@ TAMPER_GUARDS: tuple[tuple[str, str, str], ...] = (
     ("audit_events", "trg_audit_events_no_truncate", "blocks TRUNCATE of the audit log"),
     ("ledger_chain_anchors", "trg_anchor_immutable", "anchors are append-only"),
     ("regime_rule_audit", "regime_rule_audit_immutable", "rule-change audit is append-only"),
+    ("audit_check_runs", "trg_audit_check_runs_append_only", "stored signed audit results cannot be changed or deleted"),
+    ("audit_check_runs", "trg_audit_check_runs_no_truncate", "blocks TRUNCATE of the stored audit results"),
 )
+
+# The catalogue is per legal regime. A society sees (and may verify) the CENTRAL instruments plus those of ITS OWN regime
+# (society_legal_regime; UP_AOA_2010 when none is recorded). Used with one bound parameter: the society id.
+REGIME_SCOPE_SQL = ("(regime_code = 'CENTRAL' OR regime_code = COALESCE("
+                    "(SELECT regime_code FROM society_legal_regime WHERE society_id = %s), 'UP_AOA_2010'))")
 
 # Checks that need no input (run by "Run all").
 SIMPLE_CHECKS = ("ledger_chain", "anchors", "integrity", "cash_vouchers", "receipt_chains", "tamper_guards", "legal", "msme_creditors", "tds_completeness")
@@ -201,8 +208,10 @@ def tieout(sid, fy=None):
 
 # ── 8. legal instruments ───────────────────────────────────────────────────────
 def legal(sid=None):
-    rows = _q("SELECT instrument_type, title, status, last_verified_on, verification, notification_no, opinion_ref FROM legal_instrument_catalog "
-              "ORDER BY display_order, instrument_type, title")
+    """Instruments that bind THIS society: the CENTRAL ones plus those of its own regime, not every regime in the catalogue."""
+    rows = _q("SELECT regime_code, instrument_type, title, status, last_verified_on, verification, notification_no, opinion_ref "
+              "  FROM legal_instrument_catalog WHERE " + REGIME_SCOPE_SQL +
+              " ORDER BY display_order, instrument_type, title", (sid,))
     unverified = sum(1 for r in rows if r.get("verification") != "verified")
     note = f"{len(rows)} instruments, {unverified} never verified." if rows else "Catalogue is empty."
     return _result("info", rows, note)
@@ -266,10 +275,12 @@ def msme_creditors(sid=None):
 def tds_completeness(sid=None):
     """TDS completeness: confirmed vendor payments that carry a TDS section but
     show no deduction. "Deducted" means tds_pct > 0 on the expense; the amount
-    shown is amount * tds_pct / 100."""
+    shown is amount * tds_pct / 100. The true number of such payments is reported
+    (COUNT(*) OVER ()) even when only the first MAX_ROWS are listed."""
     rows = _q("""
         SELECT e.id, e.expense_date, v.name AS vendor, e.amount, e.tds_section,
-               ROUND(e.amount * COALESCE(e.tds_pct, 0) / 100, 2) AS tds_deducted
+               ROUND(e.amount * COALESCE(e.tds_pct, 0) / 100, 2) AS tds_deducted,
+               COUNT(*) OVER () AS total_rows
         FROM expenses e
         JOIN vendors v ON v.id = e.entity_id AND v.society_id = e.society_id
         WHERE e.society_id = %s
@@ -278,12 +289,19 @@ def tds_completeness(sid=None):
           AND e.tds_section IS NOT NULL
           AND COALESCE(e.tds_pct, 0) <= 0
         ORDER BY e.expense_date DESC, e.id DESC
-        LIMIT 50
-    """, (sid,))
-    status = "finding" if rows else "pass"
-    note = f"{len(rows)} confirmed vendor payment(s) with a TDS section but no TDS deducted (tds_pct is 0)." if rows else "All TDS-applicable vendor payments have TDS deducted."
-    return _result(status, rows, note,
-                   ["id", "expense_date", "vendor", "amount", "tds_section", "tds_deducted"])
+        LIMIT %s
+    """, (sid, MAX_ROWS))
+    total = max(int(rows[0].get("total_rows") or 0), len(rows)) if rows else 0
+    if not rows:
+        note = "All TDS-applicable vendor payments have TDS deducted."
+    else:
+        note = f"{total} confirmed vendor payment(s) with a TDS section but no TDS deducted (tds_pct is 0)."
+        if total > len(rows):
+            note += f" The latest {len(rows)} are listed."
+    res = _result("finding" if rows else "pass", rows, note,
+                  ["id", "expense_date", "vendor", "amount", "tds_section", "tds_deducted"])
+    res["total"] = total
+    return res
 
 
 def _parse_day(v):
