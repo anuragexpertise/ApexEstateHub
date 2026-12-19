@@ -11,8 +11,10 @@ from app.services import adviser_export as ae
 
 def register_adviser_portal_callbacks(app):
 
+    # `running` disables the button while the file is built, so a double click cannot make two exports and two log rows.
     @app.callback(Output("adv-export-dl", "data"), Output("adv-export-msg", "children"),
-                  Input("adv-export-btn", "n_clicks"), prevent_initial_call=True)
+                  Input("adv-export-btn", "n_clicks"), prevent_initial_call=True,
+                  running=[(Output("adv-export-btn", "disabled"), True, False)])
     @require_session
     def adviser_export(n):
         uid = get_current_user_id()
@@ -22,6 +24,10 @@ def register_adviser_portal_callbacks(app):
             name, data, rows = ae.ledger_csv(uid)
         except aa.AdviserRefused as exc:
             return no_update, dbc.Alert(str(exc), color="danger", className="py-2")
+        if rows >= ae.MAX_ROWS:
+            return dcc.send_bytes(data, name), dbc.Alert(
+                f"{rows} lines exported and logged. That is the {ae.MAX_ROWS}-line limit, so the file may be incomplete. "
+                "Ask the society for a narrower export.", color="warning", className="py-2")
         return dcc.send_bytes(data, name), dbc.Alert(f"{rows} lines exported and logged.", color="success", className="py-2")
 
     print("  ✓ Adviser portal callbacks registered")

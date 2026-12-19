@@ -11,10 +11,14 @@ society always comes from the server session, never from this layout.
 """
 from __future__ import annotations
 
+import logging
+
 import dash_bootstrap_components as dbc
 from dash import dcc, html
 
 from app.services import adviser_decisions as ad
+
+log = logging.getLogger(__name__)
 
 P = "adv"          # component id prefix
 
@@ -131,4 +135,5 @@ def adviser_tab(role: str, society_id: int | None):
         return html.Div([html.Div(id=f"{P}-toast"), html.Div(intro, style={**_MUTED, "margin": "8px 0"}),
                          html.Div(adviser_body(society_id, can_prepare, roles), id=f"{P}-body")])
     except Exception:                      # one tab failing to load must not take the governance page down with it  # noqa: BLE001
+        log.exception("adviser decisions tab failed to load for society %s", society_id)   # never swallow it without a trace
         return html.Div("Adviser decisions could not be loaded just now. Please try again shortly.", style=_MUTED)
