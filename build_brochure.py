@@ -1186,7 +1186,7 @@ def _portal_workflows(title, rows):
     trows = [["", P("WORKFLOW", "TH"), P("WHAT HAPPENS", "TH"), P("GUARD / NOTE", "TH")]]
     for name, what, guard in rows:
         trows.append([P(f"<b>{name}</b>", "TB"), P(what, "TB"), P(guard, "TB")])
-    flow.append(Table(trows, colWidths=[36 * mm, 96 * mm, 46 * mm], style=table_style()))
+    flow.append(Table(trows, colWidths=[30 * mm, 88 * mm, 40 * mm], style=table_style()))
     flow.append(Spacer(1, 4 * mm))
     return flow
 
