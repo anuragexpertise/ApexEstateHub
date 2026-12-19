@@ -3285,6 +3285,25 @@ The following tables map every user-reachable workflow in the application, organ
 5. **Office-bearer powers.** `authorization.py` grants the President, Secretary and Committee concern, poll, channel and event capabilities, and the Treasurer reverse and reconcile. The screens confirmed for them are the signing panels, the governance tabs, the FY lock and the tax-rate screens. The Owner-portal concern, poll and event screens were not traced to these capabilities.
 6. **§4 tab lists.** The tab lists in §4.2 to §4.5 are older than `ROLE_CONFIG` in `app/dash_apps/app_shell.py`. §23 follows `ROLE_CONFIG`.
 
+### 23.6 Workflows at a glance — one list per portal
+
+A compact summary of the workflows each portal surface supports. Detail: §23.2 (workflows by role), §23.3 (screen flows KPI → list → profile for Master/Admin/Owner/Vendor/Security), §4 (the ten portal surfaces), §23.4 (hand-offs between roles).
+
+Status marks: ✅ built · 🟡 partly built or provisional · ⛔ exists in code but cannot be used today.
+
+| Portal | Workflows |
+|---|---|
+| **4.1 Master Admin** | Register a society ✅ · Sign the Agreement to activate a society ✅ · Manage societies and plans ✅ · Maintain statutory rule data ✅ · Inspect the platform (KPI/List/Form inspectors, Tests tab) ✅ · Custody of signing keys and scheduled jobs ✅ |
+| **4.2 Admin** | Complete society setup ✅ · Seat and change the Managing Committee ✅ · Enrol residents, vendors and guards ✅ · Issue team logins ✅ · Appoint advisers ✅ · Verify money (receipts/expenses, FIFO) ✅ · Record governance (meetings, resolutions, bye-laws, TDS/GST rates) ✅ · Run operations (concerns, polls, events, channels, assets, NOCs, gate passes) ✅ · Read statutory registers ✅ |
+| **4.3 Owner / Apartment** | See and pay dues ✅ · Vote in polls ✅ · Raise and follow concerns ✅ · Answer gate alerts ✅ · Pre-register expected visitor ⛔ (API only, no screen) · Subscribe to alert channels ✅ · Manage the household ✅ · Buy event tickets and print receipts ✅ · Hold an office ✅ |
+| **4.4 Vendor** | Respond to concerns (bid/revise/resolve) ✅ · Buy gate pass ✅ · View own money and charge rules ✅ · Buy event tickets ✅ · Edit own profile ✅ |
+| **4.5 Security** | Gate duty (scan QR in/out) ✅ · Walk-in visitors and gate alerts ✅ · Patrol ✅ · Attendance clock in/out ✅ · Collect cash (pending receipts) ✅ · Resolve assigned concerns ✅ · Emergency ✅ |
+| **4.6 Accountant** | Prepare receipts ✅ · Prepare expenses ✅ · Cashbook entries ✅ · Read dues and reports ✅ · Confirm TDS/GST rates ✅ |
+| **4.7 Supervisor** | Set shift roster ✅ · Watch the gate and society ✅ · Assign a concern ✅ · Resolve own assigned concern ✅ · Clock in/out ✅ |
+| **4.8 Staff** | Daily read-only view ✅ · Resolve own assigned concern ✅ |
+| **4.9 Auditor** | Run verification checks ✅ · Browse the books ✅ · Verify statute catalogue rows ✅ · Read as masked adviser ✅ |
+| **4.10 Adviser (CA/Advocate/Auditor)** | Confirm TDS/GST rates ✅ · Classify GST accounts ✅ · Prepare entries ✅ · File adviser decisions ✅ · Read masked ledger export ✅ · Confirm Rule 42 ITC reversal 🟡 · Receive anchor certificate 🟡 |
+
 ## 24. Testing & CI
 
 ### Layout

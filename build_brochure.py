@@ -1175,8 +1175,92 @@ S += [P("Demonstrated end-to-end: dues cycle, gate QR scan, concern resolution a
         "society's real operating workflow.", "S"),
       PageBreak()]
 
-# ============================ 6. THE FINANCIAL PROMISE ============================
-S += sect("6", "The Financial Promise", "Why administrators can trust the workflow behind the numbers.",
+# ============================ 6. WORKFLOWS BY PORTAL ============================
+S += sect("6", "Workflows by Portal",
+          "What each of the ten role-scoped portals is for — the workflows its login can run.",
+          "list-check", GREEN)
+
+def _portal_workflows(title, rows):
+    """One portal: a heading plus a compact Workflow | What happens | Guard table."""
+    flow = [P(title, "H2x"), Spacer(1, 1 * mm)]
+    trows = [["", P("WORKFLOW", "TH"), P("WHAT HAPPENS", "TH"), P("GUARD / NOTE", "TH")]]
+    for name, what, guard in rows:
+        trows.append([P(f"<b>{name}</b>", "TB"), P(what, "TB"), P(guard, "TB")])
+    flow.append(Table(trows, colWidths=[36 * mm, 96 * mm, 46 * mm], style=table_style()))
+    flow.append(Spacer(1, 4 * mm))
+    return flow
+
+S += _portal_workflows("Master Admin — platform operator", [
+    ("Register a society", "Create society, its admin login and registration evidence; state moves to registered (stage 1 of 7)", "Platform operator; no society-data access"),
+    ("Sign the Agreement to activate", "Fourth signature triggers activation; the opening position is posted only then", "Platform signature required"),
+    ("Manage societies and plans", "Edit any society's profile, plan and validity", "Master only"),
+    ("Maintain statutory rule data", "RWA Compliance (India/UP) and AOA Rule Editor; dated rule values", "Every change audited"),
+    ("Inspect the platform", "KPI, List and Form inspectors; Tests tab", "Capability platform.sql.inspect"),
+])
+S += _portal_workflows("Admin — society control room", [
+    ("Complete society setup", "Setup Wizard draft → finalize → seal annexes and Agreement", "Nothing posts before activation"),
+    ("Seat and change the Managing Committee", "Appoint/end President, Secretary, Treasurer with election evidence", "Arrears-barred flat can't hold office"),
+    ("Enrol residents, vendors, guards", "Single or bulk XLSX with preview and validation", "enrollment.commit capability"),
+    ("Verify money", "Pending receipts/expenses → verify (FIFO) → post", "Maker can't verify own item"),
+    ("Record governance", "Meetings, resolutions, bye-laws, TDS/GST rates", "Statute figures are Master-only"),
+    ("Run operations", "Concerns, polls, events, channels, assets, NOCs, gate passes", "Admin can't vote in polls"),
+])
+S += _portal_workflows("Owner / Apartment — resident self-service", [
+    ("See and pay dues", "Pending dues → Pay Now → pending payment → Admin confirms → receipt", "Not final until Admin confirms"),
+    ("Vote in polls", "One vote per apartment, secret ballot, weighted by undivided interest", "Quorum 30 %, majority 51 %; admins can't vote"),
+    ("Raise and follow concerns", "New → track; invite/assign/close only own concerns", "Close only after every assignee resolves"),
+    ("Answer gate alerts", "Approve or deny walk-in and visitor alerts", "Only a login linked to that flat"),
+    ("Manage household", "Add family, tenant, visitor logins", "Visitor can't add users"),
+])
+S += _portal_workflows("Vendor — service contractor", [
+    ("Respond to concerns", "Invited → bid (revisable) or decline → assigned → resolve", "Can't bid after assigned"),
+    ("Buy gate pass", "Passes → Buy Pass → versioned VND QR", "Admin can revoke/reissue"),
+    ("View own money", "Receipts and charge rules", "Payments via expense approval + TDS"),
+    ("Buy event tickets", "Events → Buy Tickets; QR entry", "Ticket marked used on scan"),
+    ("Edit own profile", "Settings → edit vendor profile", "vendor.self.update"),
+])
+S += _portal_workflows("Security — gate staff", [
+    ("Gate duty", "Scan QR Entry IN / Exit OUT → gate_access row", "PASS requires Active + OnDuty"),
+    ("Walk-in visitors &amp; alerts", "Walk-in form → alert owner → approve/deny", "Guard can't approve its own alert"),
+    ("Patrol", "Scan PTL tag; GPS within 50 m; speed &lt;25 km/h", "Valid scan completes task"),
+    ("Attendance", "Clock in/out with the 60-second time QR", "Time-boxed against replay"),
+    ("Collect cash", "Receipts → pending → Admin verifies", "Pending until verified"),
+])
+S += _portal_workflows("Accountant — finance preparer", [
+    ("Prepare receipts", "Saved for verification", "Treasurer/Admin verifies"),
+    ("Prepare expenses", "Pending approval", "Can't approve own items"),
+    ("Cashbook entries", "Maker-checker; not on own items", ""),
+    ("Read dues and reports", "Receivables/payables, ledger, financials", "Read-only"),
+    ("Confirm TDS/GST rates", "Edit → confirm", "Same capability as Treasurer/CA"),
+])
+S += _portal_workflows("Supervisor — gate &amp; field oversight", [
+    ("Set shift roster", "Gate &amp; Security → New/Edit", "Only thing a supervisor writes"),
+    ("Watch the gate", "Gate logs, visitors, patrol, on duty", "View only"),
+    ("Assign a concern", "To Staff and/or Security", "Can't assign admin/vendor/another supervisor"),
+    ("Resolve own concern", "Own SPV row from assigned", "No admin 'accepted' step"),
+    ("Clock in/out", "Attendance", "Own attendance only"),
+])
+S += _portal_workflows("Staff — general society staff", [
+    ("Daily read-only view", "Concerns, events, alert channels", "Empty capability set; no write path"),
+    ("Resolve own concern", "Assigned by Supervisor/Admin → Resolved", "Own STF row only"),
+])
+S += _portal_workflows("Auditor — statutory/internal auditor", [
+    ("Run verification checks", "10 checks: ledger chain, journal balance, cash vouchers, receipt chains, anchors", "Each result stored with date"),
+    ("Browse the books", "Books, receipts, expenses, financials", "Read-only; no write path"),
+    ("Verify statute rows", "Treasurer or Auditor only", "Verified rows can't be edited"),
+    ("Read as masked adviser", "Masked ledger CSV, term-bound", "Download logged and watermarked"),
+])
+S += _portal_workflows("Adviser — CA / Advocate / Auditor", [
+    ("Confirm TDS/GST rates", "As accountant login", "Provisional until CA confirms"),
+    ("Classify GST accounts", "Taxable/exempt/not-a-supply/GST payable", "Advice reference required"),
+    ("File adviser decisions", "Reference + PDF; Secretary &amp; Treasurer approve", "Provisional until both approve"),
+    ("Read masked ledger", "Adviser portal CSV export", "Term-bound; download logged"),
+    ("Receive anchor certificate", "Secretary &amp; Treasurer sign paper copy filed with CA", "In-app officer signatures not yet built"),
+])
+S += [PageBreak()]
+
+# ============================ 7. THE FINANCIAL PROMISE ============================
+S += sect("7", "The Financial Promise", "Why administrators can trust the workflow behind the numbers.",
           "scale-balanced", BLUE)
 fin = [
     ("Double-entry accounting", "Every receipt and expense posts paired Dr/Cr legs; a deferred balance trigger refuses an unbalanced journal at commit.", BLUE, "scale-balanced"),
@@ -1199,7 +1283,7 @@ S += [KeepTogether([P("How receipt numbers chain together", "H2x"), Spacer(1, 1 
       PageBreak()]
 
 # ============================ 7. STATUTORY COMPLIANCE ============================
-S += sect("7", "Statutory Compliance — Built for UP AOAs",
+S += sect("8", "Statutory Compliance — Built for UP AOAs",
           "Six things the software will not let anyone do — enforced inside the database, so a screen, a bug "
           "or a hurried user cannot get round them.", "landmark", TEAL)
 compliance = [
@@ -1228,7 +1312,7 @@ S += [KeepTogether([P("Defence in depth: how the ledger is protected", "H2x"),
       PageBreak()]
 
 # ============================ 8. SECURITY, PRIVACY & RELIABILITY ============================
-S += sect("8", "Security, Privacy &amp; Reliability", "Trust built into every layer — never sourced from the browser.",
+S += sect("9", "Security, Privacy &amp; Reliability", "Trust built into every layer — never sourced from the browser.",
           "shield-halved", PURPLE)
 sec = [
     ("Signed QR passes", "HMAC-SHA256 signed, versioned passes keyed per society under SECRET_VAULT_KEY; revoke and re-issue invalidates old codes.", BLUE, "qrcode"),
@@ -1247,7 +1331,7 @@ S += [KeepTogether([P("Visitor admission: two people must agree", "H2x"), Spacer
       PageBreak()]
 
 # ============================ 9. ROLES, APPROVALS & SIGNATURES ============================
-S += sect("9", "Roles, Approvals &amp; Signatures",
+S += sect("10", "Roles, Approvals &amp; Signatures",
           "Who can see what, who can change what, and who must confirm before a record is sealed.",
           "user-shield", INDIGO)
 S += [P("Every request is checked in layers: a real server session, an active society and plan, the role's portal, "
@@ -1322,7 +1406,7 @@ S += [Table(sign, colWidths=[10 * mm, 34 * mm, 104 * mm, 30 * mm], style=table_s
       PageBreak()]
 
 # ============================ 10. CAPABILITIES & PERMISSIONS ============================
-S += sect("10", "Capabilities &amp; Permissions",
+S += sect("11", "Capabilities &amp; Permissions",
           "Who may act, who must check, and who stands in when an office-bearer is away.",
           "user-shield", INDIGO)
 S += [P("EstateHub is built for Indian societies and ships with the <b>UP AOA 2010</b> regime as its default; other "
@@ -1372,7 +1456,7 @@ S += [Table(mc, colWidths=[40 * mm, 46 * mm, 46 * mm, 46 * mm], style=table_styl
       PageBreak()]
 
 # ============================ 11. RESIDENT EXPERIENCE ============================
-S += sect("11", "Resident Experience", "Routine queries become self-service — from a phone.", "mobile-screen", TEAL)
+S += sect("12", "Resident Experience", "Routine queries become self-service — from a phone.", "mobile-screen", TEAL)
 res = [
     ("Know your dues", "See pending dues, payment history and your own ledger passbook.", TEAL, "wallet"),
     ("Raise a concern", "Submit and track complaints in real time; invite vendors or be assigned directly.", CORAL, "comments"),
@@ -1389,7 +1473,7 @@ S += [Spacer(1, 6 * mm),
       Spacer(1, 10 * mm)]
 
 # ============================ 10. ADOPTION ROADMAP ============================
-S += sect("12", "Adoption Roadmap", "From paper to platform in 30 days.", "rocket", GREEN)
+S += sect("13", "Adoption Roadmap", "From paper to platform in 30 days.", "rocket", GREEN)
 S += [StepFlow([("building", "WEEK 1", "Society details, logo and signing setup", "Setup Wizard • Image upload"),
                 ("id-card", "WEEK 2", "Bulk enrol apartments, vendors and security (XLSX)", "Bulk CSV enrol"),
                 ("qrcode", "WEEK 3", "Issue QR passes; onboard security; invite owners", "QR modal • Security portal"),
@@ -1401,7 +1485,7 @@ S += [StepFlow([("building", "WEEK 1", "Society details, logo and signing setup"
       PageBreak()]
 
 # ============================ 11. PLANS & CALL TO ACTION ============================
-S += sect("13", "Plans &amp; Call to Action", "Simple, society-sized pricing. Every plan includes role-scoped portals, "
+S += sect("14", "Plans &amp; Call to Action", "Simple, society-sized pricing. Every plan includes role-scoped portals, "
                                           "signed QR gate access and the full statutory engine.", "handshake", GOLD)
 S += grid([("STARTER", "<b>₹ TBD</b><br/>Smaller communities<br/><br/>Core administration<br/>Resident self-service", TEAL, "seedling"),
            ("PROFESSIONAL", "<b>₹ TBD</b><br/>Growing societies<br/><br/>Financial workflows<br/>Gate + concerns + reports", BLUE, "building"),
@@ -1422,7 +1506,7 @@ S += [Spacer(1, 5 * mm), P("Request a live demonstration", "H2x"),
       PageBreak()]
 
 # ============================ 12. FAQ ============================
-S += sect("14", "Frequently Asked Questions", "Straight answers for committees evaluating the platform.",
+S += sect("15", "Frequently Asked Questions", "Straight answers for committees evaluating the platform.",
           "circle-question", INDIGO)
 faqs = [
     ("Our committee is not tech-savvy.", "Role-based screens and a guided Setup Wizard; adoption begins with controlled, 30-day onboarding."),
