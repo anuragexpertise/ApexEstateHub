@@ -4593,8 +4593,15 @@ def _wipe_society(conn, sid: int):
     cur = conn.cursor()
     tables = _society_tables(cur)
     touched = tables + ["societies"]
+    # Only tables that actually carry a user trigger need the ALTER (each ALTER takes a table lock that a running app
+    # can block), so lock as little as possible.
+    cur.execute("""SELECT DISTINCT c.relname FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                   WHERE n.nspname = 'public' AND NOT g.tgisinternal AND c.relname = ANY(%s)""", (touched,))
+    guarded = sorted(r["relname"] for r in cur.fetchall())
     try:
-        for t in touched:
+        cur.execute("SET LOCAL lock_timeout = '45s'")
+        for t in guarded:
             cur.execute(f'ALTER TABLE "{t}" DISABLE TRIGGER USER')
         # societies.primary_bank_account_id -> accounts, and accounts -> societies: break the loop before deleting.
         cur.execute("UPDATE societies SET primary_bank_account_id = NULL WHERE id = %s", (sid,))
@@ -4615,12 +4622,36 @@ def _wipe_society(conn, sid: int):
                 raise RuntimeError(f"could not delete society {sid}: a foreign key still blocks {', '.join(stuck)}")
             pending = stuck
         cur.execute("DELETE FROM societies WHERE id = %s", (sid,))
-        for t in touched:
+        for t in guarded:
             cur.execute(f'ALTER TABLE "{t}" ENABLE TRIGGER USER')
         conn.commit()
+    except pg_errors.LockNotAvailable:
+        conn.rollback()
+        _report_lock_blockers(conn)
+        raise SystemExit("Nothing was deleted. Stop the app / close those sessions (or wait for them to finish) and re-run.")
     except Exception:
         conn.rollback()         # DDL is transactional in PostgreSQL: the triggers come back exactly as they were
         raise
+
+
+def _report_lock_blockers(conn):
+    """Print the other sessions on this database (the likely holders of the lock the wipe was waiting for)."""
+    cur = conn.cursor()
+    cur.execute("""SELECT pid, usename, COALESCE(NULLIF(application_name, ''), '-') AS app, state,
+                          COALESCE(now() - xact_start, interval '0') AS xact_age, LEFT(query, 70) AS query
+                     FROM pg_stat_activity
+                    WHERE datname = current_database() AND pid <> pg_backend_pid()
+                      AND (xact_start IS NOT NULL OR state <> 'idle')
+                    ORDER BY xact_start NULLS LAST""")
+    rows = cur.fetchall()
+    print("\n  ✗ Timed out waiting for a table lock. Other sessions that are in a transaction or busy:")
+    for r in rows:
+        print(f"    pid {r['pid']:>6}  {r['usename']}  app={r['app']}  {r['state']}  open {str(r['xact_age']).split('.')[0]}  {r['query']!r}")
+    if not rows:
+        print("    (none visible - another user's session may be hidden from this login)")
+    print("  An 'idle in transaction' session with a long age is usually a stuck earlier run. To end one yourself:\n"
+          "      SELECT pg_terminate_backend(<pid>);")
+    conn.rollback()
 
 
 def _overwrite_societies(conn, selected, assume_yes: bool):
