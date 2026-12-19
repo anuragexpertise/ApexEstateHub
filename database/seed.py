@@ -1624,7 +1624,73 @@ def seed_demo_adviser_confirmations(cur, conn, society_id: int):
 
 
 def seed_society_created_by(cur, conn, society_id: int, admin_uid: int):
-    pass
+    """Every login of the society was created by its admin (the admin row itself is stamped by seed_admin_created_by)."""
+    cur.execute("UPDATE users SET created_by = %s WHERE society_id = %s AND created_by IS NULL AND id <> %s",
+                (admin_uid, society_id, admin_uid))
+    conn.commit()
+
+
+def seed_fill_optional_columns(cur, conn, society_id: int, admin_uid: int):
+    """Last step of each society's seed: fill the plain-data columns that the earlier seeders leave NULL, wherever the
+    row exists. Every statement is guarded by `IS NULL`, so it is safe to run twice and never overwrites a value.
+
+    Deliberately NOT filled (they stay NULL, and the seed must not invent them):
+      - tax opinions that change how tax is computed: accounts.gst_class_ref / gst_supply_class, the fund GST-exempt and
+        ITC-reversal confirmations, TDS section / RCM category on expenses and vendors (a CA / advocate gives these);
+      - audit_events and adviser_reference_documents (immutable evidence: they cannot be edited after the fact);
+      - lifecycle / runtime values: effective_to, end_date, ended_*, updated_at, tokens, last_login, reset_*, last_emailed
+        / printed, reported_* on receivables, payment_gateway_id (no gateway in the demo), cheque_no (no cheque payments);
+      - values that only exist once an event has happened: matched statement-line entities, poll choices 4-5 beyond a
+        poll's choice_count, tenancy_end of a running tenancy."""
+    sid = (society_id,)
+    steps = [
+        # An office-bearer's term: 3 years from the day it started (typical AOA / co-operative term; demo assumption).
+        ("committee terms", """UPDATE committee_offices SET term_end = (term_start + INTERVAL '3 years' - INTERVAL '1 day')::date
+                                WHERE society_id = %s AND status = 'active' AND term_end IS NULL"""),
+        # Fixed deposits only (funds have no fixed rate or maturity). The rate is read from the name ('FD 7.25%'),
+        # otherwise 7%; a matured one matured the day it was sold, the others run one year from purchase.
+        ("deposit rate/maturity", r"""UPDATE deposits
+              SET interest_rate = COALESCE(NULLIF(substring(deposit_name from '([0-9]+\.[0-9]+)%%'), '')::numeric, 7.000),
+                  maturity_date = CASE WHEN deposit_name ~* 'matured' AND sale_date IS NOT NULL THEN sale_date
+                                       ELSE (purchase_date + INTERVAL '1 year')::date END
+            WHERE society_id = %s AND interest_rate IS NULL AND maturity_date IS NULL AND purchase_date IS NOT NULL
+              AND deposit_name ~* '(\mFD\M|fixed deposit)'"""),
+        # A vendor that has been invited and bid has a bid amount.
+        ("vendor bid amounts", """UPDATE concerns_assigns SET bid_amount = 1500 + 250 * (id %% 8)
+                                   WHERE society_id = %s AND role = 'VND' AND bid_amount IS NULL
+                                     AND status IN ('bid_submitted','assigned','accepted','resolved','closed')"""),
+        ("resolved/closed by", """UPDATE concerns_assigns SET resolved_by = COALESCE(resolved_by, assigned_by),
+                                         closed_by = CASE WHEN status = 'closed' THEN COALESCE(closed_by, assigned_by) END
+                                   WHERE society_id = %s AND status IN ('resolved','closed')
+                                     AND (resolved_by IS NULL OR (status = 'closed' AND closed_by IS NULL))"""),
+        # The signed day's cash count agrees with the books (the same derived balance the cashbook screen compares).
+        ("cashbook cash count", """UPDATE cashbook_signatures
+                                      SET closing_cash_declared = fn_cih_balance_asof(society_id, day),
+                                          notes = 'Cash counted at close of day; agrees with the cashbook'
+                                    WHERE society_id = %s AND closing_cash_declared IS NULL AND signed_at IS NOT NULL"""),
+        # A gate / duty entry is a manual one (no geofence or QR proof in the demo); closed shifts record who closed them.
+        ("gate method", """UPDATE gate_access SET method = 'manual',
+                                  updated_by = CASE WHEN time_out IS NOT NULL THEN COALESCE(updated_by, created_by) ELSE updated_by END
+                            WHERE society_id = %s AND method IS NULL"""),
+        ("segregation-of-duties user", "UPDATE sod_step_log SET user_id = %s WHERE society_id = %s AND user_id IS NULL"),
+        ("decision-type creator", "UPDATE society_decision_types SET created_by = %s WHERE society_id = %s AND created_by IS NULL"),
+        ("sealed annex submitter", """UPDATE onboarding_annexes SET submitted_by = %s, submitted_at = COALESCE(sealed_at, created_at)
+                                       WHERE society_id = %s AND status IN ('submitted','sealed') AND submitted_at IS NULL"""),
+        # A flat-owner's role grant is linked to their apartment (entity_link is "the apartment this grant is about").
+        ("role entity link", """UPDATE user_role_assignments ura SET entity_link = u.linked_id
+                                  FROM users u
+                                 WHERE u.id = ura.user_id AND ura.society_id = %s AND ura.entity_link IS NULL
+                                   AND u.role = 'apartment' AND u.linked_id IS NOT NULL"""),
+    ]
+    filled = []
+    for label, sql in steps:
+        # "%s" count decides the parameters: (admin, society) for the *_by steps, (society) for the rest.
+        params = (admin_uid, society_id) if sql.count("%s") == 2 else sid
+        cur.execute(sql, params)
+        if cur.rowcount:
+            filled.append(f"{label} ({cur.rowcount})")
+    conn.commit()
+    print(f"  ✓ Optional columns filled: {', '.join(filled) if filled else 'nothing to fill'}")
 
 
 def seed_admin_created_by(cur, conn, admin_uid: int):
@@ -4253,6 +4319,7 @@ def seed_apple_farms(cur, conn) -> int:
     conn.commit()
     empty = [c for c, v in _one(cur, "SELECT * FROM societies WHERE id=%s", (sid,)).items() if v is None]
     print(f"  ✓ societies row complete; columns still NULL: {empty or 'none'}")
+    seed_fill_optional_columns(cur, conn, sid, admin_uid)
     # No ledger anchor yet: an empty ledger has nothing to anchor (the app anchors once entries exist).
     reg = _one(cur, "SELECT regime_code FROM society_legal_regime WHERE society_id=%s", (sid,))
     print(f"  ✓ {APPLE_FARMS_NAME}: regime {reg['regime_code'] if reg else 'NONE'}; {len(APPLE_FARMS_APARTMENTS)} apartments, "
@@ -4344,6 +4411,7 @@ def _run_seed_unguarded(conn):
     seed_up_aoa_compliance_data(cur, conn, society_id, admin_uid, apt1_id, apt2_id)
     normalise_bank_leg_narrations(cur, conn, society_id)
     seed_bank_statements(cur, conn, society_id, admin_uid)
+    seed_fill_optional_columns(cur, conn, society_id, admin_uid)
 
     print()
     print("  Seed rule audit:")
