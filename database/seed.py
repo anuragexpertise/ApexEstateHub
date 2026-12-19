@@ -994,8 +994,9 @@ def seed_compliance_settings(cur, conn, society_id: int):
            (society_id, sinking_fund_rate_basis, repair_fund_rate_basis,
             fund_gst_exempt, fund_charges_interest, gst_filing_cadence,
             gst_registered, gstin, tds_no_pan_action, default_export_format)
-           VALUES (%s,'per_sq_ft','per_sq_ft',FALSE,TRUE,'monthly',TRUE,%s,'warn','structured')""",
-        (society_id, SOCIETY["gstin"]),
+           VALUES (%s,'per_sq_ft','per_sq_ft',FALSE,TRUE,'monthly',TRUE,
+                   COALESCE((SELECT gstin FROM societies WHERE id=%s), %s),'warn','structured')""",
+        (society_id, society_id, SOCIETY["gstin"]),
     )
     conn.commit()
     print("  ✓ Compliance settings seeded")
@@ -3828,6 +3829,33 @@ APPLE_FARMS_STAFF = (
     ("admin",      "admin@applefarms.com",      "AppleAdmin@2024", "Apple Farms Admin"),
     ("accountant", "accountant@applefarms.com", "AppleAcct@2024",  "Anita Rao"),
 )
+# The three signing offices log in under their office name (as president@srr.com etc. do for Sunrise). The flat still
+# holds the office, so each is an apartment-owner login; the rest of the committee keeps owner{n}@applefarms.com.
+# secretary@applefarms.com is also societies.secretary_email, so mail to the society reaches the real Secretary.
+APPLE_FARMS_OFFICE_LOGINS = {
+    "president": ("president@applefarms.com", "ApplePresident@2024"),
+    "secretary": ("secretary@applefarms.com", "AppleSecretary@2024"),
+    "treasurer": ("treasurer@applefarms.com", "AppleTreasurer@2024"),
+}
+# Every column of `societies`. Values that need a row created later (primary_bank_account_id, the *_by user ids,
+# grievance officer, certificate file/hash, undivided_interest_basis) are filled further down in seed_apple_farms.
+APPLE_FARMS_SOCIETY = {
+    "PAN_number": "APPLF1234K", "TAN_number": "LKNA12345B", "gstin": "09APPLF1234K1Z5",
+    "address": "Orchard Road, Lucknow, UP - 226001", "state": "Uttar Pradesh", "constitution": "AOA",
+    "email": "office@applefarms.com", "phone": "9876544000",
+    "secretary_name": "Arjun Nair", "secretary_phone": "9876501003",
+    "secretary_email": APPLE_FARMS_OFFICE_LOGINS["secretary"][0],
+    "plan": "Free", "gate_logic": "both", "duty_hrs": "8", "attendance_proof_mode": "off",
+    "geofence_lat": 26.8467000, "geofence_lon": 80.9462000, "geofence_radius_m": 200,
+    "registration_number": "APPLEFARMS1",
+    "cash_limit_mode": "warn", "max_receipt_amount": 1000000,
+    "upi_vpa": "applefarms@sbi", "upi_payee_name": "Apple Farms AOA",
+    "onboarding_state": "active", "onboarding_phase": "complete",
+    "esign_required": False, "signing_mode": "password",
+    "stepup_review_required": False, "stepup_initial": True,
+    "operator_name": "EstateHub LLP", "operator_address": "Agra, UP, India",
+}
+
 # 10 apartments: (flat, owner, size sq ft, mobile, alt_mobile, alt address, committee office).
 # The committee is the 10 owners: the five single-seat offices plus five working-committee members.
 APPLE_FARMS_APARTMENTS = (
@@ -4062,15 +4090,13 @@ def seed_apple_farms(cur, conn) -> int:
     if clash:
         raise SystemExit(f"Society id={APPLE_FARMS_ID} is already '{clash['name']}'; Apple Farms must be society "
                          f"{APPLE_FARMS_ID}. Reset the database and seed again.")
+    soc_cols = {"id": APPLE_FARMS_ID, "name": APPLE_FARMS_NAME, **APPLE_FARMS_SOCIETY,
+                "plan_validity": today + timedelta(days=365), "calc_start_date": today,
+                "stepup_password_hash": _seed_signing_secret("Setup@2024")}
     sid = _one(
         cur,
-        """INSERT INTO societies
-           (id, name, PAN_number, address, state, email, phone, secretary_name, secretary_phone, secretary_email,
-            plan, plan_validity, calc_start_date, duty_hrs, registration_number, onboarding_state)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'active') RETURNING id""",
-        (APPLE_FARMS_ID, APPLE_FARMS_NAME, "APPLF1234K", "Orchard Road, Lucknow", APPLE_FARMS_STATE, "office@applefarms.com",
-         "9876544000", "Arjun Nair", "9876501003", "secretary@applefarms.com", "Free",
-         today + timedelta(days=365), today, "8", "APPLEFARMS1"),
+        f"INSERT INTO societies ({', '.join(soc_cols)}) VALUES ({', '.join(['%s'] * len(soc_cols))}) RETURNING id",
+        tuple(soc_cols.values()),
     )["id"]
     cur.execute("SELECT setval(pg_get_serial_sequence('societies','id'), (SELECT COALESCE(MAX(id),1) FROM societies))")
     conn.commit()
@@ -4110,6 +4136,7 @@ def seed_apple_farms(cur, conn) -> int:
     # Apartments + owner logins + committee seats.
     logins = []
     seated = 0
+    owner_email = {}            # apartment index -> that owner's login email
     for i, (flat, owner, size, mobile, alt_mobile, alt_addr, office) in enumerate(APPLE_FARMS_APARTMENTS, start=1):
         apt_id = _one(
             cur,
@@ -4119,7 +4146,8 @@ def seed_apple_farms(cur, conn) -> int:
                ON CONFLICT (society_id,flat_number) DO UPDATE SET owner_name = EXCLUDED.owner_name RETURNING id""",
             (sid, flat, owner, f"photos/owner_{flat}.jpg", f"id_proofs/owner_{flat}.jpg", mobile, alt_mobile,
              alt_addr, size, today))["id"]
-        email, password = f"owner{i}@applefarms.com", f"AppleOwner{i}@2024"
+        email, password = APPLE_FARMS_OFFICE_LOGINS.get(office, (f"owner{i}@applefarms.com", f"AppleOwner{i}@2024"))
+        owner_email[i] = email
         uid = add_user("apartment", email, password, owner, apt_id, "owner")
         conn.commit()
         cur.execute("SELECT fn_appoint_office_bearer(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
@@ -4181,7 +4209,7 @@ def seed_apple_farms(cur, conn) -> int:
         else:
             sig = put(f"signatures/{office}.png")
         cur.execute("UPDATE committee_offices SET signature_image=%s WHERE society_id=%s AND user_id="
-                    "(SELECT id FROM users WHERE email=%s) AND status='active'", (sig, sid, f"owner{i}@applefarms.com"))
+                    "(SELECT id FROM users WHERE email=%s) AND status='active'", (sig, sid, owner_email[i]))
     conn.commit()
 
     seed_events_and_concerns(cur, conn, sid, admin_uid, events=APPLE_FARMS_EVENTS, concerns=APPLE_FARMS_CONCERNS)
@@ -4202,6 +4230,26 @@ def seed_apple_farms(cur, conn) -> int:
     seed_account_statutory_mappings(cur, conn, sid)
     seed_society_created_by(cur, conn, sid, admin_uid)
     complete_master_data(cur, conn, sid, "Apple_Farms", admin_uid)
+
+    # The societies columns that need rows created above. DEMO DATA ONLY: the CA-rate and operator confirmations stand
+    # in for what a real society does itself, and the certificate is a placeholder PDF hashed the way an uploaded one is.
+    gro = _one(cur, """SELECT holder_name, email, phone FROM committee_offices
+                        WHERE society_id=%s AND status='active' AND office_code='working_committee_member'
+                        ORDER BY id LIMIT 1""", (sid,))
+    cert = (b"%PDF-1.4\n% DEMO SEED - NOT A REGISTRATION CERTIFICATE. Replace with the real document.\n"
+            b"1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%EOF\n")
+    (dest / "registration_certificate.pdf").write_bytes(cert)
+    cur.execute(
+        """UPDATE societies SET ca_rates_confirmed_at = NOW(), ca_rates_confirmed_by = %s,
+                  operator_confirmed_at = NOW(), operator_confirmed_by = %s,
+                  grievance_officer_name = %s, grievance_officer_email = %s, grievance_officer_phone = %s,
+                  registration_certificate_file = %s, registration_certificate_hash = %s
+            WHERE id = %s""",
+        (admin_uid, admin_uid, gro["holder_name"], gro["email"], gro["phone"],
+         "registration_certificate.pdf", hashlib.sha256(cert).hexdigest(), sid))
+    conn.commit()
+    empty = [c for c, v in _one(cur, "SELECT * FROM societies WHERE id=%s", (sid,)).items() if v is None]
+    print(f"  ✓ societies row complete; columns still NULL: {empty or 'none'}")
     # No ledger anchor yet: an empty ledger has nothing to anchor (the app anchors once entries exist).
     reg = _one(cur, "SELECT regime_code FROM society_legal_regime WHERE society_id=%s", (sid,))
     print(f"  ✓ {APPLE_FARMS_NAME}: regime {reg['regime_code'] if reg else 'NONE'}; {len(APPLE_FARMS_APARTMENTS)} apartments, "
@@ -4209,7 +4257,9 @@ def seed_apple_farms(cur, conn) -> int:
           f"all balances 0.00 as of {today}; no transactions yet")
     for role, email, password, name in APPLE_FARMS_STAFF:
         print(f"    {role:10} {email}  /  {password}")
-    print("    (owner1-10@, vendor1-10@, guard1-10@applefarms.com; passwords AppleOwner{n}@2024 / AppleVendor{n}@2024 / AppleGuard{n}@2024)")
+    for office, (email, password) in APPLE_FARMS_OFFICE_LOGINS.items():
+        print(f"    {office:10} {email}  /  {password}")
+    print("    (other owners owner{n}@, vendor1-10@, guard1-10@applefarms.com; passwords AppleOwner{n}@2024 / AppleVendor{n}@2024 / AppleGuard{n}@2024)")
     return sid
 
 
