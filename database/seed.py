@@ -91,9 +91,12 @@ Usage
 -----
     python3 database/seed.py                   # standalone run
     python3 database/seed.py --list-societies  # show the seedable societies and their demo_data folders
-    python3 database/seed.py                   # Sunrise Residency (society 1) + Apple Farms (society 2)
-    python3 database/seed.py --society sunrise # Sunrise alone ('--society apple_farms' adds Apple Farms)
+    python3 database/seed.py                   # every society: Sunrise Residency (1) + Apple Farms (2)
+    python3 database/seed.py --society sunrise # ONLY the societies named: sunrise, apple_farms, or all
+    python3 database/seed.py --society apple_farms --overwrite   # delete Apple Farms (asks first; --yes skips) and rebuild it
     python3 database/seed.py --history         # Sunrise WITH FY 2025-26 history posted through Historical Upload
+                                               # (only Sunrise has history data; --history NAME picks societies)
+    python3 database/seed.py -i                # ask which societies, overwrite, history
     python3 database/seed.py --write-demo-files  # also (re)write generated files under demo_data/ (bank statements)
     python3 database/migrate.py --seed         # migrate.py delegates here
 """
@@ -4494,41 +4497,173 @@ def run_seed(conn):
             conn.close()
 
 
-# Societies the seed can create. Sunrise (society 1) is the base seed and always runs: the global reference data
-# (roles, legal regimes, rules) and every audit hang off it. The others are opt-in, chosen with --society.
-# Each society's images/documents live in demo_data/<folder>/ (None = the society needs no files).
+# Societies the seed can create, chosen with --society (default: all of them). Each society's images/documents live in
+# demo_data/<folder>/. "sunrise" is built by run_seed() (society 1); the others have a seeder function. Sunrise is also
+# where the global reference data (roles, legal regimes, rules) is installed, so when it is NOT selected
+# _seed_global_reference() makes sure that data is present and another society can be seeded on its own.
+# "history": the society has a prior-financial-year seeder (--history).
 DEMO_DATA_DIR = REPO_ROOT / "demo_data"
 SEED_SOCIETIES = {
-    "sunrise":      {"label": "Sunrise Residency (society 1, always seeded)", "folder": "Sunrise", "seeder": None},
+    "sunrise":      {"label": "Sunrise Residency (society 1; FY 2025-26 history with --history)", "folder": "Sunrise",
+                     "seeder": None, "id": SOCIETY_ID, "history": True},
     "apple_farms":  {"label": "Apple Farms: active, zero balances today, UP_AOA_2010", "folder": "Apple_Farms",
-                     "seeder": seed_apple_farms},
+                     "seeder": seed_apple_farms, "id": APPLE_FARMS_ID, "history": False},
 }
 
 
 def _parse_society_choice(raw) -> list:
-    """['apple_farms'] / ['all'] -> validated list of opt-in society keys. Raises SystemExit on typos."""
-    optional = [k for k, v in SEED_SOCIETIES.items() if v["seeder"]]
+    """['apple_farms'] / ['sunrise,apple_farms'] / ['all'] -> validated society keys in seeding order.
+    Raises SystemExit on typos."""
+    allowed = list(SEED_SOCIETIES)
     keys = []
     for item in raw or []:
         for k in (x.strip().lower().replace("-", "_") for x in item.split(",") if x.strip()):
             if k == "all":
-                keys += optional
-            elif k == "sunrise":
-                continue
-            elif k in optional:
+                keys += allowed
+            elif k in allowed:
                 keys.append(k)
             else:
-                raise SystemExit(f"Unknown society '{k}'. Choose from: sunrise, {', '.join(optional)}, all "
-                                 f"(see --list-societies).")
-    return [k for k in optional if k in keys]      
+                raise SystemExit(f"Unknown society '{k}'. Choose from: {', '.join(allowed)}, all (see --list-societies).")
+    return [k for k in allowed if k in keys]
+
+
+def _parse_history_choice(raw, selected) -> list:
+    """--history: None -> no history; bare --history -> every selected society that has history data; names -> those,
+    validated. Only societies with a history seeder (SEED_SOCIETIES[k]["history"]) can take it."""
+    if raw is None:
+        return []
+    capable = [k for k, v in SEED_SOCIETIES.items() if v["history"]]
+    if not raw:
+        chosen = [k for k in selected if k in capable]
+        if not chosen:
+            raise SystemExit(f"--history: none of the selected societies has history data (only {', '.join(capable)}).")
+        return chosen
+    chosen = _parse_society_choice(raw)
+    bad = [k for k in chosen if k not in capable]
+    if bad:
+        raise SystemExit(f"--history: no history data is defined for {', '.join(bad)} (only {', '.join(capable)}).")
+    absent = [k for k in chosen if k not in selected]
+    if absent:
+        raise SystemExit(f"--history {', '.join(absent)}: that society is not being seeded; add it to --society.")
+    return chosen
 
 
 def _check_demo_files(keys):
     """Every selected society's demo_data folder must exist before anything is written."""
-    for k in ["sunrise", *keys]:
+    for k in keys:
         folder = SEED_SOCIETIES[k]["folder"]
         if folder and not (DEMO_DATA_DIR / folder).is_dir():
             raise SystemExit(f"demo_data/{folder}/ is missing - the files for '{k}' must be present there.")
+
+
+def _seed_global_reference(conn):
+    """The platform-wide reference data run_seed() installs alongside Sunrise (legal catalogue, master admin, RBAC
+    roles, KPI links, state thresholds, decision types, statutory heads). Every step is idempotent, so this is safe on
+    a database that already has it. Used when Sunrise is not being seeded, so that another society can be seeded
+    alone. seed_gst_rates is left out on purpose: it writes a row for society 1."""
+    cur = conn.cursor()
+    seed_legal_reference(cur, conn)
+    seed_master_admin(cur, conn)
+    seed_rbac_roles(cur, conn)
+    seed_kpi_rule_links(cur, conn)
+    seed_state_compliance_thresholds(cur, conn)
+    seed_decision_types(cur, conn)
+    seed_statutory_head_catalog(cur, conn)
+    conn.commit()
+    print("  ✓ Global reference data present (Sunrise not selected)")
+
+
+def _society_tables(cur) -> list:
+    """Every base table in `public` that carries a society_id column."""
+    cur.execute("""SELECT c.table_name FROM information_schema.columns c
+                     JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+                    WHERE c.table_schema = 'public' AND c.column_name = 'society_id' AND t.table_type = 'BASE TABLE'
+                    ORDER BY c.table_name""")
+    return [r["table_name"] for r in cur.fetchall()]
+
+
+def _wipe_society(conn, sid: int):
+    """Delete society `sid` and every row that belongs to it, in ONE transaction: it all goes or nothing does.
+
+    Tables are found from the schema (every table with a society_id column), so a new table is covered without editing
+    this function. User triggers (the immutable-ledger and source guards) are switched off on those tables for the
+    delete only; foreign-key actions still run. Tables that a foreign key blocks are retried after the ones that
+    depend on them. Demo data only: this deletes ledger rows and audit events too."""
+    from psycopg2 import errors as pg_errors
+    cur = conn.cursor()
+    tables = _society_tables(cur)
+    touched = tables + ["societies"]
+    try:
+        for t in touched:
+            cur.execute(f'ALTER TABLE "{t}" DISABLE TRIGGER USER')
+        # societies.primary_bank_account_id -> accounts, and accounts -> societies: break the loop before deleting.
+        cur.execute("UPDATE societies SET primary_bank_account_id = NULL WHERE id = %s", (sid,))
+        pending = list(tables)
+        while pending:
+            stuck = []
+            for t in pending:
+                cur.execute("SAVEPOINT wipe")
+                try:
+                    cur.execute(f'DELETE FROM "{t}" WHERE society_id = %s', (sid,))
+                    cur.execute("RELEASE SAVEPOINT wipe")
+                except (pg_errors.ForeignKeyViolation, pg_errors.NotNullViolation):
+                    # NotNull: a composite ON DELETE SET NULL key (e.g. bank_statement_lines -> accounts) would also
+                    # null its society_id; the child table is deleted first on the retry.
+                    cur.execute("ROLLBACK TO SAVEPOINT wipe")
+                    stuck.append(t)
+            if len(stuck) == len(pending):
+                raise RuntimeError(f"could not delete society {sid}: a foreign key still blocks {', '.join(stuck)}")
+            pending = stuck
+        cur.execute("DELETE FROM societies WHERE id = %s", (sid,))
+        for t in touched:
+            cur.execute(f'ALTER TABLE "{t}" ENABLE TRIGGER USER')
+        conn.commit()
+    except Exception:
+        conn.rollback()         # DDL is transactional in PostgreSQL: the triggers come back exactly as they were
+        raise
+
+
+def _overwrite_societies(conn, selected, assume_yes: bool):
+    """--overwrite: delete each selected society that already exists (after one confirmation) so the seed rebuilds it."""
+    cur = conn.cursor()
+    ids = [SEED_SOCIETIES[k]["id"] for k in selected]
+    cur.execute("SELECT id, name FROM societies WHERE id = ANY(%s) ORDER BY id", (ids,))
+    found = cur.fetchall()
+    if not found:
+        print("  · --overwrite: none of the selected societies exists yet — nothing to delete.")
+        return
+    print(f"\n  ⚠  --overwrite will DELETE these societies and ALL their data on {describe_target()}:")
+    for r in found:
+        print(f"       society {r['id']}: {r['name']}")
+    if not assume_yes:
+        if not sys.stdin.isatty():
+            raise SystemExit("--overwrite deletes data: pass --yes to confirm when not running from a terminal.")
+        if input("  Type OVERWRITE to continue: ").strip() != "OVERWRITE":
+            raise SystemExit("Cancelled — nothing was deleted.")
+    for r in found:
+        _wipe_society(conn, r["id"])
+        print(f"  ✓ Society {r['id']} ({r['name']}) deleted")
+
+
+def _ask(prompt: str, default: str = "") -> str:
+    ans = input(f"  {prompt}{f' [{default}]' if default else ''}: ").strip()
+    return ans or default
+
+
+def _prompt_choices(args):
+    """-i/--interactive: ask which societies to seed, whether to overwrite, and whether to add history."""
+    print("\n  Societies:")
+    keys = list(SEED_SOCIETIES)
+    for n, k in enumerate(keys, start=1):
+        print(f"    {n}) {k:12} {SEED_SOCIETIES[k]['label']}")
+    raw = _ask("Seed which? numbers or names, comma-separated, or 'all'", "all")
+    chosen = [keys[int(x) - 1] if x.isdigit() and 0 < int(x) <= len(keys) else x
+              for x in (s.strip() for s in raw.split(",")) if x]
+    args.society = [",".join(chosen)]
+    args.overwrite = _ask("Overwrite them if they already exist? (deletes their data) y/N", "n").lower().startswith("y")
+    capable = [k for k in _parse_society_choice(args.society) if SEED_SOCIETIES[k]["history"]]
+    if capable and _ask(f"Add prior-year history for {', '.join(capable)}? y/N", "n").lower().startswith("y"):
+        args.history = []
 
 
 def write_demo_bank_files(keys):
@@ -4537,15 +4672,17 @@ def write_demo_bank_files(keys):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        fy_next = date(SEED_FY + 1, 4, 1)
-        n = df.export_bank_statements(
-            cur, SOCIETY_ID, SOCIETY["name"], "Sunrise", [(1311, "SBI", "SBI-00001311"), (1312, "ICICI", "ICICI-00001312")],
-            [(f"FY{SEED_FY}-{str(SEED_FY + 1)[2:]}", SEED_FY_START, fy_next)], lambda a, d: _bf_amount(a))
-        if HISTORY_MODE:
+        n = 0
+        if "sunrise" in keys:
+            fy_next = date(SEED_FY + 1, 4, 1)
             n += df.export_bank_statements(
-                cur, SOCIETY_ID, SOCIETY["name"], "Sunrise", [(1311, "SBI", "SBI-00001311")],
-                [(f"FY{HISTORY_FY}-{str(HISTORY_FY + 1)[2:]}", HISTORY_CALC_START, HISTORY_CONTROL)],
-                lambda a, d: _bf_amount(a))
+                cur, SOCIETY_ID, SOCIETY["name"], "Sunrise", [(1311, "SBI", "SBI-00001311"), (1312, "ICICI", "ICICI-00001312")],
+                [(f"FY{SEED_FY}-{str(SEED_FY + 1)[2:]}", SEED_FY_START, fy_next)], lambda a, d: _bf_amount(a))
+            if HISTORY_MODE:
+                n += df.export_bank_statements(
+                    cur, SOCIETY_ID, SOCIETY["name"], "Sunrise", [(1311, "SBI", "SBI-00001311")],
+                    [(f"FY{HISTORY_FY}-{str(HISTORY_FY + 1)[2:]}", HISTORY_CALC_START, HISTORY_CONTROL)],
+                    lambda a, d: _bf_amount(a))
         if "apple_farms" in keys:
             t = date.today()
             y = t.year if t.month >= 4 else t.year - 1
@@ -4560,39 +4697,61 @@ def write_demo_bank_files(keys):
 def main():
     parser = argparse.ArgumentParser(description="EstateHub demo data seed")
     parser.add_argument("--society", action="append", metavar="NAME[,NAME]",
-                        help="also seed these societies after Sunrise: " + ", ".join(
-                            k for k, v in SEED_SOCIETIES.items() if v["seeder"]) + ", or all")
+                        help="seed ONLY these societies: " + ", ".join(SEED_SOCIETIES) + ", or all (default: all)")
+    parser.add_argument("--overwrite", action="store_true",
+                        help="first DELETE each selected society that already exists (all its data), then seed it afresh")
+    parser.add_argument("--yes", "-y", action="store_true", help="do not ask before --overwrite deletes anything")
+    parser.add_argument("--history", nargs="*", metavar="NAME",
+                        help="add prior-year history. Bare --history = every selected society that has it (only "
+                             "sunrise: FY 2025-26, calc start 1-Apr-2025, a bank statement posted through Historical "
+                             "Upload; without it Sunrise starts at its 1-Apr-2026 brought-forward date)")
+    parser.add_argument("--interactive", "-i", action="store_true",
+                        help="ask which societies, whether to overwrite and whether to add history")
     parser.add_argument("--write-demo-files", action="store_true",
                         help="after seeding, (re)write the generated bank statements (xlsx + pdf) into demo_data/")
     parser.add_argument("--list-societies", action="store_true", help="list the seedable societies and exit")
-    parser.add_argument("--history", action="store_true",
-                        help="Sunrise with FY 2025-26 history: calc start 1-Apr-2025, a bank statement posted through "
-                             "Historical Upload (without it Sunrise starts at its 1-Apr-2026 brought-forward date)")
-    parser.add_argument("--apple-farms", action="store_true", help="same as --society apple_farms")
+    parser.add_argument("--apple-farms", action="store_true", help="also seed Apple Farms (same as adding apple_farms to --society)")
     args = parser.parse_args()
     if args.list_societies:
         for k, v in SEED_SOCIETIES.items():
             where = f"demo_data/{v['folder']}/" if v["folder"] else "(no files)"
-            print(f"  {k:13} {where:26} {v['label']}")
+            hist = "history" if v["history"] else ""
+            print(f"  {k:13} id={v['id']}  {where:26} {hist:8} {v['label']}")
         return
+    if args.interactive:
+        _prompt_choices(args)
+    # Default: every society. --society names exactly the ones to seed (sunrise is no longer implied).
+    selected = _parse_society_choice(args.society) if args.society else list(SEED_SOCIETIES)
+    if args.apple_farms and "apple_farms" not in selected:
+        selected = _parse_society_choice([",".join([*selected, "apple_farms"])])
+    history = _parse_history_choice(args.history, selected)
     global HISTORY_MODE
-    HISTORY_MODE = bool(args.history)
-    # Default: Sunrise (id 1) and Apple Farms (id 2). --society sunrise = Sunrise alone.
-    keys = (_parse_society_choice(args.society) if args.society else ["apple_farms"])
-    if args.apple_farms and "apple_farms" not in keys:
-        keys.append("apple_farms")
-    _check_demo_files(keys)
+    HISTORY_MODE = "sunrise" in history
+    _check_demo_files(selected)
+    print(f"  Seeding: {', '.join(selected)}" + (f"  | overwrite" if args.overwrite else "")
+          + (f"  | history: {', '.join(history)}" if history else ""))
     conn = get_conn()
-    print("  ✓ Connected to Aiven PostgreSQL")
-    run_seed(conn)                      # closes `conn`
-    for k in keys:
+    print(f"  ✓ Connected to {describe_target()}")
+    if args.overwrite:
+        _overwrite_societies(conn, selected, args.yes)
+    if "sunrise" in selected:
+        run_seed(conn)                  # closes `conn`
+    else:
+        try:
+            _seed_global_reference(conn)
+        finally:
+            conn.close()
+    for k in selected:
+        seeder = SEED_SOCIETIES[k]["seeder"]
+        if not seeder:
+            continue
         conn = get_conn()
         try:
-            SEED_SOCIETIES[k]["seeder"](conn.cursor(), conn)
+            seeder(conn.cursor(), conn)
         finally:
             conn.close()
     if args.write_demo_files:
-        write_demo_bank_files(keys)
+        write_demo_bank_files(selected)
 
 
 if __name__ == "__main__":
