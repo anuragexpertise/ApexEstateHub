@@ -20451,11 +20451,16 @@ LANGUAGE plpgsql STABLE AS $$
 DECLARE
     r RECORD;
 BEGIN
-    -- Check direct employees
+    -- Check direct employees and security staff (both directly employed by the
+    -- society, so both carry EPF/ESIC challan obligations).
     FOR r IN
         SELECT e.id, e.name
         FROM employees e
         WHERE e.society_id = p_society_id AND e.is_active
+        UNION ALL
+        SELECT ss.id, ss.name
+        FROM security_staff ss
+        WHERE ss.society_id = p_society_id AND ss.is_active
     LOOP
         SELECT EXISTS (
             SELECT 1 FROM labour_challans lc
@@ -20542,21 +20547,45 @@ CREATE OR REPLACE FUNCTION fn_labour_invoice_hold_gate(
 RETURNS TABLE (hold BOOLEAN, reason TEXT)
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
+    v_is_agency BOOLEAN := FALSE;
+    v_is_staff BOOLEAN := FALSE;
+    v_is_employee BOOLEAN := FALSE;
     v_compliant BOOLEAN;
 BEGIN
-    -- Check if this vendor is a manpower agency with pending challans
+    -- Is this entity an active manpower agency (contract valid for the month)?
     SELECT EXISTS (
         SELECT 1 FROM manpower_agencies ma
         WHERE ma.society_id = p_society_id
           AND ma.agency_name ILIKE p_vendor_name
           AND ma.is_active
           AND (ma.contract_end IS NULL OR ma.contract_end >= p_month)
-    ) INTO v_compliant;
+    ) INTO v_is_agency;
 
-    IF v_compliant THEN
+    -- Is this entity an active directly-employed security staff member?
+    SELECT EXISTS (
+        SELECT 1 FROM security_staff ss
+        WHERE ss.society_id = p_society_id
+          AND ss.name ILIKE p_vendor_name
+          AND ss.is_active
+    ) INTO v_is_staff;
+
+    -- Is this entity an active direct employee?
+    SELECT EXISTS (
+        SELECT 1 FROM employees e
+        WHERE e.society_id = p_society_id
+          AND e.name ILIKE p_vendor_name
+          AND e.is_active
+    ) INTO v_is_employee;
+
+    -- Only apply the hold when the entity is one we track labour compliance for.
+    IF v_is_agency OR v_is_staff OR v_is_employee THEN
         SELECT NOT compliant INTO v_compliant
-        FROM fn_labour_compliance_check(p_society_id, p_month)
-        WHERE entity_type = 'manpower_agency' AND entity_name ILIKE p_vendor_name
+        FROM fn_labour_compliance_check(p_society_id, p_month) g
+        WHERE g.entity_name ILIKE p_vendor_name
+          AND (
+              (v_is_agency AND g.entity_type = 'manpower_agency')
+              OR ((v_is_staff OR v_is_employee) AND g.entity_type = 'direct_employee')
+          )
         LIMIT 1;
 
         IF v_compliant THEN
