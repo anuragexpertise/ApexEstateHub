@@ -11,6 +11,7 @@ application login (database/app_role.py), not the owner.
     patrol       hourly  mark missed patrols and assign new ones
     ratification daily   expire overdue ratifications (fn_expire_overdue_ratifications)
     expiry       daily   end adviser appointments past their term; expire stale eSign requests
+    compliance   daily   committee warnings: dated obligations (30/7 days, overdue), complaint SLA, 72-hour breach intimation
     watchdog     hourly  alert the masters when any of the above has not run lately (a scheduler that never fires
                          leaves no failed row, so only a check on the log can notice it)
 
@@ -69,9 +70,17 @@ def job_expiry(db=None) -> dict:
     return out
 
 
+def job_compliance(db=None) -> dict:
+    """Daily: run the three alert sweeps that turn built-but-idle ENIP modules into real warnings (P2.2, P2.3, P3.2)."""
+    from app.services import compliance_alerts as ca
+    d = _db(db)
+    return {"obligations": ca.obligation_alerts(d), "concern_sla": ca.concern_sla_alerts(d),
+            "breach": ca.breach_intimations(d)}
+
+
 # How long each job may go without a finished, successful run before the watchdog complains. Daily jobs get a little over a
 # day (a late scheduler start is not an outage); hourly jobs get a little over two hours.
-MAX_AGE_HOURS = {"anchors": 26, "patrol": 2.5, "ratification": 26, "expiry": 26}
+MAX_AGE_HOURS = {"anchors": 26, "patrol": 2.5, "ratification": 26, "expiry": 26, "compliance": 26}
 
 
 def job_watchdog(db=None) -> dict:
@@ -108,7 +117,8 @@ def check_restricted_login(db=None) -> str | None:
     return None
 
 
-JOBS = {"anchors": job_anchors, "patrol": job_patrol, "ratification": job_ratification, "expiry": job_expiry, "watchdog": job_watchdog}
+JOBS = {"anchors": job_anchors, "patrol": job_patrol, "ratification": job_ratification, "expiry": job_expiry, "compliance": job_compliance,
+        "watchdog": job_watchdog}
 
 
 class JobFailed(RuntimeError):

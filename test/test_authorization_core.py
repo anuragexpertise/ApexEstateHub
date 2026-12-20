@@ -50,12 +50,14 @@ def test_platform_operator_holds_only_platform_capabilities():
 def test_capability_matrix_is_frozen():
     m = az.capability_matrix()
     assert m["treasurer"] == sorted([Cap.FINANCE_PAYMENT_APPROVE, Cap.FINANCE_REVERSE,
-                                     Cap.FINANCE_RECONCILE, Cap.FINANCE_PERIOD_CLOSE, Cap.REPORT_EXPORT,
-                                     Cap.FINANCE_TAX_RATES_MANAGE])
+                                     Cap.FINANCE_RECONCILE, Cap.FINANCE_PERIOD_CLOSE, Cap.FINANCE_YEAR_CLOSE,
+                                     Cap.REPORT_EXPORT, Cap.FINANCE_TAX_RATES_MANAGE])
     # TDS / GST rates: the CA (accountant) and the Treasurer. Never admin, auditor or the other office-bearers.
     assert sorted(r for r, caps in m.items() if Cap.FINANCE_TAX_RATES_MANAGE in caps) == ["accountant", "treasurer"]
     # Locking a financial year is irreversible: the Treasurer alone holds it.
     assert [r for r, caps in m.items() if Cap.FINANCE_PERIOD_CLOSE in caps] == ["treasurer"]
+    # ENIP P1.4: the year-end close is likewise the Treasurer's alone.
+    assert [r for r, caps in m.items() if Cap.FINANCE_YEAR_CLOSE in caps] == ["treasurer"]
     # no single role both prepares and approves payments
     for role, caps in m.items():
         assert not ({Cap.FINANCE_PAYMENT_PREPARE, Cap.FINANCE_PAYMENT_APPROVE} <= set(caps)), role
@@ -305,3 +307,33 @@ def test_auditor_ca_can_read_ledger_and_export():
         caps = aa.CAPABILITIES[kind]
         assert caps == frozenset({"ledger", "statements", "resolutions", "agreements", "appointments", "export"}), kind
 
+
+
+# ── ENIP P1.4: year close is a capability, not an admin privilege ────────────
+def test_admin_without_treasurer_assignment_cannot_close_year():
+    """Acceptance test for ENIP P1.4: admin without Treasurer assignment cannot close."""
+    assert not authorize(ADMIN, Cap.FINANCE_YEAR_CLOSE, "fy_close", now=NOW)
+    # holding the period-lock capability elsewhere does not matter; the admin has neither
+    assert not authorize(ADMIN, Cap.FINANCE_PERIOD_CLOSE, "fy_lock", now=NOW)
+
+
+def test_treasurer_assignment_closes_year_only_in_own_society():
+    t = P("admin", assignments=(asg("treasurer"),))
+    assert authorize(t, Cap.FINANCE_YEAR_CLOSE, "fy_close", target_society_id=SOC, now=NOW)
+    assert not authorize(t, Cap.FINANCE_YEAR_CLOSE, "fy_close", target_society_id=SOC + 1, now=NOW)
+
+
+@pytest.mark.parametrize("role", ["accountant", "society_secretary", "society_president", "committee_member"])
+def test_other_office_bearers_cannot_close_year(role):
+    p = P("apartment", "owner", linked_unit_id=7, assignments=(asg(role),))
+    assert not authorize(p, Cap.FINANCE_YEAR_CLOSE, "fy_close", now=NOW)
+
+
+def test_year_close_capability_is_wired_to_the_callback():
+    import pathlib
+    src = pathlib.Path(__file__).resolve().parents[1].joinpath(
+        "app/dash_apps/callbacks/drilldown_callbacks.py").read_text()
+    i = src.index("def close_fy_with_reserve")
+    head = src[max(0, i - 300):i]
+    assert "require_action(Cap.FINANCE_YEAR_CLOSE" in head
+    assert "_may_close_fy" not in src

@@ -1,6 +1,6 @@
 # Scheduled jobs (Render Cron Jobs + Aiven PostgreSQL)
 
-Five jobs run by `python scripts/run_job.py <job>`. Each writes one row to `job_runs` (start, finish, `ok`/`failed`, detail, error).
+Six jobs run by `python scripts/run_job.py <job>`. Each writes one row to `job_runs` (start, finish, `ok`/`failed`, detail, error).
 A failure alerts every platform master by push and the process exits 1, so Render marks the cron run as failed too.
 
 | Job | When (UTC) | IST | What |
@@ -9,7 +9,8 @@ A failure alerts every platform master by push and the process exits 1, so Rende
 | `patrol` | hourly `5 * * * *` | :35 | Marks missed patrol scans and assigns new patrols. |
 | `ratification` | daily `30 21 * * *` | 03:00 | Expires overdue ratifications and ratification items. |
 | `expiry` | daily `45 21 * * *` | 03:15 | Ends adviser appointments past their term and expires stale eSign requests. |
-| `watchdog` | hourly `35 * * * *` | :05 | Alerts the masters when `anchors`, `ratification` or `expiry` has no successful run in 26 hours, or `patrol` none in 2.5 hours. This is what catches a scheduler that never fired, which leaves no failed row. |
+| `compliance` | daily `50 21 * * *` | 03:20 | Warns the committee: dated obligations from `society_obligations` (30 days, 7 days, overdue; ENIP P2.3), complaints past or near their response window (P3.2) and breaches past the 72-hour Board intimation SLA (P2.2). Each warning is written once. |
+| `watchdog` | hourly `35 * * * *` | :05 | Alerts the masters when `anchors`, `ratification`, `expiry` or `compliance` has no successful run in 26 hours, or `patrol` none in 2.5 hours. This is what catches a scheduler that never fired, which leaves no failed row. |
 
 Render evaluates cron expressions in UTC.
 
@@ -17,7 +18,7 @@ Render evaluates cron expressions in UTC.
 
 * **Web service:** Render web service `estatehub` (see `render.yaml`).
 * **Database:** Aiven for PostgreSQL 16, external to Render. Do not provision a Render PostgreSQL for it.
-* **Jobs:** one **Render Cron Job** per row above, defined in `render.yaml` (`estatehub-job-anchors`, `-patrol`, `-ratification`, `-expiry`, `-watchdog`).
+* **Jobs:** one **Render Cron Job** per row above, defined in `render.yaml` (`estatehub-job-anchors`, `-patrol`, `-ratification`, `-expiry`, `-compliance`, `-watchdog`).
   Each runs `python scripts/run_job.py <job>`. Jobs never run inside the web workers, so a job cannot double up across gunicorn workers.
 
 The in-process threads in `app/services/scheduler.py` (poll expiry and reminders, retention sweep) are separate from these jobs and
@@ -34,9 +35,9 @@ still start in each web worker; their writes are claimed atomically so a second 
    | `SECRET_VAULT_KEY` | Same value as the web service (signs the anchors) |
    | `VAPID_PUBLIC`, `VAPID_PRIVATE`, `VAPID_EMAIL` | Same as the web service (used for the failure alert) |
    | `FLASK_CONFIG` | `production` |
-   | `DB_POOL_MIN` / `DB_POOL_MAX` | `1` / `2`. A job needs one connection; the default pool opens 4 on start, and five crons overlap around 21:30 to 21:45 UTC |
+   | `DB_POOL_MIN` / `DB_POOL_MAX` | `1` / `2`. A job needs one connection; the default pool opens 4 on start, and six crons overlap around 21:30 to 21:50 UTC |
 
-2. Deploy the blueprint (`render.yaml`). Render creates the five cron jobs, each reading the group.
+2. Deploy the blueprint (`render.yaml`). Render creates the six cron jobs, each reading the group.
 3. Trigger each cron job once from the dashboard (**Trigger Run**) and confirm a row appears in `job_runs`.
 
 ## The login
@@ -66,7 +67,7 @@ Keep `SECRET_MASTER_KEY` out of Render entirely; it is held offline.
 SELECT job_name, status, started_at, finished_at, error FROM job_runs ORDER BY started_at DESC LIMIT 50;
 ```
 
-* **A week of runs logged:** after seven days there should be 7 each of `anchors`, `ratification` and `expiry`, about 168 `patrol` and about 168 `watchdog` rows, all `ok`.
+* **A week of runs logged:** after seven days there should be 7 each of `anchors`, `ratification`, `expiry` and `compliance`, about 168 `patrol` and about 168 `watchdog` rows, all `ok`.
 * **A forced failure alerts the master:** trigger `estatehub-job-anchors` after setting a wrong `SECRET_VAULT_KEY` on the group; the master receives
   "Scheduled job failed: anchors" and the row is `failed`. The unit tests do this on every build (`test/test_job_runner_live.py`).
 * The week of real runs can only be shown on Render itself; this repository does not claim it.

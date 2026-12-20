@@ -1635,7 +1635,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "close_fy_with_reserve",
-    "line": 7623,
+    "line": 7628,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1646,9 +1646,12 @@
       "drill-breadcrumb"
     ],
     "guards": [
+      "require_action",
       "require_session"
     ],
-    "actions": [],
+    "actions": [
+      "finance.year.close"
+    ],
     "public": false
   },
   {
@@ -1824,7 +1827,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "lock_financial_year",
-    "line": 7732,
+    "line": 7729,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1926,7 +1929,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "update_finrec_diff",
-    "line": 7813,
+    "line": 7810,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1943,7 +1946,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "update_finrec_total",
-    "line": 7832,
+    "line": 7829,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -1960,7 +1963,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/drilldown_callbacks.py",
     "function": "update_member_ledger_state",
-    "line": 7567,
+    "line": 7569,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"

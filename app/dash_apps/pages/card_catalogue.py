@@ -203,6 +203,7 @@ KPI_CARDS = {
             SELECT COALESCE(SUM(amount), 0) AS v
             FROM payables
             WHERE society_id=%s AND role='security' AND status='pending'
+              AND kind IN ('salary', 'bonus')
         """,
         "params": 1, "format": "currency",
         "icon": "fa-user-shield", "color": "#b63b3b",

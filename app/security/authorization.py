@@ -71,6 +71,10 @@ class Cap:
     # Locking a financial year is irreversible, so it is its own power and is held by the Treasurer ALONE:
     # not the admin / secretary (no finance powers), not the accountant (the maker).
     FINANCE_PERIOD_CLOSE    = "finance.period.close"
+    # Year-end close (statutory reserve appropriation, ENIP P1.4). Posts to the ledger and cannot be repeated, so it is
+    # its own power, held by the Treasurer (the checker) ALONE. The society admin does NOT hold it: maker-checker keeps
+    # finance approval away from the admin.
+    FINANCE_YEAR_CLOSE      = "finance.year.close"
     REPORT_EXPORT           = "report.export"
     # Editing and confirming the society's TDS / GST rates. Held by the CA (accountant login) and the Treasurer.
     # The Secretary holds it ONLY while no Treasurer is seated (checked in app/services/tax_rate_service.py, because
@@ -124,6 +128,7 @@ _RES: dict[str, frozenset[str]] = {
     Cap.FINANCE_REVERSE:         frozenset({"journal_entry"}),
     Cap.FINANCE_RECONCILE:       frozenset({"bank_line"}),
     Cap.FINANCE_PERIOD_CLOSE:    frozenset({"fy_lock"}),
+    Cap.FINANCE_YEAR_CLOSE:      frozenset({"fy_close"}),
     Cap.REPORT_EXPORT:           frozenset({"financial_report"}),
     Cap.FINANCE_TAX_RATES_MANAGE: frozenset({"tax_rate_config"}),
     Cap.AUDIT_VIEW:              frozenset({"audit_report"}),
@@ -192,7 +197,8 @@ DEFAULT_CAPABILITIES: dict[str, frozenset[str]] = {
     "committee_member": frozenset({Cap.CONCERN_TRIAGE, Cap.CONCERN_ASSIGN}),
     "treasurer": frozenset({
         Cap.FINANCE_PAYMENT_APPROVE, Cap.FINANCE_REVERSE,
-        Cap.FINANCE_RECONCILE, Cap.FINANCE_PERIOD_CLOSE, Cap.REPORT_EXPORT, Cap.FINANCE_TAX_RATES_MANAGE,
+        Cap.FINANCE_RECONCILE, Cap.FINANCE_PERIOD_CLOSE, Cap.FINANCE_YEAR_CLOSE, Cap.REPORT_EXPORT,
+        Cap.FINANCE_TAX_RATES_MANAGE,
     }),
     # The society's CA logs in as an accountant.
     "accountant": frozenset({
@@ -510,6 +516,7 @@ CAP_VERBS: dict[str, frozenset[str]] = {
     Cap.FINANCE_REVERSE:          frozenset({"delete"}),
     Cap.FINANCE_RECONCILE:        frozenset({"act"}),
     Cap.FINANCE_PERIOD_CLOSE:     frozenset({"act"}),
+    Cap.FINANCE_YEAR_CLOSE:       frozenset({"act"}),
     Cap.REPORT_EXPORT:            frozenset({"view"}),
     Cap.FINANCE_TAX_RATES_MANAGE: frozenset({"new", "edit"}),
     Cap.AUDIT_VIEW:               frozenset({"view"}),

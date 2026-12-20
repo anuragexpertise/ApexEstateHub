@@ -1215,6 +1215,24 @@ LANGUAGE sql STABLE AS $$
      ORDER BY c.created_at;
 $$;
 
+-- SOCIETY OBLIGATIONS (ENIP P2.3)
+-- Dated obligation instances for a society (AGM, audit, returns, insurance / lift / fire renewals). The RULES (what each
+-- obligation is, its warning windows, its provisional statutory basis) live in app.services.obligations; this table holds
+-- the INSTANCES with a due date. The daily `compliance` job classifies each open instance against its rule and warns the
+-- committee at 30 and 7 days and when overdue. Completing an instance (completed_at) stops the warnings.
+CREATE TABLE society_obligations (
+    id SERIAL PRIMARY KEY,
+    society_id INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,
+    rule_code VARCHAR(40) NOT NULL,
+    due_date DATE NOT NULL,
+    reference VARCHAR(200),
+    completed_at TIMESTAMP,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_society_obligation UNIQUE (society_id, rule_code, due_date)
+);
+CREATE INDEX idx_society_obligations_open
+    ON society_obligations (society_id, due_date) WHERE completed_at IS NULL;
+
 -- CONCERNS_ASSIGNS — unified per-assignee lifecycle (2026-07 overhaul)
 --
 -- One row per (concern, role, entity). Carries the FULL delegation
@@ -20485,6 +20503,7 @@ RETURNS TABLE (
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
     r RECORD;
+    v_any BOOLEAN := FALSE;
 BEGIN
     -- Check direct employees and security staff (both directly employed by the
     -- society, so both carry EPF/ESIC challan obligations).
@@ -20495,14 +20514,14 @@ BEGIN
         UNION ALL
         SELECT ss.id, ss.name
         FROM security_staff ss
-        WHERE ss.society_id = p_society_id AND ss.is_active
+        WHERE ss.society_id = p_society_id AND ss.active
     LOOP
         SELECT EXISTS (
             SELECT 1 FROM labour_challans lc
             WHERE lc.society_id = p_society_id
               AND lc.challan_month = p_month
               AND lc.entity_type = 'direct_employee'
-              AND lc.entity_name = e.name
+              AND lc.entity_name = r.name
               AND lc.challan_type IN ('EPF', 'BOTH')
               AND lc.epf_challan_no IS NOT NULL
         ) INTO epf_uploaded;
@@ -20512,11 +20531,12 @@ BEGIN
             WHERE lc.society_id = p_society_id
               AND lc.challan_month = p_month
               AND lc.entity_type = 'direct_employee'
-              AND lc.entity_name = e.name
+              AND lc.entity_name = r.name
               AND lc.challan_type IN ('ESIC', 'BOTH')
               AND lc.esic_challan_no IS NOT NULL
         ) INTO esic_uploaded;
 
+        v_any := TRUE;
         entity_type := 'direct_employee';
         entity_name := r.name;
         epf_due := TRUE;  -- Assume EPF due for all direct employees
@@ -20538,7 +20558,7 @@ BEGIN
             WHERE lc.society_id = p_society_id
               AND lc.challan_month = p_month
               AND lc.entity_type = 'manpower_agency'
-              AND lc.entity_name = ma.agency_name
+              AND lc.entity_name = r.agency_name
               AND lc.challan_type IN ('EPF', 'BOTH')
               AND lc.epf_challan_no IS NOT NULL
         ) INTO epf_uploaded;
@@ -20548,11 +20568,12 @@ BEGIN
             WHERE lc.society_id = p_society_id
               AND lc.challan_month = p_month
               AND lc.entity_type = 'manpower_agency'
-              AND lc.entity_name = ma.agency_name
+              AND lc.entity_name = r.agency_name
               AND lc.challan_type IN ('ESIC', 'BOTH')
               AND lc.esic_challan_no IS NOT NULL
         ) INTO esic_uploaded;
 
+        v_any := TRUE;
         entity_type := 'manpower_agency';
         entity_name := r.agency_name;
         epf_due := TRUE;
@@ -20562,7 +20583,7 @@ BEGIN
         RETURN NEXT;
     END LOOP;
 
-    IF NOT FOUND THEN
+    IF NOT v_any THEN
         entity_type := NULL; entity_name := NULL;
         epf_due := FALSE; epf_uploaded := FALSE;
         esic_due := FALSE; esic_uploaded := FALSE;
@@ -20585,7 +20606,7 @@ DECLARE
     v_is_agency BOOLEAN := FALSE;
     v_is_staff BOOLEAN := FALSE;
     v_is_employee BOOLEAN := FALSE;
-    v_compliant BOOLEAN;
+    v_noncompliant BOOLEAN;
 BEGIN
     -- Is this entity an active manpower agency (contract valid for the month)?
     SELECT EXISTS (
@@ -20601,7 +20622,7 @@ BEGIN
         SELECT 1 FROM security_staff ss
         WHERE ss.society_id = p_society_id
           AND ss.name ILIKE p_vendor_name
-          AND ss.is_active
+          AND ss.active
     ) INTO v_is_staff;
 
     -- Is this entity an active direct employee?
@@ -20614,7 +20635,7 @@ BEGIN
 
     -- Only apply the hold when the entity is one we track labour compliance for.
     IF v_is_agency OR v_is_staff OR v_is_employee THEN
-        SELECT NOT compliant INTO v_compliant
+        SELECT NOT g.compliant INTO v_noncompliant
         FROM fn_labour_compliance_check(p_society_id, p_month) g
         WHERE g.entity_name ILIKE p_vendor_name
           AND (
@@ -20623,7 +20644,7 @@ BEGIN
           )
         LIMIT 1;
 
-        IF v_compliant THEN
+        IF v_noncompliant THEN
             hold := TRUE;
             reason := 'Labour compliance pending: missing EPF/ESIC challan for ' || to_char(p_month, 'Mon YYYY');
             RETURN NEXT; RETURN;

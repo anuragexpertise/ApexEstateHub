@@ -3736,7 +3736,7 @@ def _render_card(
                 reserve_history = loaders.get_fy_closure_history(sid_val)
             # The lock panel. The state is read-only and harmless for any role; whether the button is live depends
             # on the capability finance.period.close (the Treasurer), asked of the server-side policy engine.
-            lock_state, can_lock = None, False
+            lock_state, can_lock, can_close_year = None, False, False
             if sid_val and selected_fy:
                 try:
                     from app.security import service_guard as _sg
@@ -3745,6 +3745,8 @@ def _render_card(
                     lock_state = fy_lock_service.get_lock_state(sid_val, selected_fy)
                     can_lock = _sg.check(_LockCap.FINANCE_PERIOD_CLOSE, "fy_lock", target_society_id=sid_val,
                                          audit_denials=False).allowed
+                    can_close_year = _sg.check(_LockCap.FINANCE_YEAR_CLOSE, "fy_close", target_society_id=sid_val,
+                                               audit_denials=False).allowed
                 except Exception:
                     import logging as _lg
                     _lg.getLogger(__name__).exception("FY lock panel unavailable")
@@ -3756,7 +3758,7 @@ def _render_card(
                 reserve_preview=reserve_preview,
                 reserve_history=reserve_history,
                 reserve_error=reserve_err,
-                can_post_reserve=(get_current_user_role() == "admin" or bool(can_lock)),
+                can_post_reserve=bool(can_close_year),
                 lock_state=lock_state, can_lock=can_lock,
             )
 
@@ -7597,16 +7599,18 @@ def register_member_ledger_callbacks(app):
 
 def register_fy_close_callbacks(app):
 
+    # Year close is a capability action (ENIP P1.4): finance.year.close, held by the Treasurer alone. The society admin
+    # keeps the screen but not the button; role and society come from the server-side session, never from auth-store.
+    # Named plainly (no aliases): scripts/inventory_endpoints.py recognises the guard by these exact names.
     from app.security.authorization import Cap
-    from app.security import service_guard as _sg
+    from app.security.service_guard import require_action
 
-    def _may_close_fy() -> bool:
-        """The society admin (as before) or the Treasurer (finance.period.close) may run the year close.
-        The admin is NOT granted the capability itself: maker-checker keeps finance approval away from the admin."""
-        if get_current_user_role() == "admin":
-            return True
-        return _sg.check(Cap.FINANCE_PERIOD_CLOSE, "fy_lock",
-                         target_society_id=get_current_society_id()).allowed
+    def _close_resolve(*_a, **_k):
+        return {"resource_id": None, "target_society_id": get_current_society_id()}
+
+    def _close_denied(_decision):
+        return (no_update, no_update, no_update,
+                {"_toast": {"type": "error", "message": "Only the Treasurer can close a financial year."}})
 
     @app.callback(
         Output("drilldown-store", "data", allow_duplicate=True),
@@ -7620,11 +7624,8 @@ def register_fy_close_callbacks(app):
         prevent_initial_call=True,
     )
     @require_session
+    @require_action(Cap.FINANCE_YEAR_CLOSE, "fy_close", resolve=_close_resolve, on_deny=_close_denied)
     def close_fy_with_reserve(n_clicks, store, auth, op_token=None):
-        if not _may_close_fy():
-            return (no_update, no_update, no_update,
-                    {"_toast": {"type": "error",
-                                "message": "Only the admin or the Treasurer can close a financial year."}})
         if not ctx.triggered or not n_clicks:
             return no_update, no_update, no_update, no_update
 
@@ -7702,10 +7703,6 @@ def register_fy_close_callbacks(app):
     # Irreversible, so: the Treasurer's capability (finance.period.close) is checked by the policy engine, role
     # and society come from the server-side session, the year is the card's selected year, and the service
     # re-checks every condition before anything is written.
-    # Named plainly (no aliases): scripts/inventory_endpoints.py recognises the guard by these exact names.
-    from app.security.authorization import Cap
-    from app.security.service_guard import require_action
-
     def _lock_resolve(*_a, **_k):
         return {"resource_id": None, "target_society_id": get_current_society_id()}
 

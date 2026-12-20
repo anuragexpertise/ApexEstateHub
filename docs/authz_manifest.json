@@ -352,8 +352,10 @@
       "classification": "legacy-gated"
     },
     "callback:drilldown_callbacks.py::close_fy_with_reserve": {
-      "classification": "legacy-gated",
-      "reason": "Runs the year-end reserve appropriation. Session-guarded (@require_session); allowed for the society admin (server-session role) or a principal holding finance.period.close (Treasurer), checked server-side with service_guard.check. Not yet a pure @require_action because the admin keeps this button by design."
+      "classification": "action",
+      "actions": [
+        "finance.year.close"
+      ]
     },
     "callback:drilldown_callbacks.py::download_fy_export": {
       "classification": "legacy-gated",

@@ -119,6 +119,16 @@ services:
     envVars:
       - fromGroup: estatehub-jobs
   - type: cron
+    name: estatehub-job-compliance
+    env: python
+    plan: starter
+    region: frankfurt
+    schedule: "50 21 * * *"        # daily 03:20 IST
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "python scripts/run_job.py compliance"
+    envVars:
+      - fromGroup: estatehub-jobs
+  - type: cron
     name: estatehub-job-watchdog
     env: python
     plan: starter
