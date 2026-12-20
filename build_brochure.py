@@ -1270,7 +1270,7 @@ for _code, _who, _what in [
      "No state statute loaded; the society's own resolutions are the only source of rules"),
 ]:
     _regime_rows.append([P(f"<b>{_code}</b>", "TB"), P(_who, "TB"), P(_what, "TB")])
-S += [Table(_regime_rows, colWidths=[30 * mm, 60 * mm, 68 * mm], style=table_style()), Spacer(1, 4 * mm),
+S += [Table(_regime_rows, colWidths=[30 * mm, 88 * mm, 40 * mm], style=table_style()), Spacer(1, 4 * mm),
       P("A rule a regime does not define is reported as <b>not applicable</b>, never as compliant.", "S")]
 S += [PageBreak()]
 
