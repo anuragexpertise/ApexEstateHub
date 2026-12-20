@@ -47,7 +47,7 @@ Steps 7 and 8 appear only if you answer Yes to GST / TDS in step 4. Next/Previou
 | 4 | **Society Compliance** | GST registered? (default No), Deducts TDS? (default Yes), fund bases, GST cadence, TDS-no-PAN action, export format. | Confirm with your CA. |
 | 5 | **UP AOA Compliance** | Read-only Acts and Rules. | Follows the State chosen in step 1. |
 | 6 | **Bye-Laws Adoption** | Adopt / vary / not adopt each Model Bye-Law. | **Saved instantly**, as *provisional*. Nothing takes effect until a passed resolution is recorded (Part 5). Clauses 7, 39, 49, 55 cannot be dropped by default. |
-| 7 | **TAN & TDS Rates** | TAN (10 chars), review rates. | **TDS Effective Date now defaults to 1 April of the current FY.** Set it to the right FY start. |
+| 7 | **TAN & TDS Rates** | TAN (optional, 10 chars; leave blank if the society has none), review rates. | **TDS Effective Date now defaults to 1 April of the current FY.** Set it to the right FY start. |
 | 8 | **GSTIN & GST Rate** | GSTIN (15 chars), CGST/SGST. |  |
 | 9 | **Apartment Charges** | Maintenance amount **or** rate per sq ft, due day, sinking/repair fund, interest (max 1.75%). | Both maintenance fields default to 0; set one or bills are zero. |
 | 10 | **Vendor Charges** | 1-day / 7-day / 1-month pass fees. |  |

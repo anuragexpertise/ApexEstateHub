@@ -96,7 +96,7 @@ FIELD_TIPS = {
     "TDS No PAN Action": "What happens when a payee has no PAN (Sec. 206AA higher rate): Warn = allow with a warning, Block = stop the payment.",
     "Export Format": "Default layout for compliance exports: Structured (generic), GSTN Offline (GST portal) or TRACES 26Q (TDS return).",
     # TAN / TDS
-    "TAN Number": "Tax Deduction Account Number (10 characters, e.g. ABCD12345E). Required to deposit TDS and file 26Q.",
+    "TAN Number (optional)": "Tax Deduction Account Number (10 characters, e.g. ABCD12345E). Optional: leave blank if the society has none yet. It is needed only when the society deducts TDS, to deposit it and file 26Q, and can be added later.",
     "TDS Effective Date": "Date from which the TDS rates below apply. The default is the start of the financial year.",
     # GST
     "GSTIN": "15-character GST identification number issued on registration.",
@@ -1189,8 +1189,6 @@ def render_review(draft, society_id=None):
     err = apt_charges_error(basis, funds.get("apt_budget"), funds.get("apt_rate"), funds.get("apt_amt"))
     if err:
         problems.append(err)
-    if regime.get("central_tds") and not str(tds.get("tan") or "").strip():
-        problems.append("TDS applies but no TAN is entered (TAN & TDS Rates).")
     if regime.get("central_gst") and not str(gst.get("gstin") or "").strip():
         problems.append("GST applies but no GSTIN is entered (GSTIN & GST Rate).")
     if regime.get("central_gst") and (gst.get("cgst") in (None, "") or gst.get("sgst") in (None, "")):
@@ -1275,7 +1273,7 @@ def render_review(draft, society_id=None):
         ("Step-up password", [("Status", "Set — initial, replace within 30 days of activation")] if admin.get("stepup_hash") else [("Status", "Not set")]),
         ("Legal regime & compliance", [
             ("Regime code", str(sd.get("state") or "") + " / " + str(sd.get("constitution") or "")),
-            ("Income Tax - TAN required", yn(regime.get("central_it_tan"))),
+            ("Income Tax - TAN applicable (optional)", yn(regime.get("central_it_tan"))),
             ("TDS applicable", yn(regime.get("central_tds"))),
             ("GST applicable", yn(regime.get("central_gst"))),
             ("RERA applicable", yn(regime.get("central_rera"))),
@@ -1296,7 +1294,7 @@ def render_review(draft, society_id=None):
         ]),
         ("Funds (Sinking / Repair)", fund_rows),
         ("TAN & TDS", [
-            ("TAN", tds.get("tan") or "—"),
+            ("TAN (optional)", tds.get("tan") or "Not entered"),
             ("TDS effective date", tds.get("effective_date") or "—"),
             ("TDS rate rows entered (pending CA confirmation)", tds_entered),
         ]),
@@ -1700,7 +1698,7 @@ def render_category_content(category, society_id=None, state=None, constitution=
                    "under them has been triggered (a GST registration threshold, TDS on payments you make). All answers default to Yes; "
                    "answer No only on your CA's advice. TDS = No hides the TAN & TDS Rates step and GST = No hides the GSTIN & GST Rate step:", className="text-muted small mb-3"),
             dbc.Row([
-                dbc.Col([_label("Income Tax — TAN Required?"), yes_no("sw-central-it-tan", "central_it_tan")], width=6),
+                dbc.Col([_label("Income Tax — TAN applicable? (a TAN is optional)"), yes_no("sw-central-it-tan", "central_it_tan")], width=6),
                 dbc.Col([_label("TDS Applicable?"), yes_no("sw-central-tds", "central_tds")], width=6),
             ]),
             dbc.Row([
@@ -1749,10 +1747,10 @@ def render_category_content(category, society_id=None, state=None, constitution=
             if row:
                 s_tan = row.get("tan_number") or ""
         inputs = [
-            _render_banner("TAN & TDS Rates", "Enter the TAN and the TDS rates your CA advises. Section, payee type and nature are listed for you; the standard rate is shown as a hint only."),
+            _render_banner("TAN & TDS Rates", "Enter the TDS rates your CA advises. The TAN is optional and can be added later. Section, payee type and nature are listed for you; the standard rate is shown as a hint only."),
             pending_ca_banner("TDS rates and thresholds"),
-            _label("TAN Number"),
-            dbc.Input(id="sw-society-tan", type="text", placeholder="Enter TAN...", value=s_tan, className="mb-4"),
+            _label("TAN Number (optional)"),
+            dbc.Input(id="sw-society-tan", type="text", placeholder="Optional - leave blank if none", value=s_tan, maxLength=10, className="mb-4"),
             _label("TDS Effective Date"),
             html.Div(dcc.DatePickerSingle(
                 id="sw-tds-effective-date",

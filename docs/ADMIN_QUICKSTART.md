@@ -7,7 +7,7 @@ You are completing the one-time **Setup Wizard** for your society. Until you sub
 - Registration number, address, official email and phone, and your **State**.
 - Logo, login-background picture (optional), Secretary's signature scan, UPI payment QR image.
 - A **SIGNING_SECRET** you have chosen and stored in a password manager (see below).
-- GST registration (GSTIN) and TDS deduction (TAN) details, if applicable.
+- GST registration (GSTIN) and TDS deduction (TAN, optional) details, if applicable.
 - Maintenance basis (fixed amount per flat or rate per sq ft) and the billing due day.
 - Last audited balance sheet: closing balances and the financial year.
 - Your own login password (asked again on the last step).

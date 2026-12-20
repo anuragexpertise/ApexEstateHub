@@ -883,8 +883,8 @@ def validate_step(step_key: str, draft: dict, society_id: int) -> list[str]:
     elif step_key == "tds":
         if (draft.get("legal_regime") or {}).get("central_tds") is False:
             return errors
-        if not str(step.get("tan") or "").strip():
-            errors.append("TAN is required when TDS applies.")
+        # TAN is optional: a society may not have obtained one yet. It is only
+        # format-checked when entered.
         import re as _re
         tan = str(step.get("tan") or "").strip()
         if tan and not _re.fullmatch(r"[A-Z]{4}[0-9]{5}[A-Z]", tan):
