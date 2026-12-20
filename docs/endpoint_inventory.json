@@ -468,7 +468,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/bank_reconcile_callbacks.py",
     "function": "close_bank_reconcile_modal",
-    "line": 608,
+    "line": 610,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -487,7 +487,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/bank_reconcile_callbacks.py",
     "function": "close_reconcile_picker",
-    "line": 783,
+    "line": 785,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -506,7 +506,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/bank_reconcile_callbacks.py",
     "function": "confirm_reconcile",
-    "line": 892,
+    "line": 895,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -517,9 +517,12 @@
       "drill-content"
     ],
     "guards": [
+      "require_action",
       "require_session"
     ],
-    "actions": [],
+    "actions": [
+      "finance.post"
+    ],
     "public": false
   },
   {
@@ -527,7 +530,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/bank_reconcile_callbacks.py",
     "function": "delete_unreconciled",
-    "line": 958,
+    "line": 963,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -536,9 +539,12 @@
       "bank-reconcile-result"
     ],
     "guards": [
+      "require_action",
       "require_session"
     ],
-    "actions": [],
+    "actions": [
+      "finance.post"
+    ],
     "public": false
   },
   {
@@ -546,7 +552,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/bank_reconcile_callbacks.py",
     "function": "download_bank_template",
-    "line": 619,
+    "line": 621,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -565,7 +571,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/bank_reconcile_callbacks.py",
     "function": "open_bank_reconcile_modal",
-    "line": 576,
+    "line": 578,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -586,7 +592,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/bank_reconcile_callbacks.py",
     "function": "open_reconcile_picker",
-    "line": 747,
+    "line": 749,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -606,7 +612,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/bank_reconcile_callbacks.py",
     "function": "populate_reconcile_picker",
-    "line": 795,
+    "line": 797,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -625,7 +631,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/bank_reconcile_callbacks.py",
     "function": "post_unmatched",
-    "line": 931,
+    "line": 935,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -634,9 +640,12 @@
       "bank-reconcile-result"
     ],
     "guards": [
+      "require_action",
       "require_session"
     ],
-    "actions": [],
+    "actions": [
+      "finance.post"
+    ],
     "public": false
   },
   {
@@ -644,7 +653,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/bank_reconcile_callbacks.py",
     "function": "process_bank_statement_upload",
-    "line": 650,
+    "line": 652,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"

@@ -68,7 +68,9 @@ from app.security.audit_context import (
     get_current_user_id,
     get_current_user_role,
 )
+from app.security.authorization import Cap
 from app.security.guards import require_session
+from app.security.service_guard import require_action
 from app.utils.ux_toasts import error_toast
 from database.db_manager import db
 from database.money import (  # noqa: F401  (Plan v4 C.9: rupee amounts are Decimal)
@@ -889,6 +891,7 @@ def register_bank_reconcile_callbacks(app):
         prevent_initial_call=True,
     )
     @require_session
+    @require_action(Cap.FINANCE_POST, "journal_entry")
     def confirm_reconcile(pick_clicks, manual_clicks, store, auth, drill_store):
         if not ctx.triggered or not (any(pick_clicks or []) or manual_clicks):
             raise PreventUpdate
@@ -928,6 +931,7 @@ def register_bank_reconcile_callbacks(app):
         prevent_initial_call=True,
     )
     @require_session
+    @require_action(Cap.FINANCE_POST, "journal_entry")
     def post_unmatched(n_clicks, entity_store, auth):
         if not n_clicks:
             return no_update
@@ -955,6 +959,7 @@ def register_bank_reconcile_callbacks(app):
         prevent_initial_call=True,
     )
     @require_session
+    @require_action(Cap.FINANCE_POST, "journal_entry")
     def delete_unreconciled(n_clicks, auth):
         if not n_clicks:
             return no_update

@@ -105,12 +105,16 @@
       "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
     },
     "callback:bank_reconcile_callbacks.py::confirm_reconcile": {
-      "classification": "legacy-gated",
-      "reason": "Confirms bank reconciliation, writes to DB. Session-guarded (@require_session); identity from server session."
+      "classification": "action",
+      "actions": [
+        "finance.post"
+      ]
     },
     "callback:bank_reconcile_callbacks.py::delete_unreconciled": {
-      "classification": "legacy-gated",
-      "reason": "Deletes unreconciled bank statement lines. Session-guarded (@require_session); identity from server session."
+      "classification": "action",
+      "actions": [
+        "finance.post"
+      ]
     },
     "callback:bank_reconcile_callbacks.py::download_bank_template": {
       "classification": "legacy-gated",
@@ -129,8 +133,10 @@
       "reason": "Pure UI state: populates picker options from a store. Reads and writes no server data."
     },
     "callback:bank_reconcile_callbacks.py::post_unmatched": {
-      "classification": "legacy-gated",
-      "reason": "Posts unmatched bank lines to the ledger (writes transactions). Session-guarded (@require_session)."
+      "classification": "action",
+      "actions": [
+        "finance.post"
+      ]
     },
     "callback:bank_reconcile_callbacks.py::process_bank_statement_upload": {
       "classification": "legacy-gated",
