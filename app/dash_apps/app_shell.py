@@ -56,6 +56,7 @@ ROLE_CONFIG = {
             {"label": "Events",      "href": "/dashboard/owner-events",     "icon": "fa-calendar-alt"},
             {"label": "Concerns",    "href": "/dashboard/owner-concerns",   "icon": "fa-hand-point-up"},
             {"label": "Polls",       "href": "/dashboard/owner-polls",     "icon": "fa-poll"},
+            {"label": "Visitor Pass","href": "/dashboard/owner-visitor-pass","icon": "fa-qrcode"},
             {"label": "Settings",    "href": "/dashboard/owner-settings",   "icon": "fa-cog"},
         ],
     },

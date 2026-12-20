@@ -581,7 +581,7 @@ def _portal_content(role, society_id, pathname, auth=None):
             "events"   if "/owner-events"   in p or "/events"   in p else
             "concerns" if "/owner-concerns" in p or "/concerns" in p else
             "polls"    if "/owner-polls"    in p else
-            "channels" if "/channels" in p else
+            "visitor_pass" if "/owner-visitor-pass" in p else
             "settings" if "/owner-settings" in p or "/settings" in p else
             "dashboard"
         )

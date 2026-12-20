@@ -1521,6 +1521,29 @@ def owner_portal_page(active_tab: str = "dashboard", sid=None, apt_id=None) -> h
             _governance_tabs("apartment", sid),
         ], className="portal-page")
 
+    # ── Visitor Pass ────────────────────────────────────────────────────────
+    if active_tab in ("visitor_pass", "owner_visitor_pass", "owner-visitor-pass"):
+        return html.Div([
+            _page_title("fa-qrcode", c, "Visitor Pass", "Pre-register guests and generate gate-entry QR passes"),
+            html.Div(id="visitor-pass-container", className="mb-4"),
+            # QR pass modal
+            dbc.Modal([
+                dbc.ModalHeader(dbc.ModalTitle("Visitor Gate Pass", style={"fontSize": "15px", "fontWeight": "700"})),
+                dbc.ModalBody([
+                    html.Div(id="vp-qr-details"),
+                    html.Hr(),
+                    html.Div(id="vp-qr-image-container", style={"textAlign": "center", "marginTop": "10px"}),
+                ]),
+                dbc.ModalFooter([
+                    dbc.Button("Close", id="vp-qr-close", color="secondary", className="me-2",
+                               style={"borderRadius": "6px"}),
+                    dbc.Button([html.I(className="fas fa-print me-1"), "Print Pass"],
+                               id="vp-print-pass", color="primary", style={"borderRadius": "6px"}),
+                ]),
+            ], id="vp-qr-modal", size="md", is_open=False, centered=True),
+            _divider(), _drill_panel(),
+        ], className="portal-page")
+
     return html.Div([
         _page_title("fa-th-large", c, active_tab.replace("_", " ").title()),
         _drill_panel(),
