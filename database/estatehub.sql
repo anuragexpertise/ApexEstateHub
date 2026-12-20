@@ -1191,6 +1191,30 @@ CREATE TABLE concerns (
 );
 
 -- ════════════════════════════════════════════════════════════════════════
+-- ════════════════════════════════════════════════════════════════════════════
+-- CONCERN SLA (ENIP P3.2)
+-- ════════════════════════════════════════════════════════════════════════════
+-- Response windows by priority (urgent 4h / high 24h / normal 48h / low 72h,
+-- provisional business policy) live in app.services.concern_sla and are applied
+-- per concern in the app layer. This SQL helper is the schema-free backstop: it
+-- flags concerns past the DEFAULT (normal) window that are still open/assigned,
+-- so an overdue sweep needs no per-concern priority column.
+CREATE OR REPLACE FUNCTION fn_concern_sla_overdue(
+    p_society_id INT,
+    p_asof TIMESTAMP DEFAULT NOW()
+)
+RETURNS TABLE (concern_id INT, age_hours NUMERIC, days_open INT)
+LANGUAGE sql STABLE AS $$
+    SELECT c.id,
+           ROUND(EXTRACT(EPOCH FROM (p_asof - c.created_at)) / 3600.0, 1),
+           FLOOR(EXTRACT(EPOCH FROM (p_asof - c.created_at)) / 86400.0)::INT
+      FROM concerns c
+     WHERE c.society_id = p_society_id
+       AND c.status IN ('open', 'assigned')
+       AND c.created_at < p_asof - INTERVAL '48 hours'
+     ORDER BY c.created_at;
+$$;
+
 -- CONCERNS_ASSIGNS — unified per-assignee lifecycle (2026-07 overhaul)
 --
 -- One row per (concern, role, entity). Carries the FULL delegation
