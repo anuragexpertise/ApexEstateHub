@@ -53,12 +53,36 @@ class VisitorState:
 
 def validity_window(w: VisitorWindow, grace_minutes: int = DEFAULT_GRACE_MINUTES
                    ) -> tuple[datetime, datetime]:
-    """(entry_from, expires_at) naive datetimes for the visit. Expires at
-    visit_time_to (+grace); if time_to is unset, defaults to a fixed duration
-    from the start."""
+    """(entry_from, expires_at) naive datetimes for the visit.
+
+    - both times set:    time_from .. time_to (+grace). time_to earlier than
+                         time_from is an overnight visit and ends the next day.
+    - only time_from:    time_from + DEFAULT_DURATION_HOURS (+grace).
+    - only time_to:      00:00 .. time_to (+grace).
+    - neither:           the whole visit_date (00:00 .. 23:59:59, +grace). A
+                         pass with only a date must not lapse at 04:15.
+    """
     start = datetime.combine(w.visit_date, w.time_from or DEFAULT_START)
-    end = datetime.combine(w.visit_date, w.time_to) if w.time_to else start + timedelta(hours=DEFAULT_DURATION_HOURS)
+    if w.time_to is not None:
+        end = datetime.combine(w.visit_date, w.time_to)
+        if w.time_from is not None and w.time_to < w.time_from:
+            end += timedelta(days=1)
+    elif w.time_from is not None:
+        end = start + timedelta(hours=DEFAULT_DURATION_HOURS)
+    else:
+        end = datetime.combine(w.visit_date, time(23, 59, 59))
     return start, end + timedelta(minutes=grace_minutes)
+
+
+def window_from_row(row) -> VisitorWindow | None:
+    """VisitorWindow from a visitors row (visit_date / visit_time_from /
+    visit_time_to), or None when the row has no visit_date (nothing to enforce)."""
+    visit_date = (row or {}).get("visit_date")
+    if visit_date is None:
+        return None
+    if isinstance(visit_date, datetime):
+        visit_date = visit_date.date()
+    return VisitorWindow(visit_date, row.get("visit_time_from"), row.get("visit_time_to"))
 
 
 def scan_visitor(status: str, now: datetime, w: VisitorWindow,

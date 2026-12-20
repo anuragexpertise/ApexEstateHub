@@ -588,7 +588,16 @@ def _visitor_user(vis, society_id: int) -> dict:
     }
 
 
-def validate_visitor_qr(visitor_id: int, society_id: int, security_user_id: int | None = None) -> dict:
+# Visitor-pass lookups per scanner per minute. Visitor ids are small sequential
+# integers and the VST code is unsigned (see _QR_SIGNABLE_ROLES), so a scanner
+# account must not be able to walk the id space. 60/min is far above real gate
+# traffic. In-process limiter (per worker), same as app/routes/scan.py.
+VISITOR_SCAN_LIMIT = 60
+VISITOR_SCAN_WINDOW_SECONDS = 60.0
+
+
+def validate_visitor_qr(visitor_id: int, society_id: int, security_user_id: int | None = None,
+                        mode: str = "entry") -> dict:
     """Validate a scanned visitor QR.
 
     Two-actor enforcement: a visitor is NEVER auto-admitted by the gate scan
@@ -602,8 +611,28 @@ def validate_visitor_qr(visitor_id: int, society_id: int, security_user_id: int 
     Admission (status='entered') is ultimately set by the owner's response
     via alert_service.respond_to_visitor_alert() — never by the gate scan
     itself — so security cannot bypass owner consent.
+
+    ENIP P3.1 (app/services/visitor_flow.py):
+      * lookups are rate-limited per scanner;
+      * mode="exit" is a check-out: only an 'entered' visitor can leave, and the
+        conditional UPDATE marks 'exited' (a pre-approved visitor is never
+        admitted at the exit gate);
+      * a pre-approved pass is only honoured inside its visit window (date and
+        optional time_from/time_to, plus grace). Outside it the scan is denied
+        and nothing is written. A pass with no visit_date has no window.
     """
     try:
+        from app.services import visitor_flow as vf
+        from app.utils import now_ist
+        from app.utils.rate_limit import rate_ok
+
+        if security_user_id and not rate_ok(
+            f"visitor_qr:{society_id}:{security_user_id}",
+            VISITOR_SCAN_LIMIT, VISITOR_SCAN_WINDOW_SECONDS,
+        ):
+            return {"status": "FAIL", "reason": "Too many visitor scans — slow down",
+                    "gate_action": "deny"}
+
         vis = db._execute("""
             SELECT v.*, a.flat_number, a.name AS owner_name, a.mobile AS owner_phone
               FROM visitors v
@@ -618,6 +647,40 @@ def validate_visitor_qr(visitor_id: int, society_id: int, security_user_id: int 
         if vis["status"] == "denied":
             return {"status": "FAIL", "reason": "Visitor pass was denied", "gate_action": "deny"}
 
+        # Society-local naive wall-clock, matching visits' DATE/TIME columns.
+        now_local = now_ist().replace(tzinfo=None)
+
+        if mode == "exit":
+            # Check-out. Only an entered visitor can leave; never admit here.
+            if vis["status"] == "exited":
+                return {
+                    "status": "PASS",
+                    "reason": "Visitor already checked out",
+                    "gate_action": "allow",
+                    "user": _visitor_user(vis, society_id),
+                }
+            _state, err = vf.check_out(vf.VisitorState(vis["status"]), now_local)
+            if err:
+                return {"status": "FAIL", "reason": err, "gate_action": "deny"}
+            out = db._execute("""
+                UPDATE visitors
+                   SET status = 'exited', exited_at = NOW()
+                WHERE id = %s AND society_id = %s AND status = 'entered'
+                RETURNING id
+            """, (visitor_id, society_id), fetch_one=True)
+            return {
+                "status": "PASS",
+                "reason": "Visitor checked out" if out else "Visitor already checked out",
+                "message": f"Visitor Exited: {vis['name']}",
+                "gate_action": "allow",
+                "user": _visitor_user(vis, society_id),
+            }
+
+        if vis["status"] == "exited":
+            # A used pass cannot be replayed for a second entry.
+            return {"status": "FAIL", "reason": "Visitor already checked out — pass is used",
+                    "gate_action": "deny"}
+
         if vis["status"] == "entered":
             return {
                 "status": "PASS",
@@ -625,6 +688,20 @@ def validate_visitor_qr(visitor_id: int, society_id: int, security_user_id: int 
                 "gate_action": "allow",
                 "user": _visitor_user(vis, society_id),
             }
+
+        # Pre-approved pass outside its visit window: deny, write nothing.
+        if vis["status"] == "approved" and vis.get("approved_by"):
+            window = vf.window_from_row(vis)
+            if window is not None:
+                outcome = vf.scan_visitor(vf.STATUS_APPROVED, now_local, window)
+                if outcome is vf.ScanOutcome.NOT_YET:
+                    start, _exp = vf.validity_window(window)
+                    return {"status": "FAIL",
+                            "reason": f"Visitor pass is not valid yet (from {start:%d/%m/%Y %H:%M})",
+                            "gate_action": "deny"}
+                if outcome is vf.ScanOutcome.EXPIRED:
+                    return {"status": "FAIL", "reason": "Visitor pass has expired",
+                            "gate_action": "deny"}
 
         # Pre-approved by an owner → admit directly on scan.
         # Concurrency-safe: a conditional UPDATE (status='approved' only) with
@@ -1238,7 +1315,7 @@ def validate_qr_code(qr_data: str, society_id: int | None = None, security_user_
         if role == "event_ticket":
             return validate_event_ticket_qr(entity_id, qr_society_id, security_user_id)
         elif role == "visitor":
-            return validate_visitor_qr(entity_id, qr_society_id, security_user_id)
+            return validate_visitor_qr(entity_id, qr_society_id, security_user_id, mode=mode)
         elif role == "patrol_location":
             return validate_patrol_qr(entity_id, qr_society_id, security_user_id, lat=lat, lon=lon, mode=mode)
         elif role == "attendance_entry":
