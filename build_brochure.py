@@ -1183,10 +1183,10 @@ S += sect("6", "Workflows by Portal",
 def _portal_workflows(title, rows):
     """One portal: a heading plus a compact Workflow | What happens | Guard table."""
     flow = [P(title, "H2x"), Spacer(1, 1 * mm)]
-    trows = [["", P("WORKFLOW", "TH"), P("WHAT HAPPENS", "TH"), P("GUARD / NOTE", "TH")]]
+    trows = [[P("WORKFLOW", "TH"), P("WHAT HAPPENS", "TH"), P("GUARD / NOTE", "TH")]]
     for name, what, guard in rows:
         trows.append([P(f"<b>{name}</b>", "TB"), P(what, "TB"), P(guard, "TB")])
-    flow.append(Table(trows, colWidths=[30 * mm, 88 * mm, 40 * mm], style=table_style()))
+    flow.append(Table(trows, colWidths=[30 * mm, 98 * mm, 50 * mm], style=table_style()))
     flow.append(Spacer(1, 4 * mm))
     return flow
 
@@ -1260,7 +1260,7 @@ S += _portal_workflows("Adviser — CA / Advocate / Auditor", [
     ("Receive anchor certificate", "Secretary &amp; Treasurer sign paper copy filed with CA", "In-app officer signatures not yet built"),
 ])
 S += [P("Workflows by legal regime", "H2x"), Spacer(1, 1 * mm)]
-_regime_rows = [["", P("REGIME", "TH"), P("APPLIES TO", "TH"), P("WHAT CHANGES BEHIND THE WORKFLOWS", "TH")]]
+_regime_rows = [[P("REGIME", "TH"), P("APPLIES TO", "TH"), P("WHAT CHANGES BEHIND THE WORKFLOWS", "TH")]]
 for _code, _who, _what in [
     ("UP_AOA_2010 (default)", "Uttar Pradesh Apartment Owners Association under the UP Apartment Act, 2010",
      "All workflows above. Statutory rules drive dues recovery (s.20, s.22), tenant liability, billing basis and cash limits"),
@@ -1270,7 +1270,7 @@ for _code, _who, _what in [
      "No state statute loaded; the society's own resolutions are the only source of rules"),
 ]:
     _regime_rows.append([P(f"<b>{_code}</b>", "TB"), P(_who, "TB"), P(_what, "TB")])
-S += [Table(_regime_rows, colWidths=[30 * mm, 88 * mm, 40 * mm], style=table_style()), Spacer(1, 4 * mm),
+S += [Table(_regime_rows, colWidths=[30 * mm, 68 * mm, 80 * mm], style=table_style()), Spacer(1, 4 * mm),
       P("A rule a regime does not define is reported as <b>not applicable</b>, never as compliant.", "S")]
 S += [PageBreak()]
 
