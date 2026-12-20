@@ -1399,3 +1399,53 @@ input[type=number] {
 /* Ledger Index: the chip is the toggle button; the rest of the row opens the account */
 .ledger-index-tree .li-caret:not(.li-caret-leaf) { cursor: pointer; }
 .ledger-index-tree .li-caret:not(.li-caret-leaf):hover { background: rgba(29,116,216,0.3); }
+
+
+/* ── Accessibility & touch comfort (UX review) ───────────────────────── */
+
+/* Visible focus ring for keyboard users only (mouse/touch clicks stay clean). */
+a:focus-visible,
+button:focus-visible,
+[role="button"]:focus-visible,
+[tabindex]:focus-visible,
+.nav-link:focus-visible,
+.form-check-input:focus-visible {
+    outline: 3px solid rgba(102, 126, 234, 0.85);
+    outline-offset: 2px;
+}
+
+/* Login / modal controls: comfortable tap targets on phones and guard-room tablets. */
+#back-to-stage1-btn,
+#toggle-login-password,
+#toggle-login-pin {
+    min-width: 40px;
+    min-height: 40px;
+}
+
+#toggle-login-password,
+#toggle-login-pin {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Toasts: keep inside the viewport and below the notch on small screens. */
+@media (max-width: 575px) {
+    #toast-container {
+        right: 8px !important;
+        left: 8px;
+        top: calc(64px + env(safe-area-inset-top, 0px)) !important;
+    }
+}
+
+/* Respect the operating-system "reduce motion" setting. */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

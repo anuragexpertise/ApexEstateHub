@@ -42,6 +42,10 @@ def create_dash_app(flask_app):
         external_stylesheets = external_stylesheets,
         suppress_callback_exceptions = True,
         update_title         = "Loading… | EstateHub",
+        meta_tags            = [
+            {"name": "theme-color", "content": "#667eea"},
+            {"name": "description", "content": "EstateHub - society management for housing societies and apartment owners associations in India"},
+        ],
     )
     dash_app.title = "EstateHub"
 

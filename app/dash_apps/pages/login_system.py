@@ -83,12 +83,14 @@ def society_select_layout() -> list:
                                 dbc.Input(
                                     id="master-admin-email",
                                     type="email",
+                                    autoComplete="username",
                                     placeholder="Admin email",
                                     style={"fontSize": "13px", "marginBottom": "8px"},
                                 ),
                                 dbc.Input(
                                     id="master-admin-password",
                                     type="password",
+                                    autoComplete="current-password",
                                     placeholder="Admin password",
                                     style={"fontSize": "13px", "marginBottom": "10px"},
                                 ),
@@ -166,7 +168,8 @@ def _eye_button(button_id: str, label: str) -> html.Button:
         **{"aria-label": label},
         style={
             "position": "absolute", "right": "12px", "top": "50%", "transform": "translateY(-50%)",
-            "background": "none", "border": "none", "color": "#999", "cursor": "pointer", "padding": "4px",
+            "background": "none", "border": "none", "color": "#6c757d", "cursor": "pointer", "padding": "10px",
+            "minWidth": "40px", "minHeight": "40px",
         },
     )
 
@@ -180,6 +183,7 @@ def _password_tab(email: str) -> dbc.Tab:
                 dbc.Label("Email address", html_for="login-email", style=_LABEL),
                 dbc.Input(
                     id="login-email", type="email", placeholder="Enter your email", value=email, n_submit=0,
+                    autoComplete="username", inputMode="email",
                     style={"fontSize": "13px", "marginBottom": "10px", "marginTop": "14px"},
                 ),
                 dbc.Label("Password", html_for="login-password", style=_LABEL),
@@ -187,6 +191,7 @@ def _password_tab(email: str) -> dbc.Tab:
                     [
                         dbc.Input(
                             id="login-password", type="password", placeholder="Enter your password", n_submit=0,
+                            autoComplete="current-password",
                             style={"fontSize": "13px", "marginBottom": "6px", "flex": "1"},
                         ),
                         _eye_button("toggle-login-password", "Show password"),
@@ -226,6 +231,7 @@ def _pin_tab(email: str) -> dbc.Tab:
                 dbc.Label("Email address", html_for="login-email-pin", style=_LABEL),
                 dbc.Input(
                     id="login-email-pin", type="email", placeholder="Enter your email", value=email,
+                    autoComplete="username", inputMode="email", n_submit=0,
                     style={"fontSize": "13px", "marginBottom": "10px", "marginTop": "14px"},
                 ),
                 dbc.Label("PIN", html_for="login-pin", style=_LABEL),
@@ -233,7 +239,7 @@ def _pin_tab(email: str) -> dbc.Tab:
                     [
                         dbc.Input(
                             id="login-pin", type="password", placeholder="4-6 digit PIN", maxLength=6,
-                            inputMode="numeric", n_submit=0,
+                            inputMode="numeric", n_submit=0, autoComplete="off",
                             style={"fontSize": "18px", "letterSpacing": "8px", "textAlign": "center",
                                    "marginBottom": "14px", "flex": "1"},
                         ),
@@ -260,6 +266,7 @@ def _pattern_tab(email: str) -> dbc.Tab:
                 dbc.Label("Email address", html_for="login-email-pattern", style=_LABEL),
                 dbc.Input(
                     id="login-email-pattern", type="email", placeholder="Enter your email", value=email,
+                    autoComplete="username", inputMode="email",
                     style={"fontSize": "13px", "marginBottom": "12px", "marginTop": "14px"},
                 ),
                 html.P(
@@ -316,8 +323,8 @@ def _login_layout_body(society_name: str = "Society", device: dict | None = None
                             style={
                                 "background": "none", "border": "none",
                                 "color": "#667eea", "cursor": "pointer",
-                                "fontSize": "16px", "padding": "0",
-                                "marginRight": "10px",
+                                "fontSize": "16px", "padding": "8px 12px",
+                                "minWidth": "40px", "minHeight": "40px", "marginRight": "6px",
                             },
                         ),
                         html.Span(
@@ -351,6 +358,7 @@ def forgot_password_modal() -> dbc.Modal:
                     dbc.Input(
                         id="reset-email-input",
                         type="email",
+                        autoComplete="username",
                         placeholder="Your email address",
                         style={"fontSize": "13px"},
                     ),
@@ -403,16 +411,16 @@ def reset_password_modal() -> dbc.Modal:
                 [
                     dbc.Label("Reset token", html_for="reset-token-input",
                               style={"fontSize": "12px", "fontWeight": "600"}),
-                    dbc.Input(id="reset-token-input", placeholder="Token from your email",
+                    dbc.Input(id="reset-token-input", placeholder="Token from your email", autoComplete="one-time-code",
                               style={"fontSize": "13px", "marginBottom": "10px"}),
                     dbc.Label("New password", html_for="new-password-input",
                               style={"fontSize": "12px", "fontWeight": "600"}),
-                    dbc.Input(id="new-password-input", type="password",
+                    dbc.Input(id="new-password-input", type="password", autoComplete="new-password",
                               placeholder="At least 8 characters",
                               style={"fontSize": "13px", "marginBottom": "10px"}),
                     dbc.Label("Confirm new password", html_for="confirm-password-input",
                               style={"fontSize": "12px", "fontWeight": "600"}),
-                    dbc.Input(id="confirm-password-input", type="password",
+                    dbc.Input(id="confirm-password-input", type="password", autoComplete="new-password",
                               placeholder="Repeat the new password",
                               style={"fontSize": "13px"}),
                 ]
