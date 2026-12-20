@@ -25361,6 +25361,68 @@ BEGIN
     RETURN 'OK';
 END $$;
 
+-- ── DPDP breach-intimation task (ENIP P2-2.2) ──
+-- A breach must be intimated to the Board within 72 hours of discovery. These
+-- find breaches past that SLA and generate (then mark) the Board notification
+-- task, so the intimation is tracked as a task rather than only flagged.
+-- Board recipients = serving committee office-bearers with a login.
+CREATE OR REPLACE FUNCTION fn_dpdp_breach_intimation_due(
+    p_society_id INT,
+    p_asof TIMESTAMP DEFAULT NOW()
+)
+RETURNS TABLE (breach_id BIGINT, hours_overdue NUMERIC)
+LANGUAGE sql STABLE AS $$
+    SELECT b.id,
+           ROUND(EXTRACT(EPOCH FROM (p_asof - b.discovered_at)) / 3600.0, 1)
+      FROM breach_register b
+     WHERE b.society_id = p_society_id
+       AND b.status IN ('open', 'investigating')
+       AND b.intimation_sent = FALSE
+       AND b.discovered_at < p_asof - INTERVAL '72 hours'
+     ORDER BY b.discovered_at;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_dpdp_notify_breach_intimation(
+    p_society_id INT,
+    p_breach_id BIGINT,
+    p_actor_id INT
+)
+RETURNS INT LANGUAGE plpgsql AS $$
+DECLARE
+    v_breach breach_register%ROWTYPE;
+    v_notified INT := 0;
+BEGIN
+    SELECT * INTO v_breach FROM breach_register
+     WHERE id = p_breach_id AND society_id = p_society_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Breach not found' USING ERRCODE = 'no_data_found';
+    END IF;
+    IF v_breach.intimation_sent THEN
+        RETURN 0;   -- already intimated; never double-notify
+    END IF;
+    IF v_breach.discovered_at > NOW() - INTERVAL '72 hours' THEN
+        RAISE EXCEPTION 'Breach is inside the 72-hour intimation window; no task is due yet.'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    INSERT INTO notifications (user_id, society_id, title, body, notification_type)
+    SELECT c.user_id, p_society_id,
+           'Breach intimation overdue',
+           format('Breach #%s (%s affected person/persons) discovered %s is past the 72-hour Board intimation SLA. '
+                  'Please intimation the affected people and record the outcome.',
+                  p_breach_id, v_breach.affected_persons, v_breach.discovered_at::date),
+           'dpdp_breach'
+      FROM committee_offices c
+     WHERE c.society_id = p_society_id
+       AND c.status = 'active'
+       AND c.user_id IS NOT NULL;
+    GET DIAGNOSTICS v_notified = ROW_COUNT;
+    UPDATE breach_register
+       SET intimation_sent = TRUE, intimation_at = NOW()
+     WHERE id = p_breach_id AND society_id = p_society_id;
+    RETURN v_notified;
+END
+$$;
+
 -- The society moves from 'registered' to 'committee seated' once the President, Secretary and Treasurer are each seated
 -- with a login, an evidence file and its hash (V5.3). Idempotent; never moves a society backwards.
 CREATE OR REPLACE FUNCTION fn_mark_committee_seated(p_society_id INT)

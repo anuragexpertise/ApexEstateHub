@@ -18,7 +18,7 @@ in the plan and are held here as constants so they can be changed in one place.
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from app.utils import today_ist
 from database.db_manager import db
@@ -388,26 +388,48 @@ def update_breach(society_id: int, breach_id: int, actor_id: int, role: str | No
                     WHERE id=%s AND society_id=%s""", (status, bool(intimation_sent), bool(intimation_sent), breach_id, society_id))
 
 
+def _breach_sla(row, now):
+    """72-hour Board-intimation SLA for a breach row.
+
+    Uses the real breach_register columns (discovered_at, intimation_sent /
+    intimation_at) — there is no board_notified_at column, so a breach is
+    intimation-overdue only once it is past 72 hours AND not yet intimated.
+    Returns (hours_since_discovery, intimation_overdue); hours may be None.
+    """
+    disc = row.get("discovered_at")
+    if disc is None:
+        return None, False
+    if isinstance(disc, str):
+        disc = datetime.fromisoformat(disc.replace("Z", "+00:00"))
+    if disc.tzinfo is None:
+        disc = disc.replace(tzinfo=timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    hours = (now - disc).total_seconds() / 3600.0
+    return hours, hours > 72 and not row.get("intimation_sent")
+
+
 def list_breaches(society_id: int) -> list[dict]:
     rows = _rows("SELECT * FROM breach_register WHERE society_id=%s ORDER BY discovered_at DESC, id DESC LIMIT 50", (society_id,))
-    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
     for r in rows:
-        disc = r.get("discovered_at")
-        if disc is not None and not isinstance(disc, datetime):
-            try:
-                disc = datetime.fromisoformat(str(disc).replace("Z", "+00:00"))
-            except Exception:  # noqa: BLE001
-                disc = None
-        if disc is not None:
-            now = datetime.now(timezone.utc)
-            if disc.tzinfo is None:
-                disc = disc.replace(tzinfo=timezone.utc)
-            r["hours_since_discovery"] = (now - disc).total_seconds() / 3600.0
-            r["seventytwo_overdue"] = r["hours_since_discovery"] > 72 and not r.get("board_notified_at")
-        else:
-            r["hours_since_discovery"] = None
-            r["seventytwo_overdue"] = False
+        hours, overdue = _breach_sla(r, now)
+        r["hours_since_discovery"] = hours
+        r["seventytwo_overdue"] = overdue
     return rows
+
+
+def notify_breach_intimation(society_id: int, breach_id: int, actor_id: int, role: str | None) -> int:
+    """Generate (then mark) the Board notification task for an overdue breach.
+
+    Returns the number of Board office-bearers notified (0 if already intimated
+    or no active office-bearer has a login). Raises if the breach is not yet
+    past the 72-hour SLA or is not found / not the society's.
+    """
+    _require_manager(society_id, actor_id, role)
+    row = _row("SELECT fn_dpdp_notify_breach_intimation(%s,%s,%s) AS n",
+              (society_id, breach_id, actor_id))
+    return int((row or {}).get("n") or 0)
 
 
 def subject_access_export(society_id: int, subject_id: int) -> dict:
