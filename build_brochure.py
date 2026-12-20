@@ -1254,9 +1254,24 @@ S += _portal_workflows("Adviser — CA / Advocate / Auditor", [
     ("Confirm TDS/GST rates", "As accountant login", "Provisional until CA confirms"),
     ("Classify GST accounts", "Taxable/exempt/not-a-supply/GST payable", "Advice reference required"),
     ("File adviser decisions", "Reference + PDF; Secretary &amp; Treasurer approve", "Provisional until both approve"),
-    ("Read masked ledger", "Adviser portal CSV export", "Term-bound; download logged"),
+    ("Read resolutions &amp; Agreement", "Latest 50 resolutions; verify the signed Agreement", "Term-bound; read-only"),
+    ("Read masked ledger", "Adviser portal CSV; owner names hidden; watermarked", "Auditor/CA only; 50,000-line cap; formula-safe; every download logged"),
+    ("See why access is closed", "Screen names the reason: not linked, not started, ended, revoked or unsigned", "Access checked at sign-in and on every action"),
     ("Receive anchor certificate", "Secretary &amp; Treasurer sign paper copy filed with CA", "In-app officer signatures not yet built"),
 ])
+S += [P("Workflows by legal regime", "H2x"), Spacer(1, 1 * mm)]
+_regime_rows = [["", P("REGIME", "TH"), P("APPLIES TO", "TH"), P("WHAT CHANGES BEHIND THE WORKFLOWS", "TH")]]
+for _code, _who, _what in [
+    ("UP_AOA_2010 (default)", "Uttar Pradesh Apartment Owners Association under the UP Apartment Act, 2010",
+     "All workflows above. Statutory rules drive dues recovery (s.20, s.22), tenant liability, billing basis and cash limits"),
+    ("UP_REG_SOC", "Uttar Pradesh society registered under the Societies Registration Act, 1860",
+     "No s.20/s.22 recovery powers; 1860 Act deadlines tracked; other rules decided by the General Body"),
+    ("GENERIC", "A state or constitution with no researched rule pack yet",
+     "No state statute loaded; the society's own resolutions are the only source of rules"),
+]:
+    _regime_rows.append([P(f"<b>{_code}</b>", "TB"), P(_who, "TB"), P(_what, "TB")])
+S += [Table(_regime_rows, colWidths=[30 * mm, 60 * mm, 68 * mm], style=table_style()), Spacer(1, 4 * mm),
+      P("A rule a regime does not define is reported as <b>not applicable</b>, never as compliant.", "S")]
 S += [PageBreak()]
 
 # ============================ 7. THE FINANCIAL PROMISE ============================

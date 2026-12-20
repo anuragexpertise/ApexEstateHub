@@ -883,11 +883,27 @@ For an appointed Auditor, CA or Advocate, bound to an appointment.
 
 **Tabs:** My access
 
-- Shows the appointment, its term and what the role may read.
-- Provides the one masked, logged ledger export (`app/services/adviser_export.py`);
-  every export writes an `export_log` row.
+- Shows the appointment, its term (days left) and what the role may read.
+- Lists the society's latest 50 resolutions (`RESOLUTIONS_SHOWN`). Long decision text is cut with an ellipsis so it is never
+  mistaken for the whole decision, and a note says when earlier resolutions exist. A link opens the signed Agreement's
+  verification page.
+- Provides the one masked, logged ledger export (`app/services/adviser_export.py`), for Auditor and CA kinds only; every
+  export writes an `export_log` row. An Advocate is refused before any query runs.
 - Access works only while the appointment is in force (`app/security/adviser_access.py`): not revoked,
   inside its term, and signed by the required office-bearers.
+- When access is closed, the screen says which of five reasons applies: no appointment linked to the login; term not
+  started yet (access opens that day); term ended; appointment revoked; or not yet signed by the President, Secretary and
+  Treasurer (or a signature is no longer valid).
+
+**How the ledger export behaves**
+
+| Rule | What happens |
+|---|---|
+| Owner names | Never appear; a line against a flat shows the flat number only |
+| Watermark | The first line names the adviser, the kind, the society and the time, so a leaked copy can be traced |
+| Spreadsheet formulas | Text starting with `=`, `+`, `-`, `@`, tab or carriage return gets a leading apostrophe, so Excel, Sheets or LibreOffice cannot run it (CSV injection) |
+| Size cap | At most `MAX_ROWS` = 50,000 lines. A longer ledger gets an `INCOMPLETE` line in the file, `truncated_at` in the log's `scope_json`, and an on-screen warning |
+| Double click | The button is disabled while the file is built, so one click makes one export and one log row |
 
 ### 4.11 Role codes and gate-pass rules
 
@@ -2985,6 +3001,8 @@ This section lists, role by role, the workflows the code implements. It was writ
 - **§23.3** keeps the earlier screen-by-screen tables (KPI → list → profile) for the original five portals (Master, Admin, Owner, Vendor, Security). The employee, auditor and adviser portals are covered by §23.2 and §4.
 - **§23.4** shows the hand-offs between roles (who prepares, who approves, who signs).
 - **§23.5** lists mismatches found while mapping.
+- **§23.6** gives one compact workflow list per portal.
+- **§23.7** shows what changes in the workflows under each legal regime (`UP_AOA_2010` default, `UP_REG_SOC`, `GENERIC`).
 
 Status marks: ✅ built · 🟡 partly built or provisional · ⛔ exists in code but cannot be used today.
 
@@ -3177,7 +3195,7 @@ The Secretary holds `roles.manage` and `enrollment.commit`, but the committee an
 | **Run the verification checks** ✅ | Verify → run one check or Run all → each result stored with its date and signed | Ten checks: ledger hash chain, journal balance, tie-out, cash vouchers, cash book vs counted cash, receipt chains, tamper guards, resolution tally, legal instruments, signed anchors (`audit_runs.CHECKS`) |
 | **Browse the books** ✅ | Books, Receipts, Expenses, Financials | May open any record; changes nothing |
 | **Verify a statute catalogue row** ✅ | As for the Treasurer | Treasurer or Auditor only |
-| **Appointed as adviser** ✅ | Adviser portal → appointment, resolutions, Agreement, ledger CSV with owner names hidden | Term-bound; each download is logged and watermarked (`adviser_access.py`) |
+| **Appointed as adviser** ✅ | Adviser portal → appointment and days left → latest 50 resolutions → verify the signed Agreement → ledger CSV with owner names hidden | Term-bound; each download is logged and watermarked; formula-like text is neutralised; stops at 50,000 lines and says so (`adviser_access.py`, `adviser_export.py`) |
 
 #### CA
 
@@ -3188,8 +3206,17 @@ The Secretary holds `roles.manage` and `enrollment.commit`, but the committee an
 | **Confirm the Rule 42 ITC reversal** 🟡 | Admin records the CA's name, reference, date and the two journal accounts → drafts can then be posted | Provisional until the CA's worked example is added (§ Phase 1 leftovers, 1.7) |
 | **Prepare entries** ✅ | Same as the Accountant | |
 | **Give advice on record** ✅ | Governance → Adviser Decisions → reference and PDF filed by the Admin, Secretary or Treasurer on the CA's behalf | Secretary and Treasurer approve |
-| **Read as adviser (kind `ca`)** ✅ | Adviser portal | Same reach as an Auditor adviser; an Advocate cannot read the ledger |
+| **Read as adviser (kind `ca`)** ✅ | Adviser portal → appointment, resolutions, Agreement, ledger CSV | Same reach and same export rules as an Auditor adviser; an Advocate cannot read the ledger |
 | **Receive the anchor certificate** 🟡 | The Secretary and Treasurer sign the printed certificate and file it with the CA | In-app officer signatures not built yet |
+
+#### Advocate
+
+| Name of Workflow | Sequence of Interaction | Goal and guard |
+|---|---|---|
+| **Read the legal record** ✅ | Adviser portal → appointment → latest 50 resolutions → verify the signed Agreement | Resolutions, agreements and appointments only (`adviser_access.CAPABILITIES`) |
+| **Ledger read refused** ✅ | Any ledger, statement or export request | An Advocate cannot read the ledger; the refusal is raised before any query runs |
+| **Give advice on record** ✅ | Governance → Adviser Decisions → opinion reference and PDF filed by the Admin, Secretary or Treasurer on the Advocate's behalf | Secretary and Treasurer approve |
+| **Sign in when access is closed** ✅ | Sign in outside the term, after revocation or before signing | The screen names the reason: not linked, not started, ended, revoked or not signed (`_closed_message`) |
 
 ### 23.3 Portal screen flows (KPI → list → profile)
 
@@ -3302,7 +3329,22 @@ Status marks: ✅ built · 🟡 partly built or provisional · ⛔ exists in cod
 | **4.7 Supervisor** | Set shift roster ✅ · Watch the gate and society ✅ · Assign a concern ✅ · Resolve own assigned concern ✅ · Clock in/out ✅ |
 | **4.8 Staff** | Daily read-only view ✅ · Resolve own assigned concern ✅ |
 | **4.9 Auditor** | Run verification checks ✅ · Browse the books ✅ · Verify statute catalogue rows ✅ · Read as masked adviser ✅ |
-| **4.10 Adviser (CA/Advocate/Auditor)** | Confirm TDS/GST rates ✅ · Classify GST accounts ✅ · Prepare entries ✅ · File adviser decisions ✅ · Read masked ledger export ✅ · Confirm Rule 42 ITC reversal 🟡 · Receive anchor certificate 🟡 |
+| **4.10 Adviser (CA/Advocate/Auditor)** | Confirm TDS/GST rates ✅ · Classify GST accounts ✅ · Prepare entries ✅ · File adviser decisions ✅ · Read the latest 50 resolutions and verify the Agreement ✅ · Read masked ledger export (Auditor/CA only; 50,000-line cap; formula-safe; logged) ✅ · See why access is closed ✅ · Confirm Rule 42 ITC reversal 🟡 · Receive anchor certificate 🟡 |
+
+### 23.7 Workflows by legal regime
+
+The workflows in §23.2 to §23.6 are written for the default regime, `UP_AOA_2010`. A society's regime is held in
+`society_legal_regime`, and each regime's rules are a scheme pack in `schemes/*.toml`. Where a regime does not define a rule,
+the workflow that depends on it returns *rule not applicable*, never *compliant* (see "How the rules are followed" under Statutory Compliance & Audit Assurance).
+
+| Regime | Applies to | What changes behind the workflows |
+|---|---|---|
+| **`UP_AOA_2010`** (default) | Uttar Pradesh Apartment Owners Association under the UP Apartment Act, 2010, the 2011 Rules and the Model Bye-Laws (notified 16 Nov 2011) | Everything in §23.2 applies. 8 statutory parameters (s.22 default months, notice, wait and appeal days; s.20 recovery months; tenant joint liability; billing basis required; cash receipt limit) drive dues recovery, service cut-off and cash discipline, and 45 policy parameters are set by the General Body or Board |
+| **`UP_REG_SOC`** | Uttar Pradesh society registered under the Societies Registration Act, 1860 (typically an RWA) | The s.20 and s.22 recovery workflows, tenant liability and billing-basis rules do not exist; a registered society cannot give itself those powers. The 8 statutory parameters are the cash receipt limit and the 1860 Act's deadlines (renewal, annual list, rule-change notice, member list, name change, election dispute). The deadline parameters are shown and tracked but no engine function reads them yet, and stay provisional until an advocate checks them. 36 policy parameters start from the UP_AOA_2010 values and the General Body decides them |
+| **`GENERIC`** | Fallback for a state or constitution with no researched pack | No state statute is loaded: 4 policy parameters only (cash limit mode, reserve appropriation, fund collection mode, fund allocation basis). The Setup Wizard shows a banner that state rules are not loaded, and the society's own resolutions are the only source of rules |
+
+A building with 4 or more apartments may also fall under the Apartment Act 2010 even if it is a registered society. Ask your
+advocate which regime governs before choosing `UP_REG_SOC`.
 
 ## 24. Testing & CI
 
