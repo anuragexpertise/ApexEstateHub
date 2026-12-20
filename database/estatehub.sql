@@ -1480,7 +1480,9 @@ DECLARE
     v_mutable TEXT[] := ARRAY['reported_amount', 'reported_mode', 'reported_reference', 'reported_at', 'reported_by', 'gst_exempt_authority'];
 BEGIN
     IF TG_OP = 'DELETE' THEN
-        IF pg_trigger_depth() > 1 THEN RETURN OLD; END IF;     -- a society being removed by cascade
+        -- Allowed only for a society being removed by cascade: nested in another trigger AND the parent society is gone.
+        -- (depth > 1 alone would let any other trigger or function delete rows of a live society.)
+        IF pg_trigger_depth() > 1 AND NOT EXISTS (SELECT 1 FROM societies WHERE id = OLD.society_id) THEN RETURN OLD; END IF;
         RAISE EXCEPTION
             'receivables is append-only: row id=% cannot be deleted. Correct it by reversal.', OLD.id
             USING ERRCODE = 'restrict_violation';
@@ -2337,7 +2339,9 @@ DECLARE
     v_mutable TEXT[] := ARRAY['paid_at', 'confirmed_by', 'confirmed_at'];
 BEGIN
     IF TG_OP = 'DELETE' THEN
-        IF pg_trigger_depth() > 1 THEN RETURN OLD; END IF;     -- a society being removed by cascade
+        -- Allowed only for a society being removed by cascade: nested in another trigger AND the parent society is gone.
+        -- (depth > 1 alone would let any other trigger or function delete rows of a live society.)
+        IF pg_trigger_depth() > 1 AND NOT EXISTS (SELECT 1 FROM societies WHERE id = OLD.society_id) THEN RETURN OLD; END IF;
         RAISE EXCEPTION
             'payables is append-only: row id=% cannot be deleted.', OLD.id
             USING ERRCODE = 'restrict_violation';

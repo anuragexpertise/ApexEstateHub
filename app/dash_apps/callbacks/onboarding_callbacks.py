@@ -89,7 +89,6 @@ def _pos(trig):
     return None
 
 
-
 def register_onboarding_callbacks(app):
     # ── Apply Election Results.xlsx: seat every open office in one action ─────────────────────────────────────────────
     # Plain ids (not pattern-matching): the panel always renders all three offices, so every State below is in the layout.

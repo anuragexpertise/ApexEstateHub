@@ -27,6 +27,7 @@ from app.security.guards import require_session
 from app.security import service_guard as _sg
 from app.services.up_aoa_actions import sign_cashbook
 from app.utils import today_ist
+from database.db_manager import db
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,16 @@ def _may_sign() -> bool:
                     or _sg.check(Cap.FINANCE_POST, "payment", audit_denials=False).allowed)
     except Exception:  # noqa: BLE001
         return False
+
+
+def _signer_name(uid) -> str:
+    """Display name of the signed-in user, read from the database (never from the client)."""
+    try:
+        row = db._execute("SELECT name FROM users WHERE id=%s", (uid,), fetch_one=True)
+        return ((row or {}).get("name") or "").strip()
+    except Exception:  # noqa: BLE001
+        logger.exception("could not read the signer's name for user %s", uid)
+        return ""
 
 
 def cashbook_sign_panel(sid, day=None, signed_by=None, closing_cash=None):
@@ -78,11 +89,11 @@ def cashbook_sign_panel(sid, day=None, signed_by=None, closing_cash=None):
                 ),
             ], xs=12, sm=4, className="px-1"),
             dbc.Col([
-                dbc.Label("Sign as", style={"fontSize": "11px", "fontWeight": "600"}),
+                dbc.Label("Capacity (optional)", style={"fontSize": "11px", "fontWeight": "600"}),
                 dbc.Input(
                     id=f"{P}-signer",
                     type="text",
-                    placeholder="Secretary / Board member",
+                    placeholder="e.g. Secretary / Treasurer (your name is taken from your login)",
                     value=signed_by or "",
                     style={"width": "100%", "fontSize": "12px"},
                 ),
@@ -129,13 +140,17 @@ def register_cashbook_sign_callbacks(app):
         if not sid or not uid:
             return "No active society session.", no_update
         if not _may_sign():
-            return "Only the Secretary / Treasurer / Accountant can sign the cashbook.", no_update
+            return "Only the admin, Accountant or Treasurer can sign the cashbook.", no_update
         if not day:
             return "Pick a day.", no_update
-        if not (signer or "").strip():
-            return "Enter who is signing (e.g. Secretary).", no_update
+        # The signer's name comes from the authenticated user (server side); the box only adds a capacity label.
+        name = _signer_name(uid)
+        if not name:
+            return "Your user profile has no name; add one before signing the cashbook.", no_update
+        capacity = (signer or "").strip()[:40]
+        signed_by = f"{name} ({capacity})" if capacity else name
         try:
-            ok, msg = sign_cashbook(sid, uid, day, signer.strip(), count)
+            ok, msg = sign_cashbook(sid, uid, day, signed_by, count)
         except Exception as exc:  # noqa: BLE001
             logger.exception("cashbook sign failed for society %s day %s", sid, day)
             return f"Error: {exc}", no_update
