@@ -38,8 +38,8 @@
 Real secrets were previously committed to this repository and are still present
 in Git history (see commits `699903f7`, `dbd7b029`, `39dc3ff0`, `b1e5f5c9`,
 `cbe11acb`). The old `.env` contained a Neon PostgreSQL password
-(`PGPASSWORD=npg_N3ePJVTq7WFC`), a Flask `SECRET_KEY`
-(`Iamagoodboy#@!9453`), a `JWT_SECRET_KEY` (`akkan33232!@dnkwkwnk`), and
+(`PGPASSWORD=<redacted>`), a Flask `SECRET_KEY`
+(`<redacted>`), a `JWT_SECRET_KEY` (`<redacted>`), and
 VAPID keys. Deleting `.env` from the working tree does **not** remove those
 values from Git history.
 
