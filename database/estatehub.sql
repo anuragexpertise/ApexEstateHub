@@ -15855,6 +15855,7 @@ RETURNS TABLE (
     vendor_name VARCHAR(100),
     vendor_pan  VARCHAR(10),
     tds_section VARCHAR(10),
+    section_2025 VARCHAR(50), -- IT Act 2025 (s.393) cross-reference for this section, when mapped
     gross_amount_paid NUMERIC(15, 2),
     tds_deducted NUMERIC(15, 2),
     net_paid     NUMERIC(15, 2),
@@ -15887,6 +15888,16 @@ BEGIN
     SELECT v.business_name::VARCHAR(100),
            v.pan_number::VARCHAR(10),
            e.tds_section::VARCHAR(10),
+           (SELECT r2.section_2025
+              FROM tds_section_rates r2
+             WHERE r2.society_id = p_society_id
+               AND r2.section = e.tds_section
+               AND r2.act_version = 'IT2025'
+               AND r2.discriminator IS NULL
+               AND r2.effective_from <= tdr.trx_date
+               AND (r2.effective_to IS NULL OR r2.effective_to >= tdr.trx_date)
+             ORDER BY r2.effective_from DESC
+             LIMIT 1) AS section_2025,
            e.amount AS gross_amount_paid,
            tdr.amount AS tds_deducted,
            (e.amount - tdr.amount) AS net_paid,

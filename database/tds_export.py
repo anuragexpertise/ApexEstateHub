@@ -58,11 +58,11 @@ _FMT_AMT = '#,##0.00;[Red](#,##0.00);"-"'
 _FMT_DATE = "DD-MMM-YY"
 
 _COL_WIDTHS = {
-    "A": 22, "B": 14, "C": 10, "D": 16, "E": 14, "F": 14, "G": 12, "H": 8,
+    "A": 22, "B": 14, "C": 10, "D": 16, "E": 14, "F": 14, "G": 12, "H": 8, "I": 22,
 }
 
 _SUM_COL_WIDTHS = {
-    "A": 22, "B": 14, "C": 10, "D": 16, "E": 14, "F": 14, "G": 12, "H": 8, "I": 10,
+    "A": 22, "B": 14, "C": 10, "D": 16, "E": 14, "F": 14, "G": 12, "H": 8, "I": 10, "J": 22,
 }
 
 
@@ -82,7 +82,8 @@ def _write_deduction_sheet(ws, rows: list[dict], fy: int, quarter: int) -> int:
     ws.cell(row=1, column=1).font = _FONT_TITLE
 
     headers = ["Vendor Name", "PAN", "TDS Section", "Gross Paid",
-               "TDS Deducted", "Net Paid", "Payment Date", "No PAN"]
+               "TDS Deducted", "Net Paid", "Payment Date", "No PAN",
+               "TDS Section (Act 2025)"]
     for col, hdr in enumerate(headers, start=1):
         cell = ws.cell(row=2, column=col, value=hdr)
         cell.font = _FONT_HEADER
@@ -99,6 +100,7 @@ def _write_deduction_sheet(ws, rows: list[dict], fy: int, quarter: int) -> int:
             D(row.get("tds_deducted", 0) or 0),
             D(row.get("net_paid", 0) or 0),
             row.get("payment_date"), "YES" if no_pan else "",
+            row.get("section_2025") or "",
         ]
         for col, val in enumerate(values, start=1):
             cell = ws.cell(row=r, column=col, value=val)
@@ -120,7 +122,7 @@ def _write_deduction_sheet(ws, rows: list[dict], fy: int, quarter: int) -> int:
     t_gross = sum(D(x.get("gross_amount_paid", 0) or 0) for x in rows)
     t_tds = sum(D(x.get("tds_deducted", 0) or 0) for x in rows)
     t_net = sum(D(x.get("net_paid", 0) or 0) for x in rows)
-    totals = ["TOTAL", "", "", t_gross, t_tds, t_net, ""]
+    totals = ["TOTAL", "", "", t_gross, t_tds, t_net, "", "", ""]
     for col, val in enumerate(totals, start=1):
         cell = ws.cell(row=r, column=col, value=val)
         cell.font = _FONT_TOTAL
@@ -139,7 +141,8 @@ def _write_summary_sheet(ws, rows: list[dict], fy: int, quarter: int) -> None:
     ws.cell(row=1, column=1).font = _FONT_TITLE
 
     headers = ["Vendor Name", "PAN", "TDS Section", "Gross Paid",
-               "TDS Deducted", "Net Paid", "No PAN", "No-PAN Count", "Bills"]
+               "TDS Deducted", "Net Paid", "No PAN", "No-PAN Count", "Bills",
+               "Section (Act 2025)"]
     for col, hdr in enumerate(headers, start=1):
         cell = ws.cell(row=2, column=col, value=hdr)
         cell.font = _FONT_HEADER
@@ -154,6 +157,7 @@ def _write_summary_sheet(ws, rows: list[dict], fy: int, quarter: int) -> None:
             row.get("vendor_name"),
             row.get("vendor_pan"),
             row.get("tds_section"),
+            row.get("section_2025"),
         )
         bucket = agg.setdefault(key, {
             "gross": D(0), "tds": D(0), "net": D(0),
@@ -166,9 +170,10 @@ def _write_summary_sheet(ws, rows: list[dict], fy: int, quarter: int) -> None:
         bucket["bills"] += 1
 
     r = 3
-    for (name, pan, section), b in agg.items():
+    for (name, pan, section, sec2025), b in agg.items():
         values = [name, pan, section, b["gross"], b["tds"], b["net"],
-                  "YES" if b["no_pan"] else "", b["bills"] if b["no_pan"] else "", b["bills"]]
+                  "YES" if b["no_pan"] else "", b["bills"] if b["no_pan"] else "", b["bills"],
+                  sec2025 or ""]
         for col, val in enumerate(values, start=1):
             cell = ws.cell(row=r, column=col, value=val)
             cell.font = _FONT_BODY
