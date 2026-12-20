@@ -380,7 +380,10 @@ def apply_balances(society_id: int, actor_id: int, xlsx_name: str, xlsx: bytes,
     check_xlsx(xlsx_name or "", xlsx)
     draft = ob.declaration(society_id) or {}
     bf = draft.get("draft", {}).get("brought_forward", {})
-    fy = int(bf.get("fy") or fy_start_year())
+    try:
+        fy = int(bf.get("fy") or fy_start_year())
+    except (TypeError, ValueError):
+        fy = fy_start_year()
     as_on = bf.get("as_on_date") or ""
     if not as_on:
         raise ob.OnboardingError("Set the As-on date for Brought Forward first.")

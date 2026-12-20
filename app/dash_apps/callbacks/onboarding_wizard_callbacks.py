@@ -434,7 +434,7 @@ def register_onboarding_wizard_callbacks(app):
                 continue
             try:
                 amounts[int(aid)] = Decimal(str(val))
-            except (ValueError, ArithmeticError, InvalidOperation):
+            except (ValueError, ArithmeticError, InvalidOperation, TypeError):
                 continue
         from app.services import bf_layout as bl
         cr_nodes = bl.side_nodes("Cr", lambda acc_id: False)
@@ -843,7 +843,10 @@ def register_onboarding_wizard_callbacks(app):
         trig = ctx.triggered_id
         # Dash invokes dependencies positionally: [rail clicks..., prev, next], then the two
         # States, then every field State.
-        n = int(args[NCAT + 2] or 0)          # onb-setup-step State
+        try:
+            n = int(args[NCAT + 2] or 0)          # onb-setup-step State
+        except (TypeError, ValueError):
+            n = 0
         old_n = n
         form = _gather(ctx.states_list[2:])    # every wizard field State (skips the two step stores)
 
@@ -944,6 +947,9 @@ def register_onboarding_wizard_callbacks(app):
         if not n_clicks or not s or s[2] != "admin" or not s[0]:
             return no_update, no_update, no_update, no_update, no_update, no_update
         sid, uid, role = s
+        if not (password or "").strip():
+            return (no_update, no_update, no_update, no_update,
+                    _alert("Enter your admin password to finalize.", False), no_update)
         from app.services import op_progress
         with op_progress.begin(op_token, "setup_finalize", "Saving the Setup Wizard", steps_total=4, society_id=sid) as trk:
             try:
@@ -1096,7 +1102,11 @@ def register_onboarding_wizard_callbacks(app):
             return no_update, no_update
         sid, _uid, _role = s
         # step is the index into CATEGORIES; Review is the last one.
-        if step is None or int(step) != NCAT - 1:
+        try:
+            step_idx = int(step) if step is not None else None
+        except (TypeError, ValueError):
+            step_idx = None
+        if step_idx is None or step_idx != NCAT - 1:
             return no_update, no_update
         draft = ob.load_draft(sid)
         try:
@@ -1331,7 +1341,12 @@ def _register_xlsx_callbacks(app):
         s = _session()
         trig = ctx.triggered_id
         rows = rows or [{"flat_number": "", "amount": None, "overdue_days": None, "remarks": ""}]
-        acc_id = int(trig["acc_id"]) if isinstance(trig, dict) else None
+        acc_id = None
+        if isinstance(trig, dict):
+            try:
+                acc_id = int(trig["acc_id"])
+            except (TypeError, ValueError):
+                acc_id = None
         if acc_id is not None and bf_ledger_kind(acc_id) is None:
             # The page draws no ledger grid for this account; a forged request must not create ledger rows either.
             return no_update, _alert("Ledger rows are kept only for Sundry Debtors (Cash), Sundry Debtors (Digital) "
@@ -1459,7 +1474,10 @@ def _register_xlsx_callbacks(app):
         blocked = _draft_edit_block(s)
         if blocked:
             return html.Div(blocked, className="text-danger")
-        acc_id = int(trig["acc_id"])
+        try:
+            acc_id = int(trig["acc_id"])
+        except (TypeError, ValueError):
+            return no_update
         raw = None
         try:
             import base64

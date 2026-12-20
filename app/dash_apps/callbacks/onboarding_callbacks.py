@@ -137,6 +137,10 @@ def register_onboarding_callbacks(app):
         k = len(ob.CORE_OFFICES)
         sig_files = {o: (rest[k + i], _decode(rest[i])) for i, o in enumerate(ob.CORE_OFFICES)}
         passwords = {o: rest[2 * k + i] or "" for i, o in enumerate(ob.CORE_OFFICES)}
+        # Client-side gate: every office needs a non-empty temporary password before we hit the server.
+        for office in ob.CORE_OFFICES:
+            if not passwords.get(office):
+                return no_update, no_update, no_update, _alert(f"{ob.OFFICE_LABEL[office]}: enter a temporary password.", False)
         # All three signature images are mandatory.
         for office in ob.CORE_OFFICES:
             _sig_name, sig_bytes = sig_files.get(office) or (None, None)
@@ -765,56 +769,92 @@ def register_onboarding_callbacks(app):
         return body, _alert(msg), mk
 
     @app.callback(
-        Output({"type": f"{P}-mmsg", "sid": MATCH}, "children", allow_duplicate=True),
-        Input({"type": f"{P}-mstart", "sid": MATCH}, "n_clicks"), Input({"type": f"{P}-mdemo", "sid": MATCH}, "n_clicks"),
-        State({"type": f"{P}-mmethod", "sid": MATCH}, "value"),
+        Output({"type": f"{P}-mmsg", "sid": ALL}, "children", allow_duplicate=True),
+        Input({"type": f"{P}-mstart", "sid": ALL}, "n_clicks"), Input({"type": f"{P}-mdemo", "sid": ALL}, "n_clicks"),
+        State({"type": f"{P}-mmethod", "sid": ALL}, "value"),
         prevent_initial_call=True,
     )
     @require_session
-    def onb_master_esign(n_start, n_demo, method):
+    def onb_master_esign(n_start_list, n_demo_list, method_list):
+        trig = ctx.triggered_id
+        if not trig or not isinstance(trig, dict) or trig.get("type") not in (f"{P}-mstart", f"{P}-mdemo"):
+            return [no_update] * (len(n_start_list or []) or 1)
         s = _master_ok()
-        if not s or not ctx.triggered_id or not (n_start or n_demo):
-            return no_update
-        sid = int(ctx.triggered_id["sid"])
+        if not s:
+            return [no_update] * (len(n_start_list or []) or 1)
+        sid = int(trig["sid"])
+        # Locate the position of the triggered component in the ALL lists
+        idx = None
+        for i, inp in enumerate(ctx.inputs_list or []):
+            if inp.get("id") == trig:
+                idx = i
+                break
+        if idx is None:
+            return [no_update] * (len(n_start_list or []) or 1)
         from app.services import esign_adapter as es
         ag = ob.db._execute("SELECT id FROM society_agreements WHERE society_id=%s", (sid,), fetch_one=True)
         if not ag or not es.is_required(sid):
-            return no_update
+            result = [no_update] * (len(n_start_list or []) or 1)
+            result[idx] = no_update
+            return result
         try:
-            if ctx.triggered_id["type"] == f"{P}-mdemo":
+            if trig["type"] == f"{P}-mdemo":
                 req = es.latest_for(sid, "agreement", ag["id"], s[1])
                 if not req:
-                    return _alert("Start an eSign request first.", False)
-                es.simulate_completion(req["id"])
-                return _alert("The demo vendor completed the platform's eSign. Now confirm with your password.")
-            if method == "paper":
-                return _alert("A paper counterpart needs no request: upload the signed scan and sign.", False)
-            _x, text = ds.item_text("agreement", ag["id"])
-            u = ob.db._execute("SELECT name, email FROM users WHERE id=%s", (s[1],), fetch_one=True) or {}
-            es.create_request(sid, "agreement", ag["id"], u.get("name") or "Platform signatory", u.get("email"), None,
-                              method or "dsc", ds.sha256(text), s[1], signer_user_id=s[1])
+                    msg = _alert("Start an eSign request first.", False)
+                else:
+                    es.simulate_completion(req["id"])
+                    msg = _alert("The demo vendor completed the platform's eSign. Now confirm with your password.")
+            else:
+                method = (method_list[idx] if method_list and idx < len(method_list) else None) or ""
+                if method == "paper":
+                    msg = _alert("A paper counterpart needs no request: upload the signed scan and sign.", False)
+                else:
+                    _x, text = ds.item_text("agreement", ag["id"])
+                    u = ob.db._execute("SELECT name, email FROM users WHERE id=%s", (s[1],), fetch_one=True) or {}
+                    es.create_request(sid, "agreement", ag["id"], u.get("name") or "Platform signatory", u.get("email"), None,
+                                      method or "dsc", ds.sha256(text), s[1], signer_user_id=s[1])
+                    msg = _alert("eSign request started. Finish it with the vendor, then confirm with your password.")
         except (es.EsignError, ds.SigningRefused) as exc:
-            return _alert(str(exc), False)
-        return _alert("eSign request started. Finish it with the vendor, then confirm with your password.")
+            msg = _alert(str(exc), False)
+        result = [no_update] * (len(n_start_list or []) or 1)
+        result[idx] = msg
+        return result
 
     @app.callback(
-        Output({"type": f"{P}-advmsg", "id": MATCH}, "children"),
-        Input({"type": f"{P}-adv-sign", "id": MATCH}, "n_clicks"),
-        State({"type": f"{P}-adv-pw", "id": MATCH}, "value"),
+        Output({"type": f"{P}-advmsg", "id": ALL}, "children"),
+        Input({"type": f"{P}-adv-sign", "id": ALL}, "n_clicks"),
+        State({"type": f"{P}-adv-pw", "id": ALL}, "value"),
         prevent_initial_call=True,
     )
     @require_session
-    def onb_adviser_sign(n, password):
+    def onb_adviser_sign(n_clicks_list, pw_list):
+        trig = ctx.triggered_id
+        if not trig or not isinstance(trig, dict) or trig.get("type") != f"{P}-adv-sign":
+            return [no_update] * (len(n_clicks_list or []) or 1)
         s = _session()
-        if not n or not s or not ctx.triggered_id:
-            return no_update
+        if not s:
+            return [no_update] * (len(n_clicks_list or []) or 1)
         _sid, uid, _role = s
-        appt_id = int(ctx.triggered_id["id"])
+        appt_id = int(trig["id"])
+        # Locate the position of the triggered button in the ALL list
+        idx = None
+        for i, inp in enumerate(ctx.inputs_list or []):
+            if inp.get("id") == trig:
+                idx = i
+                break
+        if idx is None:
+            return [no_update] * (len(n_clicks_list or []) or 1)
+        pw = (pw_list[idx] if pw_list and idx < len(pw_list) else "") or ""
         try:
-            st = ds.sign("adviser_appointment", appt_id, uid, password or "")
+            st = ds.sign("adviser_appointment", appt_id, uid, pw)
         except ds.SigningRefused as exc:
-            return _alert(str(exc), False)
-        return _alert("Adviser appointment signed." + (" Sealed." if st.get("sealed") else ""))
+            msg = _alert(str(exc), False)
+        else:
+            msg = _alert("Adviser appointment signed." + (" Sealed." if st.get("sealed") else ""))
+        result = [no_update] * (len(n_clicks_list or []) or 1)
+        result[idx] = msg
+        return result
 
     # ── stage: legacy resolution import (V5.8) ──────────────────────────────
     LEG_FIELDS = ("held", "mtype", "dtype", "outcome", "mfile", "mhash", "body")
@@ -850,22 +890,49 @@ def register_onboarding_callbacks(app):
         return {"sealed": bool(st.get("sealed"))}
 
     @app.callback(
-        Output({"type": f"{P}-mmsg", "sid": MATCH}, "children"),
-        Input({"type": f"{P}-msign", "sid": MATCH}, "n_clicks"),
-        State({"type": f"{P}-mpw", "sid": MATCH}, "value"),
-        State({"type": f"{P}-mmethod", "sid": MATCH}, "value"),
-        State({"type": f"{P}-mpaper", "sid": MATCH}, "contents"), State({"type": f"{P}-mpaper", "sid": MATCH}, "filename"),
+        Output({"type": f"{P}-mmsg", "sid": ALL}, "children"),
+        Input({"type": f"{P}-msign", "sid": ALL}, "n_clicks"),
+        State({"type": f"{P}-mpw", "sid": ALL}, "value"),
+        State({"type": f"{P}-mmethod", "sid": ALL}, "value"),
+        State({"type": f"{P}-mpaper", "sid": ALL}, "contents"), State({"type": f"{P}-mpaper", "sid": ALL}, "filename"),
         prevent_initial_call=True,
     )
     @require_session
-    def onb_master_sign(n, password, method, paper, paper_name):
+    def onb_master_sign(n_clicks_list, pw_list, method_list, paper_list, paper_name_list):
+        trig = ctx.triggered_id
+        if not trig or not isinstance(trig, dict) or trig.get("type") != f"{P}-msign":
+            return [no_update] * (len(n_clicks_list or []) or 1)
         s = _master_ok()
-        if not n or not s or not ctx.triggered_id:
-            return no_update
-        sid = int(ctx.triggered_id["sid"])
+        if not s:
+            return [no_update] * (len(n_clicks_list or []) or 1)
+        sid = int(trig["sid"])
+        # Locate the position of the triggered button in the ALL list
+        idx = None
+        for i, inp in enumerate(ctx.inputs_list or []):
+            if inp.get("id") == trig:
+                idx = i
+                break
+        if idx is None:
+            return [no_update] * (len(n_clicks_list or []) or 1)
         ag = ob.db._execute("SELECT id FROM society_agreements WHERE society_id=%s", (sid,), fetch_one=True)
         if not ag:
-            return _alert("That society has no Agreement.", False)
+            msg = _alert("That society has no Agreement.", False)
+        else:
+            from app.services import esign_adapter as es
+            pw = (pw_list[idx] if pw_list and idx < len(pw_list) else "") or ""
+            method = (method_list[idx] if method_list and idx < len(method_list) else None) or ""
+            paper = (paper_list[idx] if paper_list and idx < len(paper_list) else None)
+            paper_name = (paper_name_list[idx] if paper_name_list and idx < len(paper_name_list) else None)
+            try:
+                st = _platform_sign_job(sid, s[1], ag["id"], pw, method, paper, paper_name)
+            except (es.EsignError, ds.SigningRefused) as exc:
+                msg = _alert(str(exc), False)
+            else:
+                msg = _alert("eSign request started. Finish it with the vendor, then confirm with your password.")
+        result = [no_update] * (len(n_clicks_list or []) or 1)
+        result[idx] = msg
+        if not ag:
+            return result
         from app.services import esign_adapter as es
         from app.services import onboarding_jobs as jobs
         try:
@@ -877,12 +944,15 @@ def register_onboarding_callbacks(app):
             else:
                 use_method, evidence = "password", None
         except ds.SigningRefused as exc:
-            return _alert(str(exc), False)
+            result[idx] = _alert(str(exc), False)
+            return result
         if jobs.latest_running(sid):
-            return _alert("The platform signature is already being processed.", False)
+            result[idx] = _alert("The platform signature is already being processed.", False)
+            return result
         job_id = jobs.start("platform_sign", sid, s[1], _platform_sign_job, sid=sid, uid=s[1], ag_id=ag["id"],
-                            password=password, method=use_method, evidence=evidence)
-        return op.job_view(sid, job_id)
+                            password=pw, method=use_method, evidence=evidence)
+        result[idx] = op.job_view(sid, job_id)
+        return result
 
     @app.callback(
         Output({"type": f"{P}-jobbar", "sid": MATCH}, "children"),

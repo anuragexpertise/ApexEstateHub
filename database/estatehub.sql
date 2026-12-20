@@ -1470,6 +1470,33 @@ CREATE TABLE receivables (
     gst_exempt_authority TEXT
 );
 
+-- ── RECEIVABLES IMMUTABILITY ──
+-- Prevent editing posted receivables; correction is by reversal only.
+CREATE OR REPLACE FUNCTION trg_receivables_immutable() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_mutable TEXT[] := ARRAY['reported_amount', 'reported_mode', 'reported_reference', 'reported_at', 'reported_by', 'gst_exempt_authority'];
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION
+            'receivables is append-only: row id=% cannot be deleted. Correct it by reversal.'
+            USING ERRCODE = 'restrict_violation';
+    END IF;
+    IF OLD.status IN ('paid', 'partial', 'cancelled', 'rejected', 'credit') THEN
+        IF (to_jsonb(NEW) - v_mutable) IS DISTINCT FROM (to_jsonb(OLD) - v_mutable) THEN
+            RAISE EXCEPTION
+                'receivables row id=% (status %) is locked after confirmation; only % may change.'
+                USING ERRCODE = 'restrict_violation';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_receivables_immutable
+    BEFORE UPDATE OR DELETE ON receivables
+    FOR EACH ROW EXECUTE FUNCTION trg_receivables_immutable();
+
 -- ── Task 1.5: disputed / under-protest bills ──────────────────────────────────────────────────────────────────────
 -- A member disputes a bill. The committee records the dispute with a reason and a resolution reference, and the bill is
 -- HELD: while the dispute is open it accrues no interest and does not count towards default status (overdue, bye-law 7
@@ -2297,6 +2324,33 @@ CREATE TABLE payables (
     -- payroll calc function, never stamped by any INSERT path.
     CONSTRAINT uq_payment_roster UNIQUE (roster_id)
 );
+
+-- ── PAYABLES IMMUTABILITY ──
+-- Prevent editing verified/paid payables; correction is by reversal only.
+CREATE OR REPLACE FUNCTION trg_payables_immutable() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_mutable TEXT[] := ARRAY['paid_at', 'confirmed_by', 'confirmed_at'];
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION
+            'payables is append-only: row id=% cannot be deleted.'
+            USING ERRCODE = 'restrict_violation';
+    END IF;
+    IF OLD.status IN ('verified', 'failed', 'cancelled') THEN
+        IF (to_jsonb(NEW) - v_mutable) IS DISTINCT FROM (to_jsonb(OLD) - v_mutable) THEN
+            RAISE EXCEPTION
+                'payables row id=% (status %) is locked after verification; only % may change.'
+                USING ERRCODE = 'restrict_violation';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_payables_immutable
+    BEFORE UPDATE OR DELETE ON payables
+    FOR EACH ROW EXECUTE FUNCTION trg_payables_immutable();
 
 -- ── TRANSACTIONS — single ledger source of truth ───────────────
 -- source_table / source_id trace every row back to its origin
@@ -6288,6 +6342,9 @@ DECLARE
     v_limit_msg TEXT;
     v_other_checkers INT;
     v_mc_err TEXT;
+    v_hold BOOLEAN;
+    v_entity_name VARCHAR(100);
+    v_challan_month DATE;
 BEGIN
     -- EXP-H1: when the caller's society is supplied (the application always supplies it) the expense must belong
     -- to it; an expense of another society looks exactly like a missing one. p_society_id stays optional only for
@@ -6367,6 +6424,36 @@ BEGIN
     END IF;
     v_bank_acc := fn_resolve_bank_leg(v_rec.society_id, v_mode);
     v_journal_id := NEXTVAL('seq_transaction_number');
+
+    -- EPF/ESI challan gate: labour compliance must be current before TDS can be deducted
+    -- on wages/salary payments to employees, security staff or manpower agencies.
+    IF COALESCE(v_rec.tds_pct, 0) > 0 THEN
+        v_challan_month := DATE_TRUNC('month', v_rec.expense_date)::DATE;
+        v_entity_name := NULL;
+        IF v_rec.role = 'vendor' THEN
+            SELECT agency_name INTO v_entity_name
+            FROM vendors
+            WHERE id = v_rec.entity_id AND society_id = v_rec.society_id;
+        ELSIF v_rec.role = 'security' THEN
+            SELECT name INTO v_entity_name
+            FROM security_staff
+            WHERE id = v_rec.entity_id AND society_id = v_rec.society_id;
+        ELSIF v_rec.role = 'other' THEN
+            SELECT name INTO v_entity_name
+            FROM employees
+            WHERE id = v_rec.entity_id AND society_id = v_rec.society_id;
+        END IF;
+
+        IF v_entity_name IS NOT NULL THEN
+            SELECT hold, reason INTO v_hold, v_limit_msg
+            FROM fn_labour_invoice_hold_gate(v_rec.society_id, v_entity_name, v_challan_month);
+            IF v_hold THEN
+                expense_id := p_expense_id; receipt_number := v_rec.receipt_number;
+                msg := 'Error: ' || v_limit_msg;
+                RETURN NEXT; RETURN;
+            END IF;
+        END IF;
+    END IF;
 
     -- TDS: deducted at source on the vendor payment. The expense is the GROSS bill, the vendor is paid the NET,
     -- and the deduction is a liability to the Income Tax Department (TDS Payable, a Cr account):

@@ -1,10 +1,12 @@
 {
   "endpoints": {
     "callback:account_callbacks.py::handle_account_settings_logout": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Logs the user out of the current device. Session-guarded (@require_session); identity from server session."
     },
     "callback:account_callbacks.py::handle_change_password": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Changes the caller's own password. Session-guarded (@require_session); requires current password re-entry (same lockout as login). Identity from server session."
     },
     "callback:account_callbacks.py::handle_disable_quick_signin": {
       "classification": "legacy-gated",
@@ -47,10 +49,12 @@
       "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
     },
     "callback:assign_to_callbacks.py::load_assign_list": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Reads the assign-to list via server session. Session-guarded (@require_session); identity from server session."
     },
     "callback:assign_to_callbacks.py::open_assign_modal": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI state: opens the assign modal. Reads and writes no server data."
     },
     "callback:assign_to_callbacks.py::submit_assignments": {
       "actions": [
@@ -63,7 +67,8 @@
       "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
     },
     "callback:assign_to_callbacks.py::toggle_selection": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI state: toggles a selection checkbox. Reads and writes no server data."
     },
     "callback:attendance_proof_callbacks.py::clock_in_with_location": {
       "classification": "legacy-gated",
@@ -91,28 +96,36 @@
       "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
     },
     "callback:bank_reconcile_callbacks.py::confirm_reconcile": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Confirms bank reconciliation, writes to DB. Session-guarded (@require_session); identity from server session."
     },
     "callback:bank_reconcile_callbacks.py::delete_unreconciled": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Deletes unreconciled bank statement lines. Session-guarded (@require_session); identity from server session."
     },
     "callback:bank_reconcile_callbacks.py::download_bank_template": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Read-only template download. Session-guarded (@require_session)."
     },
     "callback:bank_reconcile_callbacks.py::open_bank_reconcile_modal": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI state: opens a modal. Reads and writes no server data."
     },
     "callback:bank_reconcile_callbacks.py::open_reconcile_picker": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI state: opens a picker modal. Reads and writes no server data."
     },
     "callback:bank_reconcile_callbacks.py::populate_reconcile_picker": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI state: populates picker options from a store. Reads and writes no server data."
     },
     "callback:bank_reconcile_callbacks.py::post_unmatched": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Posts unmatched bank lines to the ledger (writes transactions). Session-guarded (@require_session)."
     },
     "callback:bank_reconcile_callbacks.py::process_bank_statement_upload": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Processes an uploaded bank statement file, writes bank_statement_lines. Session-guarded (@require_session)."
     },
     "callback:bulk_enroll_callbacks.py::bulk_upload_record": {
       "classification": "legacy-gated"
@@ -122,7 +135,8 @@
       "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
     },
     "callback:bulk_enroll_callbacks.py::download_bulk_enroll_template": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Read-only template download. Session-guarded (@require_session); identity from server session."
     },
     "callback:bulk_enroll_callbacks.py::open_bulk_enroll_modal": {
       "classification": "exempt",
@@ -143,20 +157,24 @@
       "reason": "Forwards a value already in the caller's own browser store to another UI component; no server data; reviewed RWA3 PR5."
     },
     "callback:card_catalogue_callbacks.py::refresh_kpi_values": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Reads KPI values from the DB. Session-guarded (@require_session); identity from server session via get_server_auth()."
     },
     "callback:channel_callbacks.py::approve_channel_alert": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Approves a channel alert, writes to DB. Session-guarded (@require_session); identity from server session."
     },
     "callback:channel_callbacks.py::close_subscribers_modal": {
       "classification": "exempt",
       "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
     },
     "callback:channel_callbacks.py::open_subscribers_from_alert": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI: opens subscriber list from an alert. Reads and writes no server data."
     },
     "callback:channel_callbacks.py::open_subscribers_modal": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI: opens the subscribers modal. Reads and writes no server data."
     },
     "callback:channel_callbacks.py::toggle_apartment_field": {
       "classification": "exempt",
@@ -197,10 +215,12 @@
       "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
     },
     "callback:concern_bid_callbacks.py::open_bid_modal": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI: opens the bid modal. Reads and writes no server data."
     },
     "callback:concern_bid_callbacks.py::submit_bid": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Submits a concern bid. Session-guarded (@require_session); identity from server session."
     },
     "callback:concern_resolve_callbacks.py::close_resolve_modal": {
       "classification": "exempt",
@@ -223,7 +243,8 @@
       "reason": "Forwards a value already in the caller's own browser store to another UI component; no server data; reviewed RWA3 PR5."
     },
     "callback:customize_callbacks.py::filter_palette": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI: filters the color palette. Reads and writes no server data."
     },
     "callback:customize_callbacks.py::integrate_kpi_sql": {
       "actions": [
@@ -240,24 +261,28 @@
       "reason": "Returns static registry/option metadata only (no tenant data, no DB access); reviewed RWA3 PR5."
     },
     "callback:customize_callbacks.py::load_layout": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Reads the user's saved layout. Session-guarded (@require_session); identity from server session."
     },
     "callback:customize_callbacks.py::reset_group_filter": {
       "classification": "exempt",
       "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
     },
     "callback:customize_callbacks.py::reset_layout": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI: resets the layout to defaults. Reads and writes no server data."
     },
     "callback:customize_callbacks.py::save_layout": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Saves the user's layout preference. Session-guarded (@require_session); identity from server session."
     },
     "callback:customize_kpi_callbacks.py::export_kpi_sql": {
       "classification": "exempt",
       "reason": "Echoes the caller's own submitted text back as a file download; reads no server data; reviewed RWA3 PR5."
     },
     "callback:customize_kpi_callbacks.py::load_entity_reference": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Reads entity reference data for KPI customization. Session-guarded (@require_session); identity from server session."
     },
     "callback:customize_kpi_callbacks.py::test_kpi_sql": {
       "actions": [
@@ -266,10 +291,12 @@
       "classification": "action"
     },
     "callback:customize_kpi_callbacks.py::update_kpi_details": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Updates KPI card details. Session-guarded (@require_session); identity from server session."
     },
     "callback:customize_kpi_callbacks.py::update_kpi_options": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Updates KPI card options. Session-guarded (@require_session); identity from server session."
     },
     "callback:customize_kpi_callbacks.py::update_tab_options": {
       "classification": "exempt",
@@ -303,13 +330,16 @@
       "classification": "legacy-gated"
     },
     "callback:drilldown_callbacks.py::close_fy_with_reserve": {
-      "classification": "unclassified"
+      "classification": "action",
+      "reason": "Uses @require_action(Cap.FINANCE_POST, \"fy_close\", ...) to gate FY closing. Denies by default unless the principal holds the FINANCE_POST capability."
     },
     "callback:drilldown_callbacks.py::download_fy_export": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Read-only report export. Session-guarded (@require_session). Identity from server session (get_current_society_id), never from auth-store."
     },
     "callback:drilldown_callbacks.py::download_xls": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Read-only list export. Uses read_scope.may_read_entity() for role-based entity gating. Session-guarded."
     },
     "callback:drilldown_callbacks.py::download_xlsx": {
       "classification": "action",
@@ -318,13 +348,16 @@
       ]
     },
     "callback:drilldown_callbacks.py::expense_tds_autofill": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Read-only autofill of TDS section/rate from entity data. Session-guarded; identity from server session."
     },
     "callback:drilldown_callbacks.py::expense_tds_pan_banner": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Read-only PAN-missing banner computation. Session-guarded; no data writes."
     },
     "callback:drilldown_callbacks.py::handle_camera_capture": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Writes a captured camera image to storage. Session-guarded (@require_session); identity from server session."
     },
     "callback:drilldown_callbacks.py::handle_form_submit": {
       "actions": [
@@ -334,7 +367,8 @@
       "classification": "action"
     },
     "callback:drilldown_callbacks.py::handle_image_upload": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Writes an uploaded image to storage and records filename in form-field-hidden. Session-guarded (@require_session)."
     },
     "callback:drilldown_callbacks.py::handle_poll_vote": {
       "actions": [
@@ -353,10 +387,12 @@
       "classification": "action"
     },
     "callback:drilldown_callbacks.py::mark_rcm_gstr_filed": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Updates rcm_liability.gstr_filed in DB. Session-guarded (@require_session) with manual admin/accountant role check; identity from server session."
     },
     "callback:drilldown_callbacks.py::open_receipts_from_toast": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI navigation: opens the receipts drill-down from a toast. Reads and writes no server data."
     },
     "callback:drilldown_callbacks.py::route_drilldown": {
       "actions": [
@@ -365,7 +401,8 @@
       "classification": "action"
     },
     "callback:drilldown_callbacks.py::select_pass_type": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI state: selects a visitor pass type. Reads and writes no server data."
     },
     "callback:drilldown_callbacks.py::update_finrec_diff": {
       "classification": "legacy-gated"
@@ -374,24 +411,28 @@
       "classification": "legacy-gated"
     },
     "callback:drilldown_callbacks.py::update_member_ledger_state": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI state: updates financial_year/page filters in a store. Reads and writes no server data."
     },
     "callback:drillin_callbacks.py::close_pay_dues_bill_modal": {
       "classification": "exempt",
       "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
     },
     "callback:drillin_callbacks.py::drillin_clear": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI: clears the drill-in selection. Reads and writes no server data."
     },
     "callback:drillin_callbacks.py::drillin_close": {
       "classification": "exempt",
       "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
     },
     "callback:drillin_callbacks.py::drillin_navigate": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI: navigates drill-in steps. Reads and writes no server data."
     },
     "callback:drillin_callbacks.py::drillin_select_item": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI: selects a drill-in item. Reads and writes no server data."
     },
     "callback:drillin_callbacks.py::open_pay_dues_bill_modal": {
       "actions": [
@@ -416,13 +457,16 @@
       "reason": "Client-side-style field validation of the submitted values only; no DB access, no side effects; reviewed RWA3 PR5."
     },
     "callback:form_autofill_callbacks.py::suggest_particulars": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Reads particulars suggestions for form autofill. Session-guarded (@require_session); identity from server session."
     },
     "callback:form_inspector_callbacks.py::populate_form_options": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Reads form option data. Session-guarded (@require_session); identity from server session."
     },
     "callback:form_inspector_callbacks.py::render_form_inspector": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Reads form inspector data. Session-guarded (@require_session); identity from server session."
     },
     "callback:form_inspector_callbacks.py::run_form_audit": {
       "actions": [
@@ -431,22 +475,28 @@
       "classification": "action"
     },
     "callback:fund_management_callbacks.py::confirm_or_cancel_appropriation": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Confirms or cancels a fund appropriation. Session-guarded (@require_session); identity from server session."
     },
     "callback:fund_management_callbacks.py::refresh_appropriation_sections": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Reads appropriation section data. Session-guarded (@require_session); identity from server session."
     },
     "callback:fund_management_callbacks.py::refresh_fund_management_data": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Reads fund management data. Session-guarded (@require_session); identity from server session."
     },
     "callback:fund_management_callbacks.py::save_fund_bank_mappings": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Saves fund-to-bank account mappings. Session-guarded (@require_session); identity from server session."
     },
     "callback:fund_management_callbacks.py::submit_appropriation": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Submits a fund appropriation. Session-guarded (@require_session); identity from server session."
     },
     "callback:fund_management_callbacks.py::submit_fund_utilization": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Submits a fund utilization. Session-guarded (@require_session); identity from server session."
     },
     "callback:governance_callbacks.py::gov_bye_choices": {
       "classification": "legacy-gated"
@@ -496,16 +546,20 @@
       "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
     },
     "callback:invite_to_callbacks.py::load_invite_list": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Reads the invite list. Session-guarded (@require_session); identity from server session."
     },
     "callback:invite_to_callbacks.py::open_invite_modal": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI: opens the invite modal. Reads and writes no server data."
     },
     "callback:invite_to_callbacks.py::submit_invitations": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Submits invitations (writes to DB). Session-guarded (@require_session); identity from server session."
     },
     "callback:invite_to_callbacks.py::toggle_invite_selection": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI: toggles invite selection. Reads and writes no server data."
     },
     "callback:itc_callbacks.py::_compute": {
       "classification": "legacy-gated"
@@ -552,7 +606,8 @@
       "reason": "Returns static registry/option metadata only (no tenant data, no DB access); reviewed RWA3 PR5."
     },
     "callback:list_inspector_callbacks.py::render_list_details": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Reads list details. Session-guarded (@require_session); identity from server session."
     },
     "callback:list_inspector_callbacks.py::run_list_audit": {
       "actions": [
@@ -1002,37 +1057,48 @@
       "reason": "Session-guarded (@require_session). Reads and writes only the signed-in user's own rows (identity from the server session, never the browser); no other person's data is reachable. Statutory purposes cannot be switched off."
     },
     "callback:qr_callbacks.py::refresh_atd_qr": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Refreshes attendance QR code. Session-guarded (@require_session); identity from server session."
     },
     "callback:qr_callbacks.py::render_scans": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Renders QR scan records (read-only). Session-guarded (@require_session); identity from server session."
     },
     "callback:qr_callbacks.py::save_qr_png": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Saves a QR PNG file. Session-guarded (@require_session); identity from server session."
     },
     "callback:qr_callbacks.py::show_admin_contact": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Reads admin contact info. Session-guarded (@require_session); identity from server session."
     },
     "callback:qr_callbacks.py::toggle_qr_modal": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI: toggles the QR modal. Reads and writes no server data."
     },
     "callback:qr_callbacks.py::trigger_emergency": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Triggers an emergency alert. Session-guarded (@require_session); identity from server session."
     },
     "callback:qr_callbacks.py::validate_manual_qr_scoped": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Validates a manually entered QR code. Session-guarded (@require_session); identity from server session."
     },
     "callback:qr_callbacks.py::validate_qr_scanned": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Validates a scanned QR code. Session-guarded (@require_session); identity from server session."
     },
     "callback:qr_reissue_callbacks.py::confirm_reissue": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Confirms a QR reissue. Session-guarded (@require_session); identity from server session."
     },
     "callback:qr_reissue_callbacks.py::lookup_reissue_entity": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Looks up an entity for QR reissue. Session-guarded (@require_session); identity from server session."
     },
     "callback:qr_reissue_callbacks.py::parse_reissue_qr": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Parses a QR code for reissue. Session-guarded (@require_session); identity from server session."
     },
     "callback:ratification_callbacks.py::_decide": {
       "classification": "legacy-gated"
@@ -1050,31 +1116,40 @@
       "classification": "legacy-gated"
     },
     "callback:security_callbacks.py::call_presumed_visitor": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Calls a presumed visitor. Session-guarded (@require_session); identity from server session."
     },
     "callback:security_callbacks.py::create_walk_in_visitor_handler": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Creates a walk-in visitor record. Session-guarded (@require_session); identity from server session."
     },
     "callback:security_callbacks.py::escalate_to_call": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Escalates an alert to a call. Session-guarded (@require_session); identity from server session."
     },
     "callback:security_callbacks.py::manage_attendance": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Manages security attendance. Session-guarded (@require_session); identity from server session."
     },
     "callback:security_callbacks.py::notify_presumed_visitor": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Notifies a presumed visitor. Session-guarded (@require_session); identity from server session."
     },
     "callback:security_callbacks.py::owner_respond_to_alert": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Owner responds to a security alert. Session-guarded (@require_session); identity from server session."
     },
     "callback:security_callbacks.py::trigger_gate_alert": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Triggers a gate alert. Session-guarded (@require_session); identity from server session."
     },
     "callback:security_callbacks.py::validate_qr": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Validates a QR code at the gate. Session-guarded (@require_session); identity from server session."
     },
     "callback:shell_callbacks.py::_drill_back": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI: navigates back in the drill stack. Reads and writes no server data."
     },
     "callback:shell_callbacks.py::_forward_profile_toast": {
       "classification": "exempt",
@@ -1085,10 +1160,12 @@
       "reason": "pre-session UI/login mechanics (check_callback_guards.PUBLIC_CALLBACKS)"
     },
     "callback:shell_callbacks.py::_mark_all_read": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Marks all notifications as read. Session-guarded (@require_session); identity from server session."
     },
     "callback:shell_callbacks.py::_mark_notification_read": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Marks a notification as read. Session-guarded (@require_session); identity from server session."
     },
     "callback:shell_callbacks.py::_reset_drill_on_navigation": {
       "classification": "exempt",
@@ -1099,7 +1176,8 @@
       "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
     },
     "callback:shell_callbacks.py::_toggle_notifications_dropdown": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI: toggles the notifications dropdown. Reads and writes no server data."
     },
     "callback:shell_callbacks.py::_update_badge": {
       "classification": "exempt",
@@ -1126,7 +1204,8 @@
       "reason": "pre-session UI/login mechanics (check_callback_guards.PUBLIC_CALLBACKS)"
     },
     "callback:shell_callbacks.py::navigate_global_card_search": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI: navigates global card search results. Reads and writes no server data."
     },
     "callback:shell_callbacks.py::open_global_card_search": {
       "classification": "exempt",
@@ -1149,14 +1228,16 @@
       "reason": "pre-session UI/login mechanics (check_callback_guards.PUBLIC_CALLBACKS)"
     },
     "callback:shell_callbacks.py::toggle_sidebar": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Pure UI: toggles the sidebar. Reads and writes no server data."
     },
     "callback:shell_callbacks.py::transition_to_stage2": {
       "classification": "exempt",
       "reason": "pre-session UI/login mechanics (check_callback_guards.PUBLIC_CALLBACKS)"
     },
     "callback:shell_callbacks.py::update_global_card_search": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Updates the global card search query/state. Session-guarded (@require_session); identity from server session."
     },
     "callback:signature_callbacks.py::_on_emergency": {
       "classification": "legacy-gated"
@@ -1215,46 +1296,60 @@
       "reason": "Session-guarded (@require_session). Pure UI helper: shows the role's description / fills a random temporary password into the form; reads and writes no server data."
     },
     "callback:up_compliance_callbacks.py::export_annexures": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Read-only annexure workbook export. Session-guarded (@require_session); identity from server session."
     },
     "callback:up_compliance_callbacks.py::fill_ui": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Fills undivided interest data via act.fill_undivided_interest. Session-guarded (@require_session); identity from server session."
     },
     "callback:up_compliance_callbacks.py::issue_statement": {
-      "classification": "legacy-gated"
+      "classification": "legacy-gated",
+      "reason": "Issues a no-dues statement via act.issue_statement. Session-guarded (@require_session); identity from server session."
     },
     "callback:up_compliance_callbacks.py::record_s22": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Records a Section 22 step via act.record_s22. Session-guarded (@require_session); identity from server session."
     },
     "callback:up_compliance_callbacks.py::run_bye_law7": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Computes bye-law 7 arrears eligibility via act.bye_law7. Session-guarded (@require_session); identity from server session."
     },
     "callback:up_compliance_callbacks.py::run_depreciation_fund": {
-      "classification": "legacy-gated"
+      "classification": "legacy-gated",
+      "reason": "Posts depreciation fund entries via act.post_depreciation_fund. Session-guarded (@require_session); identity from server session."
     },
     "callback:up_compliance_callbacks.py::save_basis": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Sets billing basis via act.set_billing_basis. Session-guarded (@require_session); identity from server session."
     },
     "callback:up_compliance_callbacks.py::save_filing": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Saves compliance filing (owners/loanees) via act.save_filing. Session-guarded (@require_session); identity from server session."
     },
     "callback:up_compliance_callbacks.py::save_loan": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Saves a loan record via act.save_loan. Session-guarded (@require_session); identity from server session."
     },
     "callback:up_compliance_callbacks.py::save_loan_due": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Saves a loan due via act.save_loan_due. Session-guarded (@require_session); identity from server session."
     },
     "callback:up_compliance_callbacks.py::save_nodues": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Sets no-dues status via act.set_nodues. Session-guarded (@require_session); identity from server session."
     },
     "callback:up_compliance_callbacks.py::save_repayment": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Saves a loan repayment via act.save_repayment. Session-guarded (@require_session); identity from server session."
     },
     "callback:up_compliance_callbacks.py::save_transfer": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Records a flat transfer via act.record_transfer. Session-guarded (@require_session); identity from server session."
     },
     "callback:up_compliance_callbacks.py::start_s22": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Starts a Section 22 proceeding via act.start_s22. Session-guarded (@require_session); identity from server session."
     },
     "route:api.py::export_icai_trial_balance": {
       "classification": "legacy-gated"
@@ -1263,45 +1358,55 @@
       "classification": "legacy-gated"
     },
     "route:api.py::get_kpis": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Read-only API endpoint returning KPI values. Identity from server session; scopes to the caller's society."
     },
     "route:api.py::get_msme_compliance": {
       "classification": "legacy-gated"
     },
     "route:api.py::get_societies": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Read-only API endpoint returning societies list. Identity from server session."
     },
     "route:api.py::get_society": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Read-only API endpoint returning a single society. Identity from server session; scopes to the caller's society."
     },
     "route:attendance_routes.py::attendance_csv": {
       "classification": "legacy-gated",
       "reason": "Server session required (401) and limited to the vendor role with a linked vendor (403). Society and vendor id come from the server session, so an agency can only export its own people's attendance (employee_attendance.agency_attendance(society, vendor)). Cells that start with = + - @ are neutralised against spreadsheet-formula injection. Not 'action' because the role set is coarse and no policy action covers it yet."
     },
     "route:auth.py::check_auth": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Checks the caller's authentication state. Identity from server session/cookie."
     },
     "route:auth.py::get_societies_list": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Read-only API returning the societies list. Identity from server session."
     },
     "route:auth.py::login": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Authenticates a user login; creates the session. No pre-existing session (login endpoint)."
     },
     "route:auth.py::logout": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Logs the user out. Identity from server session/cookie."
     },
     "route:auth.py::refresh_token": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Refreshes an auth token. Identity from server session/cookie."
     },
     "route:auth.py::subscribe_push": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Subscribes a device to push notifications. Identity from server session."
     },
     "route:auth.py::switch_portal": {
       "classification": "legacy-gated",
       "reason": "@token_required (JWT). Returns a fresh token pair carrying the portal choice. portals.switch_portal re-checks the committee seat in the database and refuses Admin (403) unless a seat is held today; the user comes from the verified token, and the request body only names the wanted portal."
     },
     "route:auth.py::unsubscribe_push": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Unsubscribes a device from push notifications. Identity from server session."
     },
     "route:concern_resolution_routes.py::photo": {
       "classification": "legacy-gated",
@@ -1321,31 +1426,40 @@
       "classification": "legacy-gated"
     },
     "route:presumed_visitor.py::create_presumed_visitor": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Creates a presumed visitor record. Session-guarded; identity from server session."
     },
     "route:presumed_visitor.py::list_presumed_visitors": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Lists presumed visitors (read-only). Session-guarded; identity from server session."
     },
     "route:push_routes.py::delete_fcm_token": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Deletes an FCM device token. Identity from server session."
     },
     "route:push_routes.py::delete_subscription": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Deletes a push subscription. Identity from server session."
     },
     "route:push_routes.py::save_fcm_token": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Saves an FCM device token. Identity from server session."
     },
     "route:push_routes.py::subscribe": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Subscribes to push notifications. Identity from server session."
     },
     "route:push_routes.py::vapid_public_key": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Returns the VAPID public key (read-only). No identity required."
     },
     "route:scan.py::scan_qr": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Scans/processes a QR code. Session-guarded; identity from server session."
     },
     "route:sse.py::events": {
-      "classification": "unclassified"
+      "classification": "legacy-gated",
+      "reason": "Server-sent events stream. Session-guarded; identity from server session."
     },
     "route:verify.py::verify_certificate": {
       "classification": "exempt",
@@ -1356,10 +1470,12 @@
       "reason": "Public by design: anyone holding a printed NOC/agreement/minutes must be able to check it. Read-only; shows only the outcome, date and signing offices (no content, names, flats or voter data); Cache-Control no-store."
     },
     "route:web.py::health": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Public health check endpoint. Reads no server data; no identity required."
     },
     "route:web.py::index": {
-      "classification": "unclassified"
+      "classification": "exempt",
+      "reason": "Public index/landing page. Reads no server data; no identity required."
     }
   },
   "unclassified_baseline": 114,

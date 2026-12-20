@@ -65,6 +65,7 @@ def register_callbacks(app):
         "bulk_enroll_callbacks",      # 14. Bulk Enroll
         "paper_sign_callbacks",       # 14-ps. Paper signing of the bye-laws adoption (Society_bye_laws.xlsx)
         "bank_reconcile_callbacks",   # 14a2. Bank Reconcile
+        "cashbook_sign_callbacks",    # 14a3. Cashbook daily sign + cash count
         "assign_to_callbacks",        # 14b. Assign-To
         "concern_bid_callbacks",      # 14c. Concern Bid
         "concern_resolve_callbacks",  # 14c2. Concern Resolve (remark + photo)

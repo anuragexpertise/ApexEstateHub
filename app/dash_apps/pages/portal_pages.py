@@ -1443,6 +1443,7 @@ def owner_portal_page(active_tab: str = "dashboard", sid=None, apt_id=None) -> h
         ], className="portal-page")
 
     if active_tab in ("cashbook", "owner_cashbook"):
+        from app.dash_apps.callbacks.cashbook_sign_callbacks import cashbook_sign_panel
         return html.Div([
             _page_title("fa-book", c, "Cashbook"),
             _kpi_row_dynamic(
@@ -1450,6 +1451,7 @@ def owner_portal_page(active_tab: str = "dashboard", sid=None, apt_id=None) -> h
                 cols=KPI_GRID_COLS,
                 entity_id=apt_id,
             ),
+            cashbook_sign_panel(sid),
             _divider(), _drill_panel(),
         ], className="portal-page")
 
@@ -1598,12 +1600,14 @@ def vendor_portal_page(active_tab: str = "dashboard", sid=None) -> html.Div:
         ], className="portal-page")
 
     if active_tab in ("cashbook", "vendor_cashbook"):
+        from app.dash_apps.callbacks.cashbook_sign_callbacks import cashbook_sign_panel
         return html.Div([
             _page_title("fa-book", c, "My Cashbook"),
             _kpi_row_dynamic(
                 "vendor", "cashbook", sid,
                 cols=KPI_GRID_COLS,
             ),
+            cashbook_sign_panel(sid),
             _divider(), _drill_panel(),
         ], className="portal-page")
 
@@ -1708,12 +1712,14 @@ def security_portal_page(active_tab: str = "pass_evaluation", sid=None) -> html.
     # card_catalogue.py). Security's own Cashbook tab below is unaffected.
 
     if active_tab in ("cashbook", "security_cashbook"):
+        from app.dash_apps.callbacks.cashbook_sign_callbacks import cashbook_sign_panel
         return html.Div([
             _page_title("fa-book", c, "Cashbook"),
             _kpi_row_dynamic(
                 "security", "cashbook", sid,
                 cols=KPI_GRID_COLS,
             ),
+            cashbook_sign_panel(sid),
             _divider(), _drill_panel(),
         ], className="portal-page")
 
