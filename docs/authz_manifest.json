@@ -547,10 +547,8 @@
       "classification": "legacy-gated"
     },
     "callback:gst_class_callbacks.py::gsa_save": {
-      "classification": "action",
-      "actions": [
-        "finance.taxrates.manage"
-      ]
+      "classification": "legacy-gated",
+      "reason": "Classifies an account for the GST turnover worksheet. Session-guarded (@require_session); society from server session; the capability check (finance.taxrates.manage, incl. the Secretary fallback when no Treasurer is seated) lives inside gc.classify()/may_edit_tax_rates(), not as a callback decorator \u2014 kept legacy-gated until the capability split is decided."
     },
     "callback:invite_to_callbacks.py::clear_invite_selections": {
       "classification": "exempt",

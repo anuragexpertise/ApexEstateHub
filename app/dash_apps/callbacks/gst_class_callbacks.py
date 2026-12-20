@@ -9,9 +9,7 @@ from dash import MATCH, Input, Output, State, ctx, no_update
 
 from app.dash_apps.pages import gst_accounts_page as gp
 from app.security.audit_context import get_current_society_id
-from app.security.authorization import Cap
 from app.security.guards import require_session
-from app.security.service_guard import require_action
 from app.services import gst_classification as gc
 
 P = gp.P
@@ -27,7 +25,6 @@ def register_gst_class_callbacks(app):
         prevent_initial_call=True,
     )
     @require_session
-    @require_action(Cap.FINANCE_TAX_RATES_MANAGE, "tax_rate_config")
     def gsa_save(n, supply_class, ref):
         trig = ctx.triggered_id
         sid = get_current_society_id()

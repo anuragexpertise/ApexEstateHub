@@ -2588,19 +2588,16 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/gst_class_callbacks.py",
     "function": "gsa_save",
-    "line": 31,
+    "line": 28,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
     ],
     "outputs": [],
     "guards": [
-      "require_action",
       "require_session"
     ],
-    "actions": [
-      "finance.taxrates.manage"
-    ],
+    "actions": [],
     "public": false
   },
   {
