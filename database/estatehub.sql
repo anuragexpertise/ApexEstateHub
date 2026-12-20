@@ -25861,6 +25861,46 @@ END $$;
 CREATE TRIGGER trg_transactions_a_source_voucher BEFORE INSERT ON transactions
     FOR EACH ROW EXECUTE FUNCTION trg_transactions_source_voucher();
 
+-- ── Voucher-series gap report (ENIP P1-1.3) ──
+-- society_voucher_seq is gapless on INSERT: the trigger never skips a number, so
+-- an empty result means the per-society voucher series is intact — every number
+-- from 1 to the highest issued is used by at least one journal leg. A row means
+-- a journal was removed after its voucher was issued (middle/tail hole), or the
+-- sequence and the ledger have drifted apart (a number above the high-water
+-- mark). Reversals are their own journals and occupy a number like any other
+-- journal, so a reversal is not a gap. An empty result is the healthy state.
+CREATE OR REPLACE FUNCTION fn_voucher_gap_report(p_society_id INT DEFAULT NULL)
+RETURNS TABLE (society_id INT, voucher_no INT, problem TEXT)
+LANGUAGE sql STABLE AS $$
+    WITH seq AS (
+        SELECT s.society_id, s.last_no AS max_no
+          FROM society_voucher_seq s
+         WHERE p_society_id IS NULL OR s.society_id = p_society_id
+    ),
+    used AS (
+        SELECT DISTINCT t.society_id, t.voucher_no
+          FROM transactions t
+         WHERE t.voucher_no IS NOT NULL
+           AND (p_society_id IS NULL OR t.society_id = p_society_id)
+    ),
+    holes AS (
+        SELECT s.society_id, g.n AS voucher_no
+          FROM seq s
+         CROSS JOIN LATERAL generate_series(1, s.max_no) AS g(n)
+         WHERE NOT EXISTS (
+             SELECT 1 FROM used u
+              WHERE u.society_id = s.society_id AND u.voucher_no = g.n
+         )
+    )
+    SELECT society_id, voucher_no, 'voucher number gap (a journal was removed)'
+      FROM holes
+    UNION ALL
+    SELECT u.society_id, u.voucher_no, 'voucher number above the sequence high-water mark (out of sync)'
+      FROM used u
+      JOIN seq s ON s.society_id = u.society_id
+     WHERE u.voucher_no > s.max_no;
+$$;
+
 -- ════════════════════════════════════════════════════════════════════════════
 -- Phase 5 (Plan v4): independent assurance - tasks 5.1 to 5.4
 -- ════════════════════════════════════════════════════════════════════════════
