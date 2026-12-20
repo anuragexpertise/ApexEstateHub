@@ -2306,6 +2306,9 @@ CREATE TABLE payables (
         )
     ),
     acc_id INT, -- expense account (Dr) — IS the category
+    kind VARCHAR(20) NOT NULL DEFAULT 'other' CHECK (
+        kind IN ('salary', 'bonus', 'vendor', 'other')
+    ), -- salary / bonus / vendor / other; replaces description-text classification
     FOREIGN KEY (society_id, acc_id) REFERENCES accounts (society_id, id),
     description TEXT NOT NULL DEFAULT 'Payment', -- becomes acc_particulars in transactions
     roster_id INT REFERENCES security_roster (id),
@@ -2330,6 +2333,14 @@ CREATE TABLE payables (
     -- payroll calc function, never stamped by any INSERT path.
     CONSTRAINT uq_payment_roster UNIQUE (roster_id)
 );
+
+-- ── ENIP P1-1.1 payables.kind backfill ──
+-- Backfill the new kind column so the salary/bonus KPI split stops matching on
+-- description text. Bonus (by description) wins first; security payroll rows are
+-- salary; vendor rows are vendor; everything else stays 'other'. Idempotent.
+UPDATE payables SET kind = 'bonus'   WHERE COALESCE(description, '') ILIKE '%bonus%';
+UPDATE payables SET kind = 'salary'  WHERE kind = 'other' AND role = 'security';
+UPDATE payables SET kind = 'vendor'  WHERE kind = 'other' AND role = 'vendor';
 
 -- ── PAYABLES IMMUTABILITY ──
 -- Prevent editing verified/failed/cancelled payables; correction is by reversal only.
@@ -7659,10 +7670,10 @@ BEGIN
             END IF;
 
             INSERT INTO payables(
-                society_id, entity_id, role, acc_id, description,
+                society_id, entity_id, role, acc_id, kind, description,
                 roster_id, shift_date, shift_fraction, amount, status, due_date, created_at
             ) VALUES (
-                p_society_id, rec.security_id, 'security', v_acc_id, v_desc,
+                p_society_id, rec.security_id, 'security', v_acc_id, 'salary', v_desc,
                 rec.roster_id, rec.roster_date, v_fraction, v_final_amount,
                 'pending', rec.roster_date, NOW()
             );
