@@ -79,13 +79,22 @@
       "reason": "Session-guarded (@require_session). Self-service clock-in: society and user come from the server session, never auth-store, and employee_attendance.clock_in refuses any login that is not one of this society's active employees and verifies the proof (NFC / patrol tag) on the server. Not 'action' because it is self-service, so no policy action applies yet."
     },
     "callback:auditor_callbacks.py::load_resolutions": {
-      "classification": "legacy-gated"
+      "classification": "action",
+      "actions": [
+        "audit.view"
+      ]
     },
     "callback:auditor_callbacks.py::run_and_store": {
-      "classification": "legacy-gated"
+      "classification": "action",
+      "actions": [
+        "audit.view"
+      ]
     },
     "callback:auditor_callbacks.py::run_checks": {
-      "classification": "legacy-gated"
+      "classification": "action",
+      "actions": [
+        "audit.view"
+      ]
     },
     "callback:bank_reconcile_callbacks.py::close_bank_reconcile_modal": {
       "classification": "exempt",
@@ -161,8 +170,11 @@
       "reason": "Reads KPI values from the DB. Session-guarded (@require_session); identity from server session via get_server_auth()."
     },
     "callback:cashbook_sign_callbacks.py::cbs_sign": {
-      "classification": "legacy-gated",
-      "reason": "Signs the daily cashbook (bye-law 23(f)). Session-guarded (@require_session) plus a role/capability check (_may_sign: admin, accountant, finance.period_close or finance.post); society and user from server session."
+      "classification": "action",
+      "actions": [
+        "finance.period.close",
+        "finance.post"
+      ]
     },
     "callback:channel_callbacks.py::approve_channel_alert": {
       "classification": "legacy-gated",
@@ -535,7 +547,10 @@
       "classification": "legacy-gated"
     },
     "callback:gst_class_callbacks.py::gsa_save": {
-      "classification": "legacy-gated"
+      "classification": "action",
+      "actions": [
+        "finance.taxrates.manage"
+      ]
     },
     "callback:invite_to_callbacks.py::clear_invite_selections": {
       "classification": "exempt",
@@ -574,7 +589,10 @@
       "classification": "legacy-gated"
     },
     "callback:itc_callbacks.py::_post": {
-      "classification": "legacy-gated"
+      "classification": "action",
+      "actions": [
+        "finance.post"
+      ]
     },
     "callback:itc_callbacks.py::_reverse": {
       "classification": "legacy-gated"
@@ -1502,6 +1520,6 @@
       "reason": "Public index/landing page. Reads no server data; no identity required."
     }
   },
-  "unclassified_baseline": 114,
+  "unclassified_baseline": 0,
   "version": 1
 }

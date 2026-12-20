@@ -10,7 +10,9 @@ from dash.exceptions import PreventUpdate
 
 from app.dash_apps.pages.auditor_page import CHECKS, render_result
 from app.security.audit_context import get_current_society_id, get_current_user_role
+from app.security.authorization import Cap
 from app.security.guards import require_session
+from app.security.service_guard import require_action
 from app.services import auditor_checks as ac
 
 AUDITOR_ROLE = "auditor"
@@ -33,6 +35,7 @@ def register_auditor_callbacks(app):
         prevent_initial_call=True,
     )
     @require_session
+    @require_action(Cap.AUDIT_VIEW, "audit_report")
     def run_and_store(n):
         sid = _scope()
         if not n or not sid:
@@ -51,6 +54,7 @@ def register_auditor_callbacks(app):
         Input("aud-res", "id"),
     )
     @require_session
+    @require_action(Cap.AUDIT_VIEW, "audit_report")
     def load_resolutions(_id):
         sid = _scope()
         if not sid:
@@ -73,6 +77,7 @@ def register_auditor_callbacks(app):
         prevent_initial_call=True,
     )
     @require_session
+    @require_action(Cap.AUDIT_VIEW, "audit_report")
     def run_checks(clicks, run_all, day, acc_id, res_id):
         trig = ctx.triggered_id
         if trig is None or not any(c for c in (clicks or [])) and not run_all:

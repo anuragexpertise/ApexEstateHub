@@ -12,6 +12,10 @@ jobs:
       - run: env -u PGHOST -u PGDATABASE -u PGUSER -u PGPASSWORD -u DATABASE_URL python -m pytest -q test -m "not postgres_integration"
       - run: python scripts/check_callback_guards.py
       - run: python scripts/inventory_endpoints.py --check
+      # Plan ENIP P0.4: ban auth-store for identity. CI fails on a new use
+      # of auth.get("apartment_id"|"linked_id"|"role"|"society_id") outside
+      # the reviewed allowlist in scripts/check_auth_store_identity.py.
+      - run: python scripts/check_auth_store_identity.py
 
   postgres:
     # Plan task 1.1: EVERY live suite runs on every push, against a freshly loaded and seeded Postgres 16.

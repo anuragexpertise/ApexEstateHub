@@ -25,6 +25,7 @@ from app.security.audit_context import get_current_user_role
 from app.security.authorization import Cap
 from app.security.guards import require_session
 from app.security import service_guard as _sg
+from app.security.service_guard import require_action
 from app.services.up_aoa_actions import sign_cashbook
 from app.utils import today_ist
 from database.db_manager import db
@@ -132,6 +133,7 @@ def register_cashbook_sign_callbacks(app):
         prevent_initial_call=True,
     )
     @require_session
+    @require_action(Cap.FINANCE_POST, "payment")
     def cbs_sign(n_clicks, day, count, signer):
         if not n_clicks:
             raise PreventUpdate

@@ -13,7 +13,9 @@ import dash_bootstrap_components as dbc
 from dash import MATCH, Input, Output, State, ctx, dcc, html, no_update
 
 from app.security.audit_context import get_current_society_id, get_current_user_id
+from app.security.authorization import Cap
 from app.security.guards import require_session
+from app.security.service_guard import require_action
 from app.services import itc_reversal_service as itc
 from app.utils import today_ist
 
@@ -189,6 +191,7 @@ def register_itc_callbacks(app):
         prevent_initial_call=True,
     )
     @require_session
+    @require_action(Cap.FINANCE_POST, "journal_entry")
     def _post(n):
         trig = ctx.triggered_id
         uid, sid = get_current_user_id(), get_current_society_id()
