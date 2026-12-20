@@ -43,3 +43,24 @@ def live_db_enabled() -> bool:
 # Back-compat alias for callers that want a reason string.
 def live_db_skip_reason() -> str | None:
     return None if live_db_enabled() else LIVE_DB_REASON
+
+_IMMUTABLE_TRIGGERS = {
+    "receivables": "trg_receivables_immutable",
+    "payables": "trg_payables_immutable",
+}
+
+
+def purge_rows(cur, table: str, where_sql: str, params=()):
+    """Test-fixture cleanup of receivables / payables.
+
+    Both tables are append-only in production (trg_*_immutable refuses every DELETE and locks settled rows), so a
+    fixture cannot simply DELETE. This switches that one trigger off, deletes, and switches it back on. ALTER TABLE
+    is transactional: the live tests run inside a transaction that is rolled back, so the trigger is never left
+    disabled, and the re-enable below covers a test that commits. Needs the table owner, as the tests already use.
+    """
+    trg = _IMMUTABLE_TRIGGERS[table]
+    cur.execute(f"ALTER TABLE {table} DISABLE TRIGGER {trg}")
+    try:
+        cur.execute(f"DELETE FROM {table} WHERE {where_sql}", tuple(params))
+    finally:
+        cur.execute(f"ALTER TABLE {table} ENABLE TRIGGER {trg}")

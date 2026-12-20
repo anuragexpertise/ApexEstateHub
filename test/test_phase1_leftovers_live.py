@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from test.live_db_gate import LIVE_DB_REASON, live_db_enabled
+from test.live_db_gate import LIVE_DB_REASON, live_db_enabled, purge_rows
 
 psycopg2 = pytest.importorskip("psycopg2")
 pytestmark = pytest.mark.skipif(not live_db_enabled(), reason=LIVE_DB_REASON)
@@ -55,7 +55,7 @@ def admin(cur):
 
 def flat(cur):
     apt = q1(cur, "SELECT id FROM apartments WHERE society_id=%s AND active ORDER BY id LIMIT 1", (SOC,))["id"]
-    cur.execute("DELETE FROM receivables WHERE entity_id=%s AND role='apartment'", (apt,))
+    purge_rows(cur, "receivables", "entity_id=%s AND role='apartment'", (apt,))
     return apt
 
 

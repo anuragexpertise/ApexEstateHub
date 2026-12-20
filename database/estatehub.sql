@@ -1471,21 +1471,25 @@ CREATE TABLE receivables (
 );
 
 -- ── RECEIVABLES IMMUTABILITY ──
--- Prevent editing posted receivables; correction is by reversal only.
+-- Prevent editing settled receivables; correction is by reversal only.
+-- 'partial' and 'credit' rows are deliberately NOT locked: fn_apply_advance_credit and every further receipt
+-- must still move a part-paid bill to 'paid' and consume a 'credit' row.
 CREATE OR REPLACE FUNCTION trg_receivables_immutable() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
     v_mutable TEXT[] := ARRAY['reported_amount', 'reported_mode', 'reported_reference', 'reported_at', 'reported_by', 'gst_exempt_authority'];
 BEGIN
     IF TG_OP = 'DELETE' THEN
+        IF pg_trigger_depth() > 1 THEN RETURN OLD; END IF;     -- a society being removed by cascade
         RAISE EXCEPTION
-            'receivables is append-only: row id=% cannot be deleted. Correct it by reversal.'
+            'receivables is append-only: row id=% cannot be deleted. Correct it by reversal.', OLD.id
             USING ERRCODE = 'restrict_violation';
     END IF;
-    IF OLD.status IN ('paid', 'partial', 'cancelled', 'rejected', 'credit') THEN
+    IF OLD.status IN ('paid', 'cancelled', 'rejected') THEN
         IF (to_jsonb(NEW) - v_mutable) IS DISTINCT FROM (to_jsonb(OLD) - v_mutable) THEN
             RAISE EXCEPTION
-                'receivables row id=% (status %) is locked after confirmation; only % may change.'
+                'receivables row id=% (status %) is locked after confirmation; only % may change.',
+                OLD.id, OLD.status, array_to_string(v_mutable, ', ')
                 USING ERRCODE = 'restrict_violation';
         END IF;
     END IF;
@@ -2326,21 +2330,23 @@ CREATE TABLE payables (
 );
 
 -- ── PAYABLES IMMUTABILITY ──
--- Prevent editing verified/paid payables; correction is by reversal only.
+-- Prevent editing verified/failed/cancelled payables; correction is by reversal only.
 CREATE OR REPLACE FUNCTION trg_payables_immutable() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
     v_mutable TEXT[] := ARRAY['paid_at', 'confirmed_by', 'confirmed_at'];
 BEGIN
     IF TG_OP = 'DELETE' THEN
+        IF pg_trigger_depth() > 1 THEN RETURN OLD; END IF;     -- a society being removed by cascade
         RAISE EXCEPTION
-            'payables is append-only: row id=% cannot be deleted.'
+            'payables is append-only: row id=% cannot be deleted.', OLD.id
             USING ERRCODE = 'restrict_violation';
     END IF;
     IF OLD.status IN ('verified', 'failed', 'cancelled') THEN
         IF (to_jsonb(NEW) - v_mutable) IS DISTINCT FROM (to_jsonb(OLD) - v_mutable) THEN
             RAISE EXCEPTION
-                'payables row id=% (status %) is locked after verification; only % may change.'
+                'payables row id=% (status %) is locked after verification; only % may change.',
+                OLD.id, OLD.status, array_to_string(v_mutable, ', ')
                 USING ERRCODE = 'restrict_violation';
         END IF;
     END IF;
@@ -6343,7 +6349,8 @@ DECLARE
     v_other_checkers INT;
     v_mc_err TEXT;
     v_hold BOOLEAN;
-    v_entity_name VARCHAR(100);
+    v_entity_name TEXT;
+    v_entity_name2 TEXT;
     v_challan_month DATE;
 BEGIN
     -- EXP-H1: when the caller's society is supplied (the application always supplies it) the expense must belong
@@ -6427,11 +6434,14 @@ BEGIN
 
     -- EPF/ESI challan gate: labour compliance must be current before TDS can be deducted
     -- on wages/salary payments to employees, security staff or manpower agencies.
+    -- fn_labour_invoice_hold_gate matches on manpower_agencies.agency_name, so a vendor is tried under both of
+    -- its names (vendors has name and business_name, no agency_name).
     IF COALESCE(v_rec.tds_pct, 0) > 0 THEN
         v_challan_month := DATE_TRUNC('month', v_rec.expense_date)::DATE;
         v_entity_name := NULL;
+        v_entity_name2 := NULL;
         IF v_rec.role = 'vendor' THEN
-            SELECT agency_name INTO v_entity_name
+            SELECT business_name, name INTO v_entity_name, v_entity_name2
             FROM vendors
             WHERE id = v_rec.entity_id AND society_id = v_rec.society_id;
         ELSIF v_rec.role = 'security' THEN
@@ -6444,14 +6454,19 @@ BEGIN
             WHERE id = v_rec.entity_id AND society_id = v_rec.society_id;
         END IF;
 
+        v_hold := FALSE;
         IF v_entity_name IS NOT NULL THEN
-            SELECT hold, reason INTO v_hold, v_limit_msg
-            FROM fn_labour_invoice_hold_gate(v_rec.society_id, v_entity_name, v_challan_month);
-            IF v_hold THEN
-                expense_id := p_expense_id; receipt_number := v_rec.receipt_number;
-                msg := 'Error: ' || v_limit_msg;
-                RETURN NEXT; RETURN;
-            END IF;
+            SELECT g.hold, g.reason INTO v_hold, v_limit_msg
+            FROM fn_labour_invoice_hold_gate(v_rec.society_id, v_entity_name, v_challan_month) g;
+        END IF;
+        IF NOT COALESCE(v_hold, FALSE) AND v_entity_name2 IS NOT NULL THEN
+            SELECT g.hold, g.reason INTO v_hold, v_limit_msg
+            FROM fn_labour_invoice_hold_gate(v_rec.society_id, v_entity_name2, v_challan_month) g;
+        END IF;
+        IF COALESCE(v_hold, FALSE) THEN
+            expense_id := p_expense_id; receipt_number := v_rec.receipt_number;
+            msg := 'Error: ' || v_limit_msg;
+            RETURN NEXT; RETURN;
         END IF;
     END IF;
 

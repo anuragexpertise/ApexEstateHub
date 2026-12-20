@@ -225,6 +225,7 @@ KPI_CARDS = {
             SELECT COALESCE(SUM(amount), 0) AS v
             FROM payables
             WHERE society_id=%s AND role='security' AND status='pending'
+              AND COALESCE(description, '') NOT ILIKE '%%bonus%%'
         """,
         "params": 1, "format": "currency",
         "icon": "fa-user-shield", "color": "#b63b3b",
@@ -236,13 +237,14 @@ KPI_CARDS = {
             SELECT COALESCE(SUM(amount), 0) AS v
             FROM payables
             WHERE society_id=%s AND role='security' AND status='pending'
+              AND COALESCE(description, '') ILIKE '%%bonus%%'
         """,
         "params": 1, "format": "currency",
         "icon": "fa-star", "color": "#e59620",
         "title": "Security Bonus Due", "group": "Financials",
     },
 
-    # ═══════════════════════════════════════════════════════════════════════
+    # ══════════════════════════════════════════════════════════════════════
     # RECEIPTS (manual credits — this month)
     # ══════════════════════════════════════════════════════════════════════
 

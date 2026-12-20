@@ -6,7 +6,7 @@ logger = logging.getLogger(__name__)
 # Map each retention_rules.record_class to (table_name, date_column).
 # Only tables owned by a society (society_id column) are eligible.
 _RECORD_CLASS_MAP: dict[str, tuple[str, str]] = {
-    "consent_records":      ("consent_records", "created_at"),
+    "consent_records":      ("consent_records", "consented_at"),
     "export_log":           ("export_log", "created_at"),
     "breach_register":      ("breach_register", "discovered_at"),
     "rights_requests":      ("rights_requests", "created_at"),
@@ -69,15 +69,20 @@ def _hold_checks(db, sid: int, hold_for_disputes: bool, hold_for_audits: bool) -
         except Exception:  # noqa: BLE001
             pass
     if hold_for_audits:
+        # audit_check_runs only has pass/finding/info/error/skipped (never "open"), so it cannot signal a pending
+        # audit. Fail safe instead: hold while an auditor is appointed for the current or a later financial year.
         try:
+            from app.utils import today_ist
+            t = today_ist()
+            fy = t.year if t.month >= 4 else t.year - 1
             row = db._execute(
-                "SELECT COUNT(*) AS c FROM audit_check_runs WHERE society_id=%s AND status IN ('open','in_progress')",
-                (sid,), fetch_one=True,
+                "SELECT COUNT(*) AS c FROM auditor_appointments WHERE society_id=%s AND financial_year_to >= %s",
+                (sid, fy), fetch_one=True,
             )
             if row and row["c"] > 0:
                 return True
         except Exception:  # noqa: BLE001
-            pass
+            return True  # cannot prove there is no audit: do not report records as purgeable
     return False
 
 

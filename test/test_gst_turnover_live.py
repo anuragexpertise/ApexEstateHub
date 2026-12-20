@@ -10,7 +10,7 @@ from datetime import date
 
 import pytest
 
-from test.live_db_gate import LIVE_DB_REASON, live_db_enabled
+from test.live_db_gate import LIVE_DB_REASON, live_db_enabled, purge_rows
 
 psycopg2 = pytest.importorskip("psycopg2")
 pytestmark = pytest.mark.skipif(not live_db_enabled(), reason=LIVE_DB_REASON)
@@ -178,7 +178,7 @@ def test_worksheet_is_kept_and_a_confirmed_one_is_a_record(cur):
 # ---- billing: GST is charged only when the gate says 'above' -----------------------------------------------
 def _bill(cur):
     cur.execute("SET CONSTRAINTS ALL DEFERRED")      # billing posts each journal's legs in separate statements
-    cur.execute("DELETE FROM receivables WHERE society_id=%s", (SOC,))
+    purge_rows(cur, "receivables", "society_id=%s", (SOC,))
     cur.execute("DELETE FROM apt_charges_fines_basis WHERE society_id=%s", (SOC,))
     cur.execute("SELECT fn_backfill_undivided_interest(%s, TRUE)", (SOC,))
     cur.execute("""INSERT INTO apt_charges_fines_basis (society_id, apt_id, apt_maintenance_amount, apt_maintenance_rate,

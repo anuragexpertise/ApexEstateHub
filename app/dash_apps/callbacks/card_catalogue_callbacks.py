@@ -565,12 +565,14 @@ def register_card_catalogue_callbacks(app):
                     ),
                     "kpi_security_salary_due": (
                         ("SELECT COALESCE(SUM(amount),0)::NUMERIC AS v FROM payables "
-                         "WHERE entity_id=%s AND role='security' AND status='pending'"),
+                         "WHERE entity_id=%s AND role='security' AND status='pending' "
+                         "AND COALESCE(description, '') NOT ILIKE '%%bonus%%'"),
                         (sec_id,),
                     ),
                     "kpi_security_bonus_due": (
                         ("SELECT COALESCE(SUM(amount),0)::NUMERIC AS v FROM payables "
-                         "WHERE entity_id=%s AND role='security' AND status='pending'"),
+                         "WHERE entity_id=%s AND role='security' AND status='pending' "
+                         "AND COALESCE(description, '') ILIKE '%%bonus%%'"),
                         (sec_id,),
                     ),
                     "kpi_receipts_month": (

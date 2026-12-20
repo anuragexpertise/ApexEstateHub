@@ -18,8 +18,14 @@ import dash_bootstrap_components as dbc
 from dash import ALL, Input, Output, State, ctx, html, no_update
 from dash.exceptions import PreventUpdate
 
-from app.security.audit_context import get_current_society_id
+from app.security.audit_context import (
+    get_current_linked_id,
+    get_current_society_id,
+    get_current_user_role,
+)
+from app.security.authorization import Cap
 from app.security.guards import require_session
+from app.security.service_guard import require_action
 from app.services.alert_service import create_walk_in_visitor, get_presumed_visitors
 from app.services.qr_service import generate_qr_code
 from database.db_manager import db
@@ -203,6 +209,44 @@ def _render_visitor_pass_page(society_id: int, apt_id: int) -> html.Div:
     ])
 
 
+def _own_apartment_id() -> int | None:
+    """The signed-in owner's apartment, from the SERVER session (users.linked_id). auth-store is client-editable,
+    so it must never decide whose flat a pass is created for, listed for or cancelled for."""
+    if get_current_user_role() != "apartment":
+        return None
+    try:
+        return int(get_current_linked_id())
+    except (TypeError, ValueError):
+        return None
+
+
+def _resolve_own_unit(*_a, **_k):
+    return {"resource_id": None, "target_society_id": get_current_society_id(),
+            "attributes": {"unit_id": _own_apartment_id()}}
+
+
+def _resolve_pass_unit(*_a, **_k):
+    """Owner of the pass being cancelled, looked up server-side from the clicked visitor id."""
+    trig = ctx.triggered_id
+    vid = trig.get("visitor_id") if isinstance(trig, dict) else None
+    row = None
+    if vid:
+        row = db._execute("SELECT apartment_id FROM visitors WHERE id=%s AND society_id=%s",
+                          (vid, get_current_society_id()), fetch_one=True)
+    return {"resource_id": vid, "target_society_id": get_current_society_id(),
+            "attributes": {"unit_id": (row or {}).get("apartment_id")}}
+
+
+def _denied_create(_d):
+    return (dbc.Alert("You can only create passes for your own flat.", color="danger", dismissable=True,
+                      style={"fontSize": "12px"}), no_update, no_update)
+
+
+def _denied_cancel(_d):
+    return (no_update, dbc.Alert("You can only cancel passes for your own flat.", color="danger",
+                                 dismissable=True, style={"fontSize": "12px"}), no_update)
+
+
 def register_visitor_pass_callbacks(app):
     """Register all visitor-pass callbacks for the owner portal."""
 
@@ -215,7 +259,7 @@ def register_visitor_pass_callbacks(app):
     @require_session
     def render_visitor_pass_page(auth):
         society_id = get_current_society_id()
-        apt_id = (auth or {}).get("apartment_id") or (auth or {}).get("linked_id")
+        apt_id = _own_apartment_id()
         if not society_id or not apt_id:
             return html.P("Owner profile incomplete.", style={"color": "#de5c52"})
         return _render_visitor_pass_page(society_id, int(apt_id))
@@ -237,6 +281,7 @@ def register_visitor_pass_callbacks(app):
         prevent_initial_call=True,
     )
     @require_session
+    @require_action(Cap.VISITOR_REGISTER, "visitor_pass", resolve=_resolve_own_unit, on_deny=_denied_create)
     def create_visitor_pass(n_clicks, name, mobile, purpose, vehicle_number,
                             visit_date, time_from, time_to, auth):
         if not n_clicks:
@@ -248,7 +293,7 @@ def register_visitor_pass_callbacks(app):
                              style={"fontSize": "12px"}), no_update, no_update
 
         society_id = get_current_society_id()
-        apt_id = (auth or {}).get("apartment_id") or (auth or {}).get("linked_id")
+        apt_id = _own_apartment_id()
         if not society_id or not apt_id:
             return dbc.Alert("Owner profile incomplete.", color="danger", dismissable=True,
                              style={"fontSize": "12px"}), no_update, no_update
@@ -345,6 +390,9 @@ def register_visitor_pass_callbacks(app):
                WHERE v.id=%s AND v.society_id=%s""",
             (visitor_id, society_id), fetch_one=True,
         ) or {}
+        # A pass QR admits whoever shows it at the gate: only the flat that issued it (or gate/admin staff) may see it.
+        if get_current_user_role() not in ("admin", "security") and row.get("apartment_id") != _own_apartment_id():
+            return True, "", html.P("This pass belongs to another flat.", className="text-muted")
         qr_payload = row.get("qr_payload") or ""
         if not qr_payload:
             return True, "", html.P("QR code not available for this pass.", className="text-muted")
@@ -381,6 +429,7 @@ def register_visitor_pass_callbacks(app):
         prevent_initial_call=True,
     )
     @require_session
+    @require_action(Cap.VISITOR_REGISTER, "visitor_pass", resolve=_resolve_pass_unit, on_deny=_denied_cancel)
     def cancel_visitor_pass(n_clicks_list, auth):
         if not any(n for n in (n_clicks_list or []) if n):
             raise PreventUpdate
@@ -392,7 +441,7 @@ def register_visitor_pass_callbacks(app):
             raise PreventUpdate
 
         society_id = get_current_society_id()
-        apt_id = (auth or {}).get("apartment_id") or (auth or {}).get("linked_id")
+        apt_id = _own_apartment_id()
         if not society_id or not apt_id:
             return no_update, dbc.Alert("Owner profile incomplete.", color="danger",
                                         dismissable=True, style={"fontSize": "12px"}), no_update

@@ -15,7 +15,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from test.live_db_gate import LIVE_DB_REASON, live_db_enabled
+from test.live_db_gate import LIVE_DB_REASON, live_db_enabled, purge_rows
 
 psycopg2 = pytest.importorskip("psycopg2")
 
@@ -269,7 +269,7 @@ def test_owner_and_loanee_lists(cur):
 # ═══ Part 2: undivided-interest billing + owner loans in the ledger ═══════════
 def _generate(cur, basis=None, budget=None, per_sqft_amount=None):
     """Run the real bill generator on a clean slate and return {apartment_id: base maintenance}."""
-    cur.execute("DELETE FROM receivables WHERE society_id=%s", (SOC,))
+    purge_rows(cur, "receivables", "society_id=%s", (SOC,))
     cur.execute("DELETE FROM apt_charges_fines_basis WHERE society_id=%s", (SOC,))
     cur.execute("""INSERT INTO apt_charges_fines_basis (society_id, apt_id, apt_maintenance_amount, apt_maintenance_rate,
                        apt_due_day, apt_interest_pct, start_date, apt_status, billing_basis, common_expense_budget_monthly)

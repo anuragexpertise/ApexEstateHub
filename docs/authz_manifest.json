@@ -160,6 +160,10 @@
       "classification": "legacy-gated",
       "reason": "Reads KPI values from the DB. Session-guarded (@require_session); identity from server session via get_server_auth()."
     },
+    "callback:cashbook_sign_callbacks.py::cbs_sign": {
+      "classification": "legacy-gated",
+      "reason": "Signs the daily cashbook (bye-law 23(f)). Session-guarded (@require_session) plus a role/capability check (_may_sign: admin, accountant, finance.period_close or finance.post); society and user from server session."
+    },
     "callback:channel_callbacks.py::approve_channel_alert": {
       "classification": "legacy-gated",
       "reason": "Approves a channel alert, writes to DB. Session-guarded (@require_session); identity from server session."
@@ -330,8 +334,8 @@
       "classification": "legacy-gated"
     },
     "callback:drilldown_callbacks.py::close_fy_with_reserve": {
-      "classification": "action",
-      "reason": "Uses @require_action(Cap.FINANCE_POST, \"fy_close\", ...) to gate FY closing. Denies by default unless the principal holds the FINANCE_POST capability."
+      "classification": "legacy-gated",
+      "reason": "Runs the year-end reserve appropriation. Session-guarded (@require_session); allowed for the society admin (server-session role) or a principal holding finance.period.close (Treasurer), checked server-side with service_guard.check. Not yet a pure @require_action because the admin keeps this button by design."
     },
     "callback:drilldown_callbacks.py::download_fy_export": {
       "classification": "legacy-gated",
@@ -355,10 +359,6 @@
       "classification": "legacy-gated",
       "reason": "Read-only PAN-missing banner computation. Session-guarded; no data writes."
     },
-    "callback:drilldown_callbacks.py::handle_camera_capture": {
-      "classification": "legacy-gated",
-      "reason": "Writes a captured camera image to storage. Session-guarded (@require_session); identity from server session."
-    },
     "callback:drilldown_callbacks.py::handle_form_submit": {
       "actions": [
         "concern.create",
@@ -366,9 +366,9 @@
       ],
       "classification": "action"
     },
-    "callback:drilldown_callbacks.py::handle_image_upload": {
+    "callback:drilldown_callbacks.py::handle_image_upload_or_capture": {
       "classification": "legacy-gated",
-      "reason": "Writes an uploaded image to storage and records filename in form-field-hidden. Session-guarded (@require_session)."
+      "reason": "Writes an uploaded or camera-captured image to storage and records the filename in form-field-hidden. Session-guarded (@require_session); identity from server session."
     },
     "callback:drilldown_callbacks.py::handle_poll_vote": {
       "actions": [
@@ -1351,6 +1351,30 @@
       "classification": "legacy-gated",
       "reason": "Starts a Section 22 proceeding via act.start_s22. Session-guarded (@require_session); identity from server session."
     },
+    "callback:visitor_pass_callbacks.py::cancel_visitor_pass": {
+      "actions": [
+        "visitor.register"
+      ],
+      "classification": "action"
+    },
+    "callback:visitor_pass_callbacks.py::clear_visitor_form": {
+      "classification": "exempt",
+      "reason": "Pure UI: blanks the form fields in the browser. Reads and writes no server data."
+    },
+    "callback:visitor_pass_callbacks.py::create_visitor_pass": {
+      "actions": [
+        "visitor.register"
+      ],
+      "classification": "action"
+    },
+    "callback:visitor_pass_callbacks.py::render_visitor_pass_page": {
+      "classification": "legacy-gated",
+      "reason": "Lists the signed-in owner's own visitor passes. Session-guarded (@require_session); the apartment comes from the server session (users.linked_id) and only the 'apartment' role is served, never from auth-store."
+    },
+    "callback:visitor_pass_callbacks.py::show_qr_pass": {
+      "classification": "legacy-gated",
+      "reason": "Shows a pass QR. Session-guarded (@require_session); society from the server session, and the pass must belong to the caller's own flat unless the caller is admin or security."
+    },
     "route:api.py::export_icai_trial_balance": {
       "classification": "legacy-gated"
     },
@@ -1381,20 +1405,20 @@
       "reason": "Checks the caller's authentication state. Identity from server session/cookie."
     },
     "route:auth.py::get_societies_list": {
-      "classification": "legacy-gated",
-      "reason": "Read-only API returning the societies list. Identity from server session."
+      "classification": "exempt",
+      "reason": "Public by design: feeds the pre-login society picker, so it runs before any session exists. Returns only id, name, address and logo; no member or financial data."
     },
     "route:auth.py::login": {
-      "classification": "legacy-gated",
-      "reason": "Authenticates a user login; creates the session. No pre-existing session (login endpoint)."
+      "classification": "exempt",
+      "reason": "Public by design: this endpoint creates the session, so there is none yet. Protected by a per-IP rate limit (5 password attempts/minute) and credential, PIN or pattern verification."
     },
     "route:auth.py::logout": {
       "classification": "legacy-gated",
       "reason": "Logs the user out. Identity from server session/cookie."
     },
     "route:auth.py::refresh_token": {
-      "classification": "legacy-gated",
-      "reason": "Refreshes an auth token. Identity from server session/cookie."
+      "classification": "exempt",
+      "reason": "Public by design: authenticated by the signed refresh JWT in the body (signature, expiry and type=refresh verified), not by a session. Re-reads the user from the database."
     },
     "route:auth.py::subscribe_push": {
       "classification": "legacy-gated",
@@ -1450,8 +1474,8 @@
       "reason": "Subscribes to push notifications. Identity from server session."
     },
     "route:push_routes.py::vapid_public_key": {
-      "classification": "legacy-gated",
-      "reason": "Returns the VAPID public key (read-only). No identity required."
+      "classification": "exempt",
+      "reason": "Public by design: the VAPID public key is meant to be handed to browsers; it is not a secret."
     },
     "route:scan.py::scan_qr": {
       "classification": "legacy-gated",

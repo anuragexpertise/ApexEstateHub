@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from test.live_db_gate import LIVE_DB_REASON, live_db_enabled
+from test.live_db_gate import LIVE_DB_REASON, live_db_enabled, purge_rows
 from test.loan_fixtures import approved_loan_resolution, cur_runner
 
 psycopg2 = pytest.importorskip("psycopg2")
@@ -51,7 +51,7 @@ def flats(cur):
 
 def clean_flat(cur):
     apt = flats(cur)[0]
-    cur.execute("DELETE FROM receivables WHERE entity_id=%s AND role='apartment'", (apt,))
+    purge_rows(cur, "receivables", "entity_id=%s AND role='apartment'", (apt,))
     return apt
 
 

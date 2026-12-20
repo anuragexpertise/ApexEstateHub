@@ -11,7 +11,7 @@ from decimal import Decimal
 
 import pytest
 
-from test.live_db_gate import LIVE_DB_REASON, live_db_enabled
+from test.live_db_gate import LIVE_DB_REASON, live_db_enabled, purge_rows
 
 psycopg2 = pytest.importorskip("psycopg2")
 pytestmark = pytest.mark.skipif(not live_db_enabled(), reason=LIVE_DB_REASON)
@@ -61,7 +61,7 @@ def _bill_with_funds(cur):
     cur.execute("SET CONSTRAINTS ALL DEFERRED")
     cur.execute("""CREATE OR REPLACE FUNCTION fn_fund_rule(p_society_id INT, p_fund TEXT, p_on DATE DEFAULT CURRENT_DATE)
                    RETURNS TABLE (mode TEXT, basis TEXT) LANGUAGE sql AS $$ SELECT 'on_bill'::TEXT, 'per_sq_ft'::TEXT $$""")
-    cur.execute("DELETE FROM receivables WHERE society_id=%s", (SOC,))
+    purge_rows(cur, "receivables", "society_id=%s", (SOC,))
     cur.execute("DELETE FROM apt_charges_fines_basis WHERE society_id=%s", (SOC,))
     cur.execute("SELECT fn_backfill_undivided_interest(%s, TRUE)", (SOC,))
     cur.execute("""INSERT INTO apt_charges_fines_basis (society_id, apt_id, apt_maintenance_amount, apt_maintenance_rate, apt_due_day,
@@ -237,7 +237,7 @@ def test_salary_and_payables_cards_open_a_list_that_matches_their_total(cur, kpi
     from app.dash_apps.pages.card_catalogue import CARD_CATALOGUE
     cfg = _kpi_cfg(kpi)
     assert cfg["filter"] == {"role": role, "status": status}
-    cur.execute("DELETE FROM payables WHERE society_id=%s", (SOC,))
+    purge_rows(cur, "payables", "society_id=%s", (SOC,))
     _payable_rows(cur, role, status, [1500, 2500, 400])
     _payable_rows(cur, "security" if role == "vendor" else "vendor", "pending", [999])      # other role: must not leak in
     _payable_rows(cur, role, "failed" if status == "pending" else "pending", [777])          # other status: must not leak in
@@ -261,7 +261,7 @@ def test_the_loader_no_longer_returns_an_empty_list_for_those_cards():
 
 
 def test_payables_list_returns_every_column_it_shows(cur):
-    cur.execute("DELETE FROM payables WHERE society_id=%s", (SOC,))
+    purge_rows(cur, "payables", "society_id=%s", (SOC,))
     _payable_rows(cur, "security", "pending", [1000])
     row = _list_via_sql(cur, "security", "pending")[0]
     from app.dash_apps.drilldown import schema_introspect as si
@@ -327,7 +327,7 @@ def _admin_id(cur):
 
 def _unpaid_bill(cur, amount=1200):
     apt = q1(cur, "SELECT id FROM apartments WHERE society_id=%s AND active ORDER BY id LIMIT 1", (SOC,))["id"]
-    cur.execute("DELETE FROM receivables WHERE entity_id=%s AND role='apartment'", (apt,))
+    purge_rows(cur, "receivables", "entity_id=%s AND role='apartment'", (apt,))
     acc = q1(cur, "SELECT id FROM accounts WHERE society_id=%s AND name ILIKE 'Society Maintenance Charge' LIMIT 1", (SOC,))["id"]
     rid = q1(cur, """INSERT INTO receivables (society_id, entity_id, role, acc_id, description, base_amount, interest_amount, amount,
                                               due_date, status, charge_kind)

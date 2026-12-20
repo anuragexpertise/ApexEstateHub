@@ -71,6 +71,25 @@ def _body(sid, uid, role, view=None):
 _committee_view = op._committee_view          # defined in the page module (no page -> callbacks import cycle)
 
 
+def _flat(x):
+    for i in (x or []):
+        if isinstance(i, (list, tuple)):
+            yield from _flat(i)
+        else:
+            yield i
+
+
+def _pos(trig):
+    """Index of the triggered component's society/appointment key in the ALL-pattern output list."""
+    key = "sid" if "sid" in trig else "id"
+    for i, o in enumerate(_flat(ctx.outputs_list)):
+        oid = o.get("id") if isinstance(o, dict) else None
+        if isinstance(oid, dict) and str(oid.get(key)) == str(trig.get(key)):
+            return i
+    return None
+
+
+
 def register_onboarding_callbacks(app):
     # ── Apply Election Results.xlsx: seat every open office in one action ─────────────────────────────────────────────
     # Plain ids (not pattern-matching): the panel always renders all three offices, so every State below is in the layout.
@@ -784,12 +803,9 @@ def register_onboarding_callbacks(app):
             return [no_update] * (len(n_start_list or []) or 1)
         sid = int(trig["sid"])
         # Locate the position of the triggered component in the ALL lists
-        idx = None
-        for i, inp in enumerate(ctx.inputs_list or []):
-            if inp.get("id") == trig:
-                idx = i
-                break
-        if idx is None:
+        idx = _pos(trig)
+        _clicks = n_start_list if trig.get("type") == f"{P}-mstart" else n_demo_list
+        if idx is None or not (_clicks[idx] if idx < len(_clicks or []) else None):
             return [no_update] * (len(n_start_list or []) or 1)
         from app.services import esign_adapter as es
         ag = ob.db._execute("SELECT id FROM society_agreements WHERE society_id=%s", (sid,), fetch_one=True)
@@ -838,12 +854,8 @@ def register_onboarding_callbacks(app):
         _sid, uid, _role = s
         appt_id = int(trig["id"])
         # Locate the position of the triggered button in the ALL list
-        idx = None
-        for i, inp in enumerate(ctx.inputs_list or []):
-            if inp.get("id") == trig:
-                idx = i
-                break
-        if idx is None:
+        idx = _pos(trig)
+        if idx is None or not (n_clicks_list[idx] if idx < len(n_clicks_list or []) else None):
             return [no_update] * (len(n_clicks_list or []) or 1)
         pw = (pw_list[idx] if pw_list and idx < len(pw_list) else "") or ""
         try:
@@ -907,32 +919,18 @@ def register_onboarding_callbacks(app):
             return [no_update] * (len(n_clicks_list or []) or 1)
         sid = int(trig["sid"])
         # Locate the position of the triggered button in the ALL list
-        idx = None
-        for i, inp in enumerate(ctx.inputs_list or []):
-            if inp.get("id") == trig:
-                idx = i
-                break
-        if idx is None:
+        idx = _pos(trig)
+        if idx is None or not (n_clicks_list[idx] if idx < len(n_clicks_list or []) else None):
             return [no_update] * (len(n_clicks_list or []) or 1)
         ag = ob.db._execute("SELECT id FROM society_agreements WHERE society_id=%s", (sid,), fetch_one=True)
-        if not ag:
-            msg = _alert("That society has no Agreement.", False)
-        else:
-            from app.services import esign_adapter as es
-            pw = (pw_list[idx] if pw_list and idx < len(pw_list) else "") or ""
-            method = (method_list[idx] if method_list and idx < len(method_list) else None) or ""
-            paper = (paper_list[idx] if paper_list and idx < len(paper_list) else None)
-            paper_name = (paper_name_list[idx] if paper_name_list and idx < len(paper_name_list) else None)
-            try:
-                st = _platform_sign_job(sid, s[1], ag["id"], pw, method, paper, paper_name)
-            except (es.EsignError, ds.SigningRefused) as exc:
-                msg = _alert(str(exc), False)
-            else:
-                msg = _alert("eSign request started. Finish it with the vendor, then confirm with your password.")
         result = [no_update] * (len(n_clicks_list or []) or 1)
-        result[idx] = msg
         if not ag:
+            result[idx] = _alert("That society has no Agreement.", False)
             return result
+        pw = (pw_list[idx] if pw_list and idx < len(pw_list) else "") or ""
+        method = (method_list[idx] if method_list and idx < len(method_list) else None) or ""
+        paper = (paper_list[idx] if paper_list and idx < len(paper_list) else None)
+        paper_name = (paper_name_list[idx] if paper_name_list and idx < len(paper_name_list) else None)
         from app.services import esign_adapter as es
         from app.services import onboarding_jobs as jobs
         try:

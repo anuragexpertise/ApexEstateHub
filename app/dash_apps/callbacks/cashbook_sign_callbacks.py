@@ -21,7 +21,10 @@ from app.security.audit_context import (
     get_current_society_id,
     get_current_user_id,
 )
+from app.security.audit_context import get_current_user_role
+from app.security.authorization import Cap
 from app.security.guards import require_session
+from app.security import service_guard as _sg
 from app.services.up_aoa_actions import sign_cashbook
 from app.utils import today_ist
 
@@ -30,13 +33,25 @@ logger = logging.getLogger(__name__)
 P = "cbs"
 
 
+def _may_sign() -> bool:
+    """Only the society's finance officers sign the cash book (bye-law 23(f)): the admin, or anyone holding
+    finance.post (accountant) or finance.period_close (treasurer). Owners, vendors and guards never may."""
+    try:
+        if get_current_user_role() in ("admin", "accountant"):
+            return True
+        return bool(_sg.check(Cap.FINANCE_PERIOD_CLOSE, "fy_lock", audit_denials=False).allowed
+                    or _sg.check(Cap.FINANCE_POST, "payment", audit_denials=False).allowed)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def cashbook_sign_panel(sid, day=None, signed_by=None, closing_cash=None):
     """Render the cash-count + sign panel for one day.
 
     Returns an html.Div that can be dropped into the cashbook page.
     """
-    if not sid:
-        return html.Div("No active society.", style={"fontSize": "12px", "color": "#999"})
+    if not sid or not _may_sign():
+        return html.Div("" if sid else "No active society.", style={"fontSize": "12px", "color": "#999"})
     day_str = (day or today_ist()).isoformat()
     return html.Div([
         html.Div("Daily Cashbook Sign & Count", style={"fontWeight": "600", "fontSize": "13px", "marginBottom": "8px"}),
@@ -113,6 +128,8 @@ def register_cashbook_sign_callbacks(app):
         uid = get_current_user_id()
         if not sid or not uid:
             return "No active society session.", no_update
+        if not _may_sign():
+            return "Only the Secretary / Treasurer / Accountant can sign the cashbook.", no_update
         if not day:
             return "Pick a day.", no_update
         if not (signer or "").strip():

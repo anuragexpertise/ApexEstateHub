@@ -708,7 +708,7 @@ def register_drilldown_callbacks(app):
             entity = field_id.get("entity") if isinstance(field_id, dict) else None
             field_name = field_id.get("field", "image")
 
-            _content_type, content_string = raw_input.split(",")
+            _content_type, content_string = raw_input.split(",", 1)
             decoded = base64.b64decode(content_string)
 
             preview, safe_filename = _save_captured_image(decoded, entity, field_name, society_id, fname)
@@ -717,6 +717,46 @@ def register_drilldown_callbacks(app):
             return preview, safe_filename
         except Exception as e:  # noqa: BLE001
             return html.Small(f"✗ {error_toast(e, 'Unable to process this image.')['message']}", style={"color": "red"}), no_update
+    # ── 0c. Registration certificate upload (master society creation) ──────────
+    # Validates the upload, computes its SHA-256 on the server and shows feedback
+    # (certificate uploaded + SHA-256). The raw bytes are kept in the memory store
+    # so handle_form_submit can bind the certificate to the new society after creation.
+    _CERT_TYPES = {".pdf": b"%PDF-", ".png": b"\x89PNG", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff"}
+    _CERT_MAX_BYTES = 5 * 1024 * 1024
+
+    @app.callback(
+        Output({"type": "reg-cert-store", "entity": MATCH, "field": MATCH}, "data"),
+        Output({"type": "reg-cert-preview", "entity": MATCH, "field": MATCH}, "children"),
+        Input({"type": "reg-cert-upload", "entity": MATCH, "field": MATCH}, "contents"),
+        State({"type": "reg-cert-upload", "entity": MATCH, "field": MATCH}, "filename"),
+        prevent_initial_call=True,
+    )
+    @require_session
+    def handle_reg_cert_upload(contents, filename):
+        import hashlib
+        import os
+        if not contents or "," not in contents:
+            return no_update, no_update
+        try:
+            raw = base64.b64decode(contents.split(",", 1)[1])
+        except Exception:  # noqa: BLE001
+            return no_update, html.Small("✗ Could not read the uploaded file.", style={"color": "#c62828", "fontSize": "11px"})
+        name = (filename or "registration_certificate.pdf")
+        ext = os.path.splitext(name)[1].lower()
+        if ext not in _CERT_TYPES:
+            return no_update, html.Small("✗ Attach the registration certificate as a PDF, PNG or JPG file.", style={"color": "#c62828", "fontSize": "11px"})
+        if not raw or len(raw) > _CERT_MAX_BYTES:
+            return no_update, html.Small("✗ The certificate file must be between 1 byte and 5 MB.", style={"color": "#c62828", "fontSize": "11px"})
+        if not raw.startswith(_CERT_TYPES[ext]):
+            return no_update, html.Small(f"✗ The file does not look like a real {ext.lstrip('.').upper()}.", style={"color": "#c62828", "fontSize": "11px"})
+        digest = hashlib.sha256(raw).hexdigest()
+        preview = html.Small(
+            [html.I(className="fas fa-check-circle me-1", style={"color": "#2e7d32"}),
+             f"Registration certificate uploaded: {name}  (SHA-256: {digest})"],
+            style={"color": "#2e7d32", "fontSize": "11px", "marginTop": "4px", "wordBreak": "break-all", "display": "block"},
+        )
+        return {"contents": contents, "filename": name, "sha256": digest}, preview
+
     # ── 1. MAIN ROUTER ────────────────────────────────────────────────────────
     @app.callback(
         Output("drilldown-store", "data"),
@@ -3716,7 +3756,7 @@ def _render_card(
                 reserve_preview=reserve_preview,
                 reserve_history=reserve_history,
                 reserve_error=reserve_err,
-                can_post_reserve=(get_current_user_role() == "admin"),
+                can_post_reserve=(get_current_user_role() == "admin" or bool(can_lock)),
                 lock_state=lock_state, can_lock=can_lock,
             )
 
@@ -7558,14 +7598,15 @@ def register_member_ledger_callbacks(app):
 def register_fy_close_callbacks(app):
 
     from app.security.authorization import Cap
-    from app.security.service_guard import require_action
+    from app.security import service_guard as _sg
 
-    def _fy_close_resolve(*_a, **_k):
-        return {"resource_id": None, "target_society_id": get_current_society_id()}
-
-    def _fy_close_denied(_decision):
-        return (no_update, no_update, no_update,
-                {"_toast": {"type": "error", "message": "Only the Accountant (or a finance officer with finance.post) can close a financial year."}})
+    def _may_close_fy() -> bool:
+        """The society admin (as before) or the Treasurer (finance.period.close) may run the year close.
+        The admin is NOT granted the capability itself: maker-checker keeps finance approval away from the admin."""
+        if get_current_user_role() == "admin":
+            return True
+        return _sg.check(Cap.FINANCE_PERIOD_CLOSE, "fy_lock",
+                         target_society_id=get_current_society_id()).allowed
 
     @app.callback(
         Output("drilldown-store", "data", allow_duplicate=True),
@@ -7579,8 +7620,11 @@ def register_fy_close_callbacks(app):
         prevent_initial_call=True,
     )
     @require_session
-    @require_action(Cap.FINANCE_POST, "fy_close", resolve=_fy_close_resolve, on_deny=_fy_close_denied)
     def close_fy_with_reserve(n_clicks, store, auth, op_token=None):
+        if not _may_close_fy():
+            return (no_update, no_update, no_update,
+                    {"_toast": {"type": "error",
+                                "message": "Only the admin or the Treasurer can close a financial year."}})
         if not ctx.triggered or not n_clicks:
             return no_update, no_update, no_update, no_update
 
