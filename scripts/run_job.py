@@ -2,6 +2,7 @@
 """
 Run one scheduled job and log it in job_runs (see app/services/job_runner.py).
 
+    python scripts/run_job.py billing        # daily:  generate maintenance bills + overdue interest for every active society
     python scripts/run_job.py anchors        # daily:  anchor every society, then verify every signature
     python scripts/run_job.py patrol         # hourly
     python scripts/run_job.py ratification   # daily

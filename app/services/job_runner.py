@@ -11,6 +11,8 @@ application login (database/app_role.py), not the owner.
     patrol       hourly  mark missed patrols and assign new ones
     ratification daily   expire overdue ratifications (fn_expire_overdue_ratifications)
     expiry       daily   end adviser appointments past their term; expire stale eSign requests
+    billing      daily   generate every active society's maintenance bills and overdue interest, so owners see their dues on the
+                         1st whether or not anyone opened a screen (the SQL generator used to run only on a list load)
     compliance   daily   committee warnings: dated obligations (30/7 days, overdue), complaint SLA, 72-hour breach intimation
     watchdog     hourly  alert the masters when any of the above has not run lately (a scheduler that never fires
                          leaves no failed row, so only a check on the log can notice it)
@@ -78,9 +80,29 @@ def job_compliance(db=None) -> dict:
             "breach": ca.breach_intimations(d)}
 
 
+def job_billing(db=None) -> dict:
+    """Daily: run the bill generator and the interest accrual for every active society. Both are idempotent (ON CONFLICT DO
+    NOTHING), so a re-run or an admin screen load in the same day adds nothing twice. One society failing does not stop the rest."""
+    d = _db(db)
+    rows = d._execute("SELECT id FROM societies WHERE onboarding_state = 'active' ORDER BY id", fetch_all=True) or []
+    done, failed = 0, []
+    for r in rows:
+        sid = r["id"]
+        try:
+            d._execute("SELECT fn_auto_generate_receivables(%s)", (sid,))
+            d._execute("SELECT fn_apply_receivable_interest(%s)", (sid,))
+            done += 1
+        except Exception as e:                                     # noqa: BLE001 - keep going, report below
+            failed.append({"society_id": sid, "error": str(e)[:300]})
+    detail = {"societies_billed": done, "failed": failed}
+    if failed:
+        raise JobFailed(f"billing failed for {len(failed)} of {len(rows)} societies", detail)
+    return detail
+
+
 # How long each job may go without a finished, successful run before the watchdog complains. Daily jobs get a little over a
 # day (a late scheduler start is not an outage); hourly jobs get a little over two hours.
-MAX_AGE_HOURS = {"anchors": 26, "patrol": 2.5, "ratification": 26, "expiry": 26, "compliance": 26}
+MAX_AGE_HOURS = {"anchors": 26, "patrol": 2.5, "ratification": 26, "expiry": 26, "compliance": 26, "billing": 26}
 
 
 def job_watchdog(db=None) -> dict:
@@ -118,7 +140,7 @@ def check_restricted_login(db=None) -> str | None:
 
 
 JOBS = {"anchors": job_anchors, "patrol": job_patrol, "ratification": job_ratification, "expiry": job_expiry, "compliance": job_compliance,
-        "watchdog": job_watchdog}
+        "billing": job_billing, "watchdog": job_watchdog}
 
 
 class JobFailed(RuntimeError):

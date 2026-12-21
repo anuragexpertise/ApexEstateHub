@@ -5569,24 +5569,6 @@ BEGIN
     LIMIT 1;
 
 
-    -- Act s.18(2): where an owner is not in occupation, the occupier (tenant) is jointly and
-    -- severally liable for the owner's common expenses, in addition to and not in substitution
-    -- of the owner's own liability. For a UP AOA society that is hard-wired by the regime
-    -- parameter 'tenant_joint_liability'; for other regimes it is read from the same parameter
-    -- if configured. The bill generator records the linkage once per periodic receivable so
-    -- recovery and statement reports can act on both parties from the books, not from a
-    -- lookup-only function that nobody calls.
-    IF fn_regime_param_num(p_society_id, 'tenant_joint_liability', v_month) = 1 THEN
-        INSERT INTO tenant_liability_links (society_id, apartment_id, receivable_id, liability_as_of, created_at)
-        SELECT p_society_id, apt.id, currval(pg_get_serial_sequence('receivables','id')), v_month_start, NOW()
-        WHERE EXISTS (
-            SELECT 1 FROM tenants t
-            WHERE t.society_id = p_society_id
-              AND t.apartment_id = apt.id
-              AND t.is_active
-              AND (t.tenancy_end IS NULL OR t.tenancy_end >= v_month_start)
-        );
-    END IF;
     FOR apt IN
         SELECT id, flat_number, apartment_size, apt_calc_start_date, undivided_interest_pct FROM apartments
         WHERE society_id = p_society_id AND active = TRUE
@@ -5840,6 +5822,26 @@ BEGIN
                     v_fallback_maint_acc, v_base_maint,
                     'Maintenance ' || TO_CHAR(v_month, 'Mon-YYYY')
                 );
+
+                -- Act s.18(2): where the owner is not in occupation, the occupier (tenant) is jointly and severally
+                -- liable for the owner's common expenses, in addition to the owner. For a UP AOA society the regime
+                -- parameter 'tenant_joint_liability' is hard-wired to 1. The link is written once per periodic
+                -- receivable, here, where the apartment, the month and the new receivable id are all known.
+                -- (It used to sit before the apartment loop, where `apt` is unassigned and the call raised
+                -- 'record "apt" is not assigned yet' for every society on that regime, stopping all billing.)
+                IF v_new_rec_id IS NOT NULL
+                   AND fn_regime_param_num(p_society_id, 'tenant_joint_liability', v_month) = 1 THEN
+                    INSERT INTO tenant_liability_links (society_id, apartment_id, receivable_id, liability_as_of, created_at)
+                    SELECT p_society_id, apt.id, v_new_rec_id, v_month_start, NOW()
+                    WHERE EXISTS (
+                        SELECT 1 FROM tenants t
+                        WHERE t.society_id = p_society_id
+                          AND t.apartment_id = apt.id
+                          AND t.is_active
+                          AND (t.tenancy_end IS NULL OR t.tenancy_end >= v_month_start)
+                    )
+                    ON CONFLICT ON CONSTRAINT uq_tenant_liability_period DO NOTHING;
+                END IF;
             END IF;
 
             -- Sinking fund line

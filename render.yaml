@@ -79,6 +79,16 @@ services:
   # VAPID_PRIVATE, VAPID_EMAIL, PGSSLMODE=require, FLASK_CONFIG=production,
   # DB_POOL_MIN=1, DB_POOL_MAX=2 (a job needs one connection; the default pool opens 4).
   - type: cron
+    name: estatehub-job-billing
+    env: python
+    plan: starter
+    region: frankfurt
+    schedule: "30 20 * * *"        # daily 02:00 IST, before the ledger anchors
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "python scripts/run_job.py billing"
+    envVars:
+      - fromGroup: estatehub-jobs
+  - type: cron
     name: estatehub-job-anchors
     env: python
     plan: starter

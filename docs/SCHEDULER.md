@@ -1,6 +1,6 @@
 # Scheduled jobs (Render Cron Jobs + Aiven PostgreSQL)
 
-Six jobs run by `python scripts/run_job.py <job>`. Each writes one row to `job_runs` (start, finish, `ok`/`failed`, detail, error).
+Seven jobs run by `python scripts/run_job.py <job>`. Each writes one row to `job_runs` (start, finish, `ok`/`failed`, detail, error).
 A failure alerts every platform master by push and the process exits 1, so Render marks the cron run as failed too.
 
 | Job | When (UTC) | IST | What |
@@ -9,6 +9,7 @@ A failure alerts every platform master by push and the process exits 1, so Rende
 | `patrol` | hourly `5 * * * *` | :35 | Marks missed patrol scans and assigns new patrols. |
 | `ratification` | daily `30 21 * * *` | 03:00 | Expires overdue ratifications and ratification items. |
 | `expiry` | daily `45 21 * * *` | 03:15 | Ends adviser appointments past their term and expires stale eSign requests. |
+| `billing` | daily `30 20 * * *` | 02:00 | Runs `fn_auto_generate_receivables` and `fn_apply_receivable_interest` for every active society, so owners' bills exist on the 1st without anyone opening a screen. Idempotent. |
 | `compliance` | daily `50 21 * * *` | 03:20 | Warns the committee: dated obligations from `society_obligations` (30 days, 7 days, overdue; ENIP P2.3), complaints past or near their response window (P3.2) and breaches past the 72-hour Board intimation SLA (P2.2). Each warning is written once. |
 | `watchdog` | hourly `35 * * * *` | :05 | Alerts the masters when `anchors`, `ratification`, `expiry` or `compliance` has no successful run in 26 hours, or `patrol` none in 2.5 hours. This is what catches a scheduler that never fired, which leaves no failed row. |
 
@@ -18,7 +19,7 @@ Render evaluates cron expressions in UTC.
 
 * **Web service:** Render web service `estatehub` (see `render.yaml`).
 * **Database:** Aiven for PostgreSQL 16, external to Render. Do not provision a Render PostgreSQL for it.
-* **Jobs:** one **Render Cron Job** per row above, defined in `render.yaml` (`estatehub-job-anchors`, `-patrol`, `-ratification`, `-expiry`, `-compliance`, `-watchdog`).
+* **Jobs:** one **Render Cron Job** per row above, defined in `render.yaml` (`estatehub-job-anchors`, `-patrol`, `-ratification`, `-expiry`, `-compliance`, `-billing`, `-watchdog`).
   Each runs `python scripts/run_job.py <job>`. Jobs never run inside the web workers, so a job cannot double up across gunicorn workers.
 
 The in-process threads in `app/services/scheduler.py` (poll expiry and reminders, retention sweep) are separate from these jobs and
@@ -37,7 +38,7 @@ still start in each web worker; their writes are claimed atomically so a second 
    | `FLASK_CONFIG` | `production` |
    | `DB_POOL_MIN` / `DB_POOL_MAX` | `1` / `2`. A job needs one connection; the default pool opens 4 on start, and six crons overlap around 21:30 to 21:50 UTC |
 
-2. Deploy the blueprint (`render.yaml`). Render creates the six cron jobs, each reading the group.
+2. Deploy the blueprint (`render.yaml`). Render creates the seven cron jobs, each reading the group.
 3. Trigger each cron job once from the dashboard (**Trigger Run**) and confirm a row appears in `job_runs`.
 
 ## The login
