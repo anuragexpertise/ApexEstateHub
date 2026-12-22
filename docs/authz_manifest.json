@@ -269,6 +269,12 @@
     "callback:correcting_journal_callbacks.py::cj_prepare": {
       "classification": "legacy-gated"
     },
+    "callback:correcting_journal_callbacks.py::cj_register_show": {
+      "classification": "legacy-gated"
+    },
+    "callback:correcting_journal_callbacks.py::cj_register_xlsx": {
+      "classification": "legacy-gated"
+    },
     "callback:customize_callbacks.py::capture_order": {
       "classification": "exempt",
       "reason": "Forwards a value already in the caller's own browser store to another UI component; no server data; reviewed RWA3 PR5."

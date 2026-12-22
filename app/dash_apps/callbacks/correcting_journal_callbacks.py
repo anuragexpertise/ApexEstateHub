@@ -2,12 +2,15 @@
 """Correcting journals (Managing Committee tab). Society and user come from the server session only; the database
 (fn_cj_*) decides who may prepare, approve or reject, and the service re-asks for the approver's own password."""
 import dash_bootstrap_components as dbc
-from dash import ALL, Input, Output, State, ctx, no_update
+from datetime import date as _date
+
+from dash import ALL, Input, Output, State, ctx, dcc, no_update
 
 from app.dash_apps.pages import correcting_journals_page as pg
 from app.security.audit_context import get_current_society_id, get_current_user_id, get_current_user_role
 from app.security.guards import require_session
 from app.services import correcting_journal_service as cjs
+from app.services import journal_register as jr
 
 P = pg.P
 
@@ -84,3 +87,53 @@ def register_correcting_journal_callbacks(app):
             return _alert(str(exc), "danger"), no_update
         msg = f"Journal #{trig['id']} approved and posted to the ledger." if approve else f"Journal #{trig['id']} rejected."
         return _alert(msg, "success"), pg.body(sid, uid)
+
+
+    def _period(start, end):
+        try:
+            a, b = _date.fromisoformat(str(start)[:10]), _date.fromisoformat(str(end)[:10])
+        except (TypeError, ValueError):
+            return None
+        return (a, b) if a <= b else None
+
+    def _viewer():
+        """((society_id, user_id), None) for an admin-portal login that holds a Core seat, else (None, alert)."""
+        who, err = _who()
+        if err:
+            return None, err
+        if not cjs.may_view(*who):
+            return None, _alert("Only the President, Secretary or Treasurer can open the journal register.", "danger")
+        return who, None
+
+    @app.callback(Output(f"{P}-reg-out", "children"), Input(f"{P}-reg-show", "n_clicks"),
+                  State(f"{P}-reg-range", "start_date"), State(f"{P}-reg-range", "end_date"), prevent_initial_call=True)
+    @require_session
+    def cj_register_show(n, start, end):
+        if not n:
+            return no_update
+        who, err = _viewer()
+        if err:
+            return err
+        per = _period(start, end)
+        if not per:
+            return _alert("Pick a start date that is not after the end date.", "warning")
+        return pg.register_view(jr.fetch(who[0], *per))
+
+    @app.callback(Output(f"{P}-reg-dl", "data"), Output(f"{P}-reg-out", "children", allow_duplicate=True),
+                  Input(f"{P}-reg-xlsx", "n_clicks"), State(f"{P}-reg-range", "start_date"), State(f"{P}-reg-range", "end_date"),
+                  prevent_initial_call=True, running=[(Output(f"{P}-reg-xlsx", "disabled"), True, False)])
+    @require_session
+    def cj_register_xlsx(n, start, end):
+        if not n:
+            return no_update, no_update
+        who, err = _viewer()
+        if err:
+            return no_update, err
+        per = _period(start, end)
+        if not per:
+            return no_update, _alert("Pick a start date that is not after the end date.", "warning")
+        from app.services.bill_documents import _society
+        from database.db_manager import db
+        name = (_society(db, who[0]).get("name") or "Society")
+        data = jr.to_xlsx(jr.fetch(who[0], *per), name, *per)
+        return dcc.send_bytes(data, f"Journal_register_{per[0]}_{per[1]}.xlsx"), no_update

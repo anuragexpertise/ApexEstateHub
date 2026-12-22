@@ -109,6 +109,50 @@ def prepare_form(society_id: int):
     ])
 
 
+def fy_start(today):
+    """1 April of the Indian financial year that contains `today`."""
+    return today.replace(month=4, day=1) if today.month >= 4 else today.replace(year=today.year - 1, month=4, day=1)
+
+
+def register_view(rep: dict):
+    """Read-only journal register: totals by type, then one block per journal."""
+    from app.services import journal_register as jr
+    if not rep["journals"]:
+        return html.Div("No journals were posted in this period.", style=_MUTED)
+    by = jr.summary(rep)
+    chips = html.Div([html.Span(f"{k}: {v['count']} ({_money(v['amount'])})", style={"marginRight": "16px"}) for k, v in sorted(by.items())],
+                     style={"fontSize": "12px", "margin": "6px 0"})
+    rows = []
+    for j in rep["journals"]:
+        note = " · ".join(x for x in (f"prepared by {j['prepared_by']}" if j["prepared_by"] else "",
+                                      f"approved by {j['approved_by']}" if j["approved_by"] else "") if x)
+        rows.append(html.Tr([html.Td(_fmt(j["trx_date"])), html.Td(j["journal_id"] or "—"), html.Td(j["type"]),
+                             html.Td([html.Div((j["particulars"] or "")[:140]), html.Div(note, style=_MUTED)]),
+                             html.Td(_money(j["dr"]), style={"textAlign": "right"}),
+                             html.Td("Balanced" if j["balanced"] else "NOT BALANCED",
+                                     style={"color": "#1b7a3d" if j["balanced"] else "#b02a37", "fontWeight": "600"})]))
+    total = html.Div(f"{len(rep['journals'])} journals, total debits {_money(rep['dr'])}, total credits {_money(rep['cr'])}"
+                     + (f" (first {jr.MAX_JOURNALS} only; narrow the period)" if rep["truncated"] else ""),
+                     style={"fontSize": "12px", "fontWeight": "600", "margin": "8px 0"})
+    return html.Div([chips, total, dbc.Table([html.Thead(html.Tr([html.Th(h) for h in ("Date", "No.", "Type", "Particulars", "Amount", "")])),
+                                              html.Tbody(rows)], size="sm", style={"fontSize": "12px"})])
+
+
+def register_section(today=None):
+    today = today or today_ist()
+    return html.Div([
+        html.Div("Journal register (for the auditor)", style={"fontWeight": "600", "fontSize": "13px", "margin": "18px 0 4px"}),
+        html.Div("Every journal posted in the period: bill accruals, advance credits applied and approved corrections, with who prepared and "
+                 "approved each. Read-only; download as Excel for the audit file.", style=_MUTED),
+        html.Div([dcc.DatePickerRange(id=f"{P}-reg-range", start_date=fy_start(today), end_date=today, max_date_allowed=today,
+                                      display_format="DD MMM YYYY"),
+                  dbc.Button("Show", id=f"{P}-reg-show", color="primary", size="sm", n_clicks=0, className="ms-2"),
+                  dbc.Button("Download Excel", id=f"{P}-reg-xlsx", color="outline-secondary", size="sm", n_clicks=0, className="ms-2"),
+                  dcc.Download(id=f"{P}-reg-dl")], className="my-2"),
+        html.Div(id=f"{P}-reg-out"),
+    ], style=_CARD)
+
+
 def section(society_id: int, role: str):
     """None unless this login holds a Core seat."""
     from app.security.audit_context import get_current_user_id
@@ -121,4 +165,5 @@ def section(society_id: int, role: str):
              html.Div(id=f"{P}-toast"), html.Div(body(society_id, uid), id=f"{P}-body")]
     if cjs.may_prepare(society_id, uid):
         parts.append(prepare_form(society_id))
+    parts.append(register_section())
     return html.Div(parts)
