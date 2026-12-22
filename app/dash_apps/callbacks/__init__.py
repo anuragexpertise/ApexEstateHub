@@ -57,6 +57,7 @@ def register_callbacks(app):
         "team_callbacks",                # 13j2. Team Logins (admin, own society)
         "governance_callbacks",          # 13j. Settings governance tabs (admin, own society)
         "committee_callbacks",           # 13j2. Managing Committee tab (admin, own society)
+        "correcting_journal_callbacks",  # 13j2b. Correcting journals (Treasurer prepares, President / Secretary approves)
         "tax_rate_callbacks",            # 13j3. TDS & GST Rates tab (CA / Treasurer / Secretary, own society)
         "adviser_callbacks",             # 13j4. Adviser Decisions tab (fill in: admin / Secretary / Treasurer; approve: Secretary + Treasurer)
         "gst_class_callbacks",           # 13j5. GST Accounts tab (CA / Treasurer / Secretary, own society)

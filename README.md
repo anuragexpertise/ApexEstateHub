@@ -49,6 +49,31 @@ immediately:** the Aiven database password, `SECRET_KEY`, `JWT_SECRET_KEY`,
 and set them in `.env` (git-ignored) / your Render environment, never in
 source code. Treat any value that appears in `git log -p` as compromised.
 
+## Recent Changes — 22 Dec 2026 (2): correcting journals
+
+The ledger is append-only, so a mistake is fixed by a **new, dated, explained journal**, never by editing a line. **Admin Portal → Governance → Managing Committee → Correcting journals** (President, Secretary, Treasurer and deputies standing in see it).
+
+| Step | Who | Rule (enforced in the database: `fn_cj_prepare`, `fn_cj_decide`) |
+|---|---|---|
+| Prepare | **Treasurer only** | Reason of at least 20 characters (copied into the ledger particulars), a reference, 2+ lines, Dr = Cr. No Bank or Cash-in-hand line (use a receipt, expense or bank transfer). A Sundry Debtors line must name the flat. The date cannot be in the future and the FY lock refuses a locked year (post it in the open period). |
+| Approve / reject | A **different** serving President, Secretary or Treasurer (the society admin login counts as President, a Vice-President or Joint Secretary only while that office is absent) | Confirms with their own password. Cannot decide a journal they prepared, one prepared from their own flat, or one that touches their own flat. Rejecting needs a note. Approving posts every line as one `journal` (`source_table='correcting_journals'`). Posted and rejected journals are final. |
+
+Files: `app/services/correcting_journal_service.py`, `app/dash_apps/pages/correcting_journals_page.py`, `app/dash_apps/callbacks/correcting_journal_callbacks.py`, tables `correcting_journals` / `correcting_journal_lines` in `database/estatehub.sql`.
+
+**One-off advance-credit correction.** Before 22 Dec 2026, using an advance credit against a bill left Sundry Debtors overstated (see the `fn_apply_advance_credit` fix below). The Treasurer's screen shows how many flats are affected and a button, *Prepare advance-credit correction*, drafts one journal (Dr the income account, Cr Sundry Debtors, per flat; `fn_cj_advance_credit_gap`). Check the per-flat lines, then the President or Secretary approves it. It is safe to run again: it only ever prepares what is still missing, and only one can wait at a time. It assumes the overpayment was booked as maintenance income, which is what `fn_pay_apartment_dues_fifo` does; if a society posted an advance differently, reject the draft and prepare a manual journal instead.
+
+**Deploying to an existing database** (take a `pg_dump` first):
+
+```
+python3 database/alter_database.py --file database/alter_2026_12_22_correcting_journals.sql --dry-run
+python3 database/alter_database.py --file database/alter_2026_12_22_correcting_journals.sql
+python3 database/app_role.py --apply
+```
+
+The file holds the `fn_apply_advance_credit` fix and the correcting-journal tables and functions, runs in one transaction and is safe to repeat. (`alter_database.py --upsert` also works but applies all of `estatehub.sql`.)
+
+---
+
 ## Recent Changes — 22 Dec 2026: bills, passbook, notices
 
 | Change | Files | Description |

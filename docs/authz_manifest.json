@@ -260,6 +260,15 @@
       "classification": "legacy-gated",
       "reason": "Session-guarded (@require_session). Role, society and user come from the server session. concern_resolution.resolve_on_behalf refuses any role outside BEHALF_ROLES (admin, supervisor) and resolve_own refuses any role outside SELF_ROLES (STF, SPV); both scope every row by society_id, and resolve_own only touches the caller's own assignment (entity_id = user). The 'behalf' or 'own' mode arrives from a client store, but a forged mode only meets the service's role check. Not 'action' because the role sets are coarse and no policy action covers it yet."
     },
+    "callback:correcting_journal_callbacks.py::cj_advance": {
+      "classification": "legacy-gated"
+    },
+    "callback:correcting_journal_callbacks.py::cj_decide": {
+      "classification": "legacy-gated"
+    },
+    "callback:correcting_journal_callbacks.py::cj_prepare": {
+      "classification": "legacy-gated"
+    },
     "callback:customize_callbacks.py::capture_order": {
       "classification": "exempt",
       "reason": "Forwards a value already in the caller's own browser store to another UI component; no server data; reviewed RWA3 PR5."
@@ -556,7 +565,7 @@
     },
     "callback:gst_class_callbacks.py::gsa_save": {
       "classification": "legacy-gated",
-      "reason": "Classifies an account for the GST turnover worksheet. Session-guarded (@require_session); society from server session; the capability check (finance.taxrates.manage, incl. the Secretary fallback when no Treasurer is seated) lives inside gc.classify()/may_edit_tax_rates(), not as a callback decorator \u2014 kept legacy-gated until the capability split is decided."
+      "reason": "Classifies an account for the GST turnover worksheet. Session-guarded (@require_session); society from server session; the capability check (finance.taxrates.manage, incl. the Secretary fallback when no Treasurer is seated) lives inside gc.classify()/may_edit_tax_rates(), not as a callback decorator — kept legacy-gated until the capability split is decided."
     },
     "callback:invite_to_callbacks.py::clear_invite_selections": {
       "classification": "exempt",

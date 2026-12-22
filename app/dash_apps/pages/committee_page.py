@@ -210,6 +210,13 @@ def committee_tab(role: str, society_id):
                 out.append(wd)
         except Exception:  # noqa: BLE001, S110
             pass
+        try:
+            from app.dash_apps.pages.correcting_journals_page import section as cj_section
+            cj = cj_section(society_id, role)
+            if cj is not None:
+                out.append(cj)
+        except Exception:  # noqa: BLE001, S110
+            pass
         if can_manage:
             out += [appoint_form(society_id), end_form(society_id),
                     html.Div("The administrator's interim secretary / treasurer authority is not changed by these "
