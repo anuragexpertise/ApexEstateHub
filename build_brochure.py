@@ -1283,6 +1283,8 @@ fin = [
     ("SHA-256 receipt hashing", "Receipt numbers form a cryptographic hash chain; altering a historical receipt breaks every later link.", GREEN, "link"),
     ("Bank reconciliation", "Exact match first, fuzzy match next, then manual row-by-row reconciliation per bank account.", GOLD, "arrows-rotate"),
     ("Automatic invoicing", "Bills raised daily at 02:00 IST on the society's rules; owners notified once; invoice and demand-letter PDFs on the letterhead.", TEAL, "file-invoice"),
+    ("Correcting journals", "A mistake is fixed by a new, explained journal: the Treasurer prepares it, the President or Secretary approves it with their own password. Bank and cash are off limits; the FY lock holds.", GOLD, "scale-balanced"),
+    ("Auditor's journal register", "Every journal in a period (bill accruals, advance credits, corrections) with who prepared and approved each; read-only, one-click Excel.", BLUE, "chart-line"),
     ("Demand letters", "One table of every open bill with the payment notice, on the letterhead; print, save as PDF or e-mail to the owner.", CORAL, "file-invoice"),
     ("GST / TDS defaults", "GST billed only above the ₹7,500/member and ₹20 lakh turnover gate; effective-dated TDS sections and rates.", CORAL, "receipt"),
     ("One-click reports", "Cashbook, ledger, receivables, receipts, expenses and six financial statements export to CSV/Excel.", BLUE, "chart-line"),
@@ -1475,7 +1477,7 @@ S += [Table(mc, colWidths=[40 * mm, 46 * mm, 46 * mm, 46 * mm], style=table_styl
 # ============================ 11. RESIDENT EXPERIENCE ============================
 S += sect("12", "Resident Experience", "Routine queries become self-service — from a phone.", "mobile-screen", TEAL)
 res = [
-    ("Know your dues", "See pending dues and your own passbook (opening arrears included); get a push when each bill is raised and an invoice to print, save or e-mail.", TEAL, "wallet"),
+    ("Know your dues", "See pending dues and your own passbook (opening arrears included); get a push when each bill is raised, an invoice to print, save or e-mail, and a My Payments total. You only ever see your own flat.", TEAL, "wallet"),
     ("Raise a concern", "Submit and track complaints in real time; invite vendors or be assigned directly.", CORAL, "comments"),
     ("Join events", "Buy tickets and use QR-based venue entry; tickets marked used on scan to prevent double-scan.", GOLD, "ticket"),
     ("Vote in polls", "One vote per apartment, secret ballot, weighted by undivided interest; quorum 30%, majority 51%.", BLUE, "check-to-slot"),

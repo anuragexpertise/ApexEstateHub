@@ -49,6 +49,17 @@ immediately:** the Aiven database password, `SECRET_KEY`, `JWT_SECRET_KEY`,
 and set them in `.env` (git-ignored) / your Render environment, never in
 source code. Treat any value that appears in `git log -p` as compromised.
 
+## Recent Changes — 22 Dec 2026 (3): owner own-scope and My Payments
+
+| Change | Files | Description |
+|---|---|---|
+| **An owner sees only their own flat** | `drilldown_callbacks.py` (`_apply_portal_filters`, `_owner_may_see_profile`) | The browser keeps the navigation state, so a forged `entity_id` / `entity_role` could once widen what an owner's lists showed. For an owner login the filters are now forced to their own flat (`apartment_id`), forged entity values are dropped, and a login with no flat linked matches nothing rather than everything. An owner can open only their own flat, bills and receipts; the same check lets an owner print their own invoice and refuses another flat's. Staff are not narrowed. |
+| **My Payments card** | `card_catalogue.py` (`kpi_my_receipts`), `registry.py`, `card_catalogue_callbacks.py` | The owner's Bills Paid tab was empty. A new card sums the owner's confirmed receipts and opens the receipts list (`owner_receipts` section of the owner layout). Tests: `test/test_owner_own_scope.py`. |
+
+**What an owner can now do, in one place:** see the passbook (opening arrears included), get a push when each bill is raised, open and print / save / e-mail an invoice, and see their own payments. The committee gets correcting journals (Treasurer prepares, President or Secretary approves) and a read-only journal register for the auditor.
+
+---
+
 ## Recent Changes — 22 Dec 2026 (2): correcting journals
 
 The ledger is append-only, so a mistake is fixed by a **new, dated, explained journal**, never by editing a line. **Admin Portal → Governance → Managing Committee → Correcting journals** (President, Secretary, Treasurer and deputies standing in see it).
@@ -603,7 +614,7 @@ Each society gets its own fully isolated data silo scoped by `society_id`. A **M
 | **Auth** | Password · PIN · Pattern · server-side Flask-Login session · JWT access/refresh tokens · lockout and password policy · first-login password change · step-up password for sensitive acts |
 | **Authorization** | Coarse `users.role` portal gate (`security/roles.py`) **plus** society-scoped RBAC (`user_role_assignments` → `role_permissions`) and the pure capability engine (`security/authorization.py`); `@require_session` on every Dash callback |
 | **Navigation** | Zero-reload SPA — KPI → List → Profile → Form drill-down, with a back stack and default profile per portal |
-| **Financials** | Cashbook · Receipts · Expenses · Receivables · Payables · FIFO and selective Pay Dues · interest · reversals · FY close and irreversible FY lock · bank reconciliation · automatic monthly billing with a bill-ready push · invoice and demand-letter PDF / e-mail |
+| **Financials** | Cashbook · Receipts · Expenses · Receivables · Payables · FIFO and selective Pay Dues · interest · reversals · FY close and irreversible FY lock · bank reconciliation · automatic monthly billing with a bill-ready push · invoice and demand-letter PDF / e-mail · correcting journals (Treasurer prepares, Core member approves) · auditor's journal register with Excel export |
 | **Statutory engine** | UP AOA 2010 / Model Bye-Laws 2011 as dated data (`regime_rule_parameters`, scheme packs in `schemes/*.toml`) · bye-laws 7/39/49 · undivided interest · s.22 service cut-off checks · cash limits · owner loans · statutory calendar · funds schedule |
 | **Tax** | Effective-dated TDS sections/rates with PAN handling · GST rates by billing month · classified s.2(6) turnover worksheet with a three-state gate · RCM · ITC reversal (Rule 42) · CA confirmation of rates |
 | **Governance** | Meetings · attendance and vote registers · resolution tally and passing · committee offices · polls (secret ballot, frozen eligibility) · ratification register · adviser decisions sealed by two office-bearers |
@@ -849,6 +860,7 @@ Self-service for residents, scoped to `[society_id, apartment_id]`.
 **Tabs:** Dashboard · Members · Financials · Channels · Bills Paid · Events · Concerns · Polls · Settings
 
 - Own dues, charges, payment history and receipts; own gate-pass QR and visitor pre-registration.
+- A **My Payments** card on the Bills Paid tab; an owner can open only their own flat, bills and receipts.
 - Ledger passbook that includes opening arrears, a push when each month's bill is raised, and a printable / PDF / e-mailable **invoice** for any bill (previous arrears, interest and GST shown).
 - Raise and track concerns, vote in polls (owner logins only), read notices and events.
 - Household logins: an owner can add family, tenant and visitor; a family member or tenant can add visitors only.
