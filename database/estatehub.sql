@@ -11084,7 +11084,8 @@ RETURNS TABLE (
     description TEXT, roster_id INT, shift_date DATE,
     amount NUMERIC(10,2), status VARCHAR(20), due_date DATE, days_overdue INT,
     paid_at TIMESTAMP, confirmed_by INT, confirmed_at TIMESTAMP, created_at TIMESTAMP,
-    shift_fraction NUMERIC, mode VARCHAR(20)      -- task 1.11: the list shows both columns, so the function must return them
+    shift_fraction NUMERIC, mode VARCHAR(20),     -- task 1.11: the list shows both columns, so the function must return them
+    kind VARCHAR(20)
 )
 LANGUAGE plpgsql STABLE AS $$
 BEGIN
@@ -11098,7 +11099,7 @@ BEGIN
         p.amount::NUMERIC(10,2), p.status::VARCHAR(20), p.due_date::DATE,
         GREATEST(EXTRACT(DAY FROM AGE(CURRENT_DATE, p.due_date)),0)::INT,
         p.paid_at::TIMESTAMP, p.confirmed_by::INT, p.confirmed_at::TIMESTAMP, p.created_at::TIMESTAMP,
-        p.shift_fraction::NUMERIC, p.mode::VARCHAR(20)
+        p.shift_fraction::NUMERIC, p.mode::VARCHAR(20), p.kind::VARCHAR(20)
     FROM payables p
     LEFT JOIN accounts a       ON a.id = p.acc_id AND a.society_id = p.society_id
     LEFT JOIN security_staff s ON s.id = p.entity_id AND p.role='security'
@@ -27810,7 +27811,7 @@ CREATE TRIGGER trg_expenses_zz_mc_reversal BEFORE UPDATE OF status ON expenses
 --   * the date cannot be in the future, and the FY lock refuses a locked year (post it in the open period).
 -- Nothing reaches the ledger until the approver approves; approval posts every line in ONE journal.
 -- ════════════════════════════════════════════════════════════════════════════════════════════════════
-CREATE TABLE IF NOT EXISTS correcting_journals (
+CREATE TABLE correcting_journals (
     id            SERIAL PRIMARY KEY,
     society_id    INT  NOT NULL REFERENCES societies (id),
     kind          TEXT NOT NULL DEFAULT 'manual' CHECK (kind IN ('manual', 'advance_credit_drawdown')),
@@ -27826,7 +27827,7 @@ CREATE TABLE IF NOT EXISTS correcting_journals (
     journal_id    INT,
     CONSTRAINT ck_cj_rejection_note CHECK (status <> 'rejected' OR char_length(btrim(COALESCE(decision_note, ''))) >= 5)
 );
-CREATE TABLE IF NOT EXISTS correcting_journal_lines (
+CREATE TABLE correcting_journal_lines (
     id         SERIAL PRIMARY KEY,
     cj_id      INT NOT NULL REFERENCES correcting_journals (id) ON DELETE CASCADE,
     line_no    INT NOT NULL,
@@ -27836,7 +27837,7 @@ CREATE TABLE IF NOT EXISTS correcting_journal_lines (
     amount     NUMERIC(15,2) NOT NULL CHECK (amount > 0),
     UNIQUE (cj_id, line_no)
 );
-CREATE INDEX IF NOT EXISTS idx_cj_society_status ON correcting_journals (society_id, status);
+CREATE INDEX idx_cj_society_status ON correcting_journals (society_id, status);
 COMMENT ON TABLE correcting_journals IS 'Maker (Treasurer) / checker (another Core member) correction of the ledger by a new journal. Posted and rejected rows are final.';
 
 CREATE OR REPLACE FUNCTION trg_cj_final() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -27858,9 +27859,7 @@ BEGIN
     RETURN COALESCE(NEW, OLD);
 END;
 $$;
-DROP TRIGGER IF EXISTS trg_cj_final ON correcting_journals;
 CREATE TRIGGER trg_cj_final BEFORE UPDATE OR DELETE ON correcting_journals FOR EACH ROW EXECUTE FUNCTION trg_cj_final();
-DROP TRIGGER IF EXISTS trg_cj_lines_final ON correcting_journal_lines;
 CREATE TRIGGER trg_cj_lines_final BEFORE UPDATE OR DELETE ON correcting_journal_lines FOR EACH ROW EXECUTE FUNCTION trg_cj_final();
 
 -- True when the account is, or sits under, "Bank Accounts" or "Cash-in-hand".

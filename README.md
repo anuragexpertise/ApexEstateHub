@@ -78,12 +78,12 @@ Files: `app/services/correcting_journal_service.py`, `app/dash_apps/pages/correc
 **Deploying to an existing database** (take a `pg_dump` first):
 
 ```
-python3 database/alter_database.py --file database/alter_2026_12_22_correcting_journals.sql --dry-run
-python3 database/alter_database.py --file database/alter_2026_12_22_correcting_journals.sql
+python3 database/alter_database.py --upsert --dry-run
+python3 database/alter_database.py --upsert
 python3 database/app_role.py --apply
 ```
 
-The file holds the `fn_apply_advance_credit` fix and the correcting-journal tables and functions, runs in one transaction and is safe to repeat. (`alter_database.py --upsert` also works but applies all of `estatehub.sql`.)
+`--upsert` brings the database up to the current `database/estatehub.sql` (the `fn_apply_advance_credit` fix and the correcting-journal tables and functions included), in one transaction, and is safe to repeat.
 
 ---
 

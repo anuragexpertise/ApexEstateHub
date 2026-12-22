@@ -1786,6 +1786,8 @@ def _evaluate_pass_page(sid=None) -> html.Div:
             "security", "pass_evaluation", sid,
             cols=KPI_GRID_COLS,
         ),
+        # The cards above drill down like on every other tab; hidden until one is opened (style.css).
+        html.Div(_drill_panel(), className="gate-drill"),
         _divider(),
         html.Div(id="gate-alert-toast"),
         html.Div(id="gate-alerts-refresh"),

@@ -1449,3 +1449,35 @@ button:focus-visible,
         scroll-behavior: auto !important;
     }
 }
+
+
+/* Gate page: the drill panel takes no space until a card is opened, so the scanner stays on top. */
+.gate-drill:has(#drill-content > .text-center > .fa-hand-pointer) {
+    display: none;
+}
+
+/* Phone header: keep the portal name on one line, clear of the search button. */
+@media (max-width: 575px) {
+    #hdr-portal-label {
+        font-size: 14px !important;
+        white-space: nowrap;
+        padding: 0 !important;
+    }
+
+    /* The society logo stays; its name and the user's name (also in the menu) make way for the portal name. */
+    #hdr-society-name,
+    #hdr-entity-name {
+        display: none;
+    }
+
+    /* Room for "Admin Portal ⇄" beside the four header buttons. */
+    .glass-header {
+        gap: 4px;
+        padding: 0 8px !important;
+    }
+
+    #global-card-search-btn,
+    #hdr-refresh-kpi-btn {
+        margin-right: 0 !important;
+    }
+}

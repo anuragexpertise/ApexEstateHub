@@ -18,7 +18,7 @@ def create_dash_app(flask_app):
     assets_folder = os.path.join(os.path.dirname(here), "assets")
     os.makedirs(assets_folder, exist_ok=True)
     external_scripts = [
-        "https://unpkg.com/dash.nprogress@latest/dist/dash.nprogress.js",
+        "https://unpkg.com/dash.nprogress@0.1.2/dist/dash.nprogress.js",
         "/static/js/push.js",
         # Global fallback for callback failures (dropped DB/network mid-
         # navigation) — see error-monitor.js docstring. Dash's pinned

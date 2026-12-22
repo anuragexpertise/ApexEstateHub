@@ -1,6 +1,6 @@
 """Item 11 regression guards: the two Dash console-error causes stay fixed.
 
-1. ``handle_image_upload`` and ``handle_camera_capture`` both write the same
+1. Image upload and camera capture (``handle_image_upload_or_capture``) write
    wildcard outputs (``image-preview`` / ``form-field-hidden``). That is only
    legal because every such Output carries ``allow_duplicate=True``; drop it on
    one and Dash raises "Duplicate callback outputs" / a circular-dependency
@@ -57,24 +57,14 @@ def _kwarg(call: ast.Call, name: str):
 
 
 def test_image_and_camera_outputs_are_allow_duplicate():
+    """Upload and camera capture share one callback; both its outputs stay allow_duplicate
+    (it reads form-field-hidden.value, the prop it writes)."""
     src = (CALLBACKS / "drilldown_callbacks.py").read_text(encoding="utf-8")
-    for func in ("handle_image_upload", "handle_camera_capture"):
-        outs = _outputs_with_allow_duplicate(src, func)
-        assert outs, f"{func} has no image-preview/form-field-hidden Output"
-        for call in outs:
-            dup = _kwarg(call, "allow_duplicate")
-            assert isinstance(dup, ast.Constant) and dup.value is True, (
-                f"{func}: an image-preview/form-field-hidden Output is missing "
-                f"allow_duplicate=True (would cause a duplicate-output / circular error)")
-
-
-def test_camera_capture_reads_the_prop_it_writes_only_under_allow_duplicate():
-    """The self-reference (form-field-hidden.value as both Input and Output) is
-    safe only because the output is allow_duplicate — assert that pairing."""
-    src = (CALLBACKS / "drilldown_callbacks.py").read_text(encoding="utf-8")
-    outs = _outputs_with_allow_duplicate(src, "handle_camera_capture")
-    assert any(isinstance(_kwarg(c, "allow_duplicate"), ast.Constant)
-               and _kwarg(c, "allow_duplicate").value is True for c in outs)
+    outs = _outputs_with_allow_duplicate(src, "handle_image_upload_or_capture")
+    assert len(outs) == 2
+    for call in outs:
+        dup = _kwarg(call, "allow_duplicate")
+        assert isinstance(dup, ast.Constant) and dup.value is True
 
 
 def test_adv_sign_and_seat_components_are_rendered():

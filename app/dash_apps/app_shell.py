@@ -1350,6 +1350,8 @@ def shell_layout() -> html.Div:
                 children=[
                     dcc.Dropdown(id="layout-portal-select", options=[], value=None),
                     dcc.Dropdown(id="layout-tab-select", options=[], value=None),
+                    # load_layout also writes this one, and it fires on every page change
+                    dcc.Dropdown(id="layout-group-filter", options=[], value=None),
                     html.Div(id="dnd-active-zone"),
                     html.Div(id="dnd-palette-zone"),
                     dbc.Badge(id="active-count-badge", children="0 / 12 active"),
