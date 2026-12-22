@@ -888,6 +888,16 @@ KPI_CARDS = {
         "title": "My Overdue Dues", "group": "Financials",
     },
 
+    "kpi_my_receipts": {
+        "query": """
+            SELECT COALESCE(SUM(amount), 0) AS v FROM receipts
+            WHERE society_id=%s AND entity_id=%s AND role='apartment' AND status='confirmed'
+        """,
+        "params": 2, "format": "currency",
+        "icon": "fa-receipt", "color": "#17976e",
+        "title": "My Payments", "group": "Financials",
+    },
+
     "kpi_maintenance_charges": {
         "query": "SELECT COUNT(*) AS v FROM apt_charges_fines_basis WHERE society_id=%s AND apt_status=TRUE",
         "params": 1, "format": "number",
@@ -1360,6 +1370,9 @@ DEFAULT_LAYOUTS = {
         "receivables": [
             "kpi_my_pending_dues",
             "kpi_my_overdue_dues",
+        ],
+        "owner_receipts": [
+            "kpi_my_receipts",
         ],
         "concerns": [
             "kpi_concerns_not_closed",

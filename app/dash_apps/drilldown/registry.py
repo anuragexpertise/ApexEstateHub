@@ -303,6 +303,7 @@ DRILLDOWN_MAP: dict = {
         "label": "My Overdue Dues",
         "filter": {"status": "overdue"},
     },
+    "kpi_my_receipts": {"target": "list_receipts", "label": "My Payments"},
     "kpi_receipts_pending": {
         "target": "list_receipts",
         "label": "Receipts Pending Confirmation",

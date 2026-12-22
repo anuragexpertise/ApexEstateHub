@@ -353,6 +353,18 @@ def _todo_return(store, auth, ok, msg):
     return store, content, bc, hide, {"_toast": {"type": "success" if ok else "error", "message": msg}}
 
 
+def _owner_may_see_profile(singular: str, pk, record: dict) -> bool:
+    """An owner opens only their own flat, bills and receipts. The record id comes from the browser."""
+    if get_current_user_role() != "apartment" or singular not in ("apartment", "receivable", "receipt"):
+        return True
+    own = get_current_linked_id()
+    if not own:
+        return False
+    if singular == "apartment":
+        return str(pk) == str(own)
+    return record.get("role") == "apartment" and record.get("entity_id") == own
+
+
 def _caller_may_see_receipt(receipt_id, sid) -> bool:
     """Own-scope for the three portals that only ever see their own money: an owner sees receipts of their flat, a
     vendor their own, a guard the ones they raised. Admin, accountant, auditor and master see the society's."""
@@ -3647,7 +3659,7 @@ def _render_card(
         pk = (store.get("stack") or [{}])[-1].get("entity_pk")
         user_id = get_current_user_id() 
         record = loaders.load_profile(singular, pk, filters.get("society_id"), user_id=user_id)
-        if not record:
+        if not record or not _owner_may_see_profile(singular, pk, record):
             return _empty_state("Record not found")
 
         if singular == "account":
@@ -7532,8 +7544,11 @@ def _apply_portal_filters(filters: dict, auth: dict) -> dict:
             f["spv_assignee_id" if role == "supervisor" else "stf_assignee_id"] = team_user_id
     if role == "apartment":
         apt_id = get_current_linked_id()
-        if apt_id:
-            f["apartment_id"] = apt_id
+        # Own scope only: the loaders prefer entity_id over apartment_id, and both live in the browser's nav store.
+        # A login with no flat matches nothing rather than everything.
+        f["apartment_id"] = apt_id or -1
+        f.pop("entity_id", None)
+        f.pop("entity_role", None)
         # Owner portal: show concerns created by this owner (concern creator)
         owner_user_id = get_current_user_id()
         if owner_user_id:

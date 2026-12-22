@@ -117,7 +117,7 @@ SCOPED_CARD_IDS = {
     "staff": {"kpi_concerns_assigned", "kpi_concerns_resolved"},
     "apartment": {
         "kpi_apartments_dues", "kpi_receivables_total", "kpi_advance_credits",
-        "kpi_my_pending_dues", "kpi_my_overdue_dues", "kpi_receipts_month",
+        "kpi_my_pending_dues", "kpi_my_overdue_dues", "kpi_receipts_month", "kpi_my_receipts",
         "kpi_concerns_open", "kpi_concerns_not_closed", "kpi_gate_logs", "kpi_owner_member_since",
         "kpi_events_tickets",
     },
@@ -426,6 +426,7 @@ def register_card_catalogue_callbacks(app):
                     # Same SQL as the card (one source of truth): a hand-copied twin of it here is what let the owner
                     # portal keep counting disputed bills as overdue after the admin card stopped.
                     "kpi_my_overdue_dues": (KPI_CARDS["kpi_my_overdue_dues"]["query"], (sid, apt_id)),
+                    "kpi_my_receipts": (KPI_CARDS["kpi_my_receipts"]["query"], (sid, apt_id)),
                     "kpi_receipts_month": (
                         ("SELECT COALESCE(SUM(amount),0)::NUMERIC AS v FROM receipts "
                         "WHERE entity_id=%s AND role='apartment' AND status='confirmed' "
