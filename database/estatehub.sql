@@ -5208,9 +5208,11 @@ DECLARE
     v_row_prin     NUMERIC(15,2);
     v_pay_int      NUMERIC(15,2);
     v_pay_prin     NUMERIC(15,2);
+    v_sdr_acc_id   INT;
+    v_journal_id   INT;
 BEGIN
     FOR credit_rec IN
-        SELECT id, amount, paid_amount
+        SELECT id, society_id, acc_id, amount, paid_amount
         FROM receivables
         WHERE entity_id = p_entity_id AND role = p_role AND status = 'credit'
           AND amount > paid_amount
@@ -5249,6 +5251,30 @@ BEGIN
                      status        = CASE WHEN due_rec.paid_amount + v_take >= due_rec.amount
                                           THEN 'paid' ELSE 'partial' END
                  WHERE id = due_rec.id;
+
+            -- The overpayment was banked as maintenance INCOME (see fn_pay_apartment_dues_fifo) and this bill was
+            -- accrued as income too, so using the advance would count the money twice and leave Sundry Debtors
+            -- higher than what the member owes. Reverse the first recognition: Dr that income account, Cr Sundry
+            -- Debtors. Same control account and 'journal' mode as fn_post_receivable_accrual.
+            SELECT id INTO v_sdr_acc_id FROM accounts
+             WHERE society_id = credit_rec.society_id AND name ILIKE 'Sundry Debtors' LIMIT 1;
+            IF v_sdr_acc_id IS NOT NULL AND credit_rec.acc_id IS NOT NULL THEN
+                v_journal_id := NEXTVAL('seq_transaction_number');
+                INSERT INTO transactions(
+                    society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
+                    amount, mode, status, created_by, created_at, source_table, source_id, journal_id
+                ) VALUES (
+                    credit_rec.society_id, 'Dr', CURRENT_DATE, credit_rec.acc_id, p_entity_id, p_role,
+                    'Advance credit applied to bill', v_take, 'journal', 'paid', NULL, NOW(),
+                    'receivables', due_rec.id, v_journal_id);
+                INSERT INTO transactions(
+                    society_id, entry_side, trx_date, acc_id, entity_id, role, acc_particulars,
+                    amount, mode, status, created_by, created_at, source_table, source_id, journal_id
+                ) VALUES (
+                    credit_rec.society_id, 'Cr', CURRENT_DATE, v_sdr_acc_id, p_entity_id, p_role,
+                    'Advance credit applied to bill', v_take, 'journal', 'paid', NULL, NOW(),
+                    'receivables', due_rec.id, v_journal_id);
+            END IF;
 
             v_credit_left := v_credit_left - v_take;
         END LOOP;

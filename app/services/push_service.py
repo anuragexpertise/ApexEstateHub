@@ -861,6 +861,23 @@ def notify_dues_overdue(user_id, amount):
     return send_push_notification(user_id, title, body, url="/dashboard/owner-receivables")
 
 
+def notify_bill_issued(user_id, months, total, first_due=None, period_label=None):
+    """Tell a resident their new maintenance bill is ready (sent by the nightly billing cron, scripts/run_job.py billing).
+
+    `months` is how many billing months were just raised for their flat, `total` what is still unpaid on them,
+    `first_due` the earliest due date and `period_label` the month for a single-month bill ('Dec 2026')."""
+    if not user_id:
+        return False, "No user_id"
+    due = f" Due by {first_due:%d %b %Y}." if hasattr(first_due, "strftime") else ""
+    if months == 1:
+        title = "🧾 New Maintenance Bill"
+        body = f"Your bill{' for ' + period_label if period_label else ''} is ready: ₹{money(total):,.2f}.{due}"
+    else:
+        title = "🧾 New Maintenance Bills"
+        body = f"{months} new bills are ready, ₹{money(total):,.2f} in all.{due}"
+    return send_push_notification(user_id, title, body.strip(), url="/dashboard/owner-receivables")
+
+
 def notify_channel_created(society_id, channel_name, channel_type, apartment_id=None):
     """Notify relevant users when a new alert channel is created.
     School Bus: notify all apartment owners.

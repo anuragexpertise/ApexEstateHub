@@ -52,6 +52,10 @@ def conn():
     if not cur.fetchone()[0]:
         c.close()
         pytest.skip("estatehub.sql with document_resolution_links is not installed in this database")
+    cur.execute("SELECT 1 FROM society_signing_keys WHERE society_id=%s AND purpose='SIGNING_AGREEMENT' LIMIT 1", (SOC,))
+    if not cur.fetchone() or not os.getenv("SECRET_VAULT_KEY"):
+        c.close()
+        pytest.skip("needs SECRET_VAULT_KEY (the one society 1 was seeded with) and its SIGNING_AGREEMENT key")
     cur.execute("SET CONSTRAINTS ALL IMMEDIATE")
     yield c
     c.rollback()

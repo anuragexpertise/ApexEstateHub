@@ -1740,6 +1740,16 @@ def register_drilldown_callbacks(app):
                 )
                 hide_kpis = True
 
+            # ── Maintenance invoice / demand letter (from a bill in Bills Due) ───
+            elif action in ("print_invoice", "print_demand"):
+                _inv = action == "print_invoice"
+                store = nav_state.navigate_to(
+                    store, "form_invoice_print" if _inv else "form_demand_print",
+                    "Invoice" if _inv else "Demand Letter",
+                    prefill={"receivable_id": pk}, entity_pk=pk,
+                )
+                hide_kpis = True
+
             # ── NOC Issue (apartment profile — admin only) ────────────────────────
             elif action == "issue_noc":
                 noc      = loaders.check_noc_eligibility(int(pk))
@@ -4082,6 +4092,19 @@ def _render_card(
                 ) or {}
             society = loaders.load_profile("society", sid_val, None) or {} if sid_val else {}
             return renderers.render_receipt_card(receipt=receipt, society=society)
+
+        # ── Maintenance invoice / demand letter — own flat only for owners ──
+        if card_id in ("form_invoice_print", "form_demand_print"):
+            from app.services import bill_documents as bd
+            rid, sid_val = prefill.get("receivable_id") or prefill.get("id"), filters.get("society_id")
+            if not (rid and sid_val):
+                return html.Div("Bill not found.", style={"color": "#de5c52", "padding": "20px"})
+            apt_id = bd.bill_apartment_id(db, sid_val, rid)
+            role = get_current_user_role()
+            if not apt_id or role in ("vendor", "security") or (
+                    role == "apartment" and (card_id == "form_demand_print" or apt_id != get_current_linked_id())):
+                return html.Div("You can only open your own bills.", style={"color": "#de5c52", "padding": "20px"})
+            return renderers.render_bill_document_card(card_id, db, sid_val, rid, apt_id)
 
         # ── Expense Print — formatted expense + Print/Save/Email (bypasses schema-driven form) ──
         if card_id == "form_expense_print":

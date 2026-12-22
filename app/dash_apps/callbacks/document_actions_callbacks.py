@@ -24,6 +24,8 @@ from app.services import document_delivery as dd
 # prefix -> options of document_actions.register_document_actions()
 DOCUMENT_KINDS: dict[str, dict] = {
     "receipt":      {"stamp": True},
+    "invoice":      {},
+    "demand":       {},
     "expense":      {"stamp": True},
     "noc":          {"stamp": True, "text_input_id": "noc-textarea"},
     "agreement":    {"stamp": True, "text_input_id": "agreement-textarea", "during_setup": True},

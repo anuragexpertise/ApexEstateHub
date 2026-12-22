@@ -8163,6 +8163,38 @@ def render_agreement_card(society: dict, agreement_record: dict) -> html.Div:
 # RECEIPT CARD — formatted receipt preview + Print/Save/Email
 # ════════════════════════════════════════════════════════════════════════════
 
+def render_bill_document_card(card_id: str, db_, society_id, receivable_id, apartment_id) -> html.Div:
+    """Invoice (one bill) or demand letter (all open bills of the flat) with Print / Save as PDF / Email."""
+    from app.dash_apps.callbacks.document_actions import document_actions
+    from app.dash_apps.callbacks.print_letterhead import get_letterhead_assets
+    from app.services import bill_documents as bd
+    from app.utils import today_ist
+
+    soc = bd._society(db_, society_id)
+    letterhead = get_letterhead_assets(soc, society_id)
+    if card_id == "form_invoice_print":
+        inv = bd.load_invoice(db_, society_id, receivable_id)
+        if not inv:
+            return html.Div("Bill not found.", style={"color": "#de5c52", "padding": "20px"})
+        auth = ""
+        try:
+            auth = (db_._execute("SELECT fn_gst_exemption_authority(%s) AS a", (society_id,), fetch_one=True) or {}).get("a") or ""
+        except Exception as e:  # noqa: BLE001
+            print(f"⚠️  GST authority lookup failed: {e}")
+        spec, prefix, label = bd.invoice_spec(inv, letterhead, auth), "invoice", "Email Invoice"
+    else:
+        dem = bd.load_demand(db_, society_id, apartment_id)
+        if not dem or not dem["items"]:
+            return html.Div("No dues are outstanding for this flat.", style={"padding": "20px"})
+        spec, prefix, label = bd.demand_spec(dem, letterhead, today_ist()), "demand", "Email Demand Letter"
+    doc_store, doc_buttons = document_actions(prefix, spec, email_label=label)
+    return dbc.Card(dbc.CardBody([
+        doc_store, html.H5(spec["title"], className="mb-3"),
+        *[html.Div(b.get("text", ""), className="mb-2") for b in spec["blocks"] if b["k"] == "text"],
+        html.Div("Use the buttons to print, save as PDF or e-mail this document.", className="text-muted mb-3"),
+        doc_buttons]), className="shadow-sm")
+
+
 def render_receipt_card(receipt: dict, society: dict) -> html.Div:
     """
     Read-only formatted receipt + Print / Save as PDF / Email buttons. The document is a

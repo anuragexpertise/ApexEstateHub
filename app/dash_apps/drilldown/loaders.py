@@ -1060,17 +1060,56 @@ def get_member_ledger(
     shape as a "Flat 101 Debtors Account" ledger, without a per-member
     accounts.id row.
 
+    Opening dues: a bill that was brought in from before EstateHub (Annex C arrears at onboarding, history imports) has
+    no accrual journal, so its Dr is not among the transactions. One synthetic Dr line, "Opening dues brought
+    forward", stands in for it: per bill, amount minus the Dr already posted for that bill, so the closing
+    balance equals the Pending Dues card (Σ amount − paid_amount of the open bills). It is dated the day of the
+    member's first ledger entry or their oldest such bill, whichever is earlier, and carries id 0.
+
     Returns (rows, total_count, error). Each row: trx_date, acc_particulars,
     entry_side ('Dr'/'Cr'), amount, mode, running_balance, breakdown.
     """
     try:
         offset = (page - 1) * page_size
-        params = [society_id, entity_id, role]
+        params = [society_id, entity_id, role, society_id, entity_id, role, society_id, entity_id, role]
         
         # We use a CTE to calculate the running balance and component breakdown over the 
         # *entire* history, so that paginating/filtering doesn't break the balance.
         query = """
-            WITH ledger AS (
+            WITH src AS (
+                SELECT t.id, t.trx_date, t.acc_particulars, t.entry_side, t.amount, t.mode, t.journal_id
+                FROM transactions t
+                JOIN accounts a ON a.id = t.acc_id AND a.society_id = t.society_id
+                WHERE t.society_id = %s
+                  AND t.entity_id = %s
+                  AND t.role = %s
+                  AND a.name ILIKE '%%Sundry Debtors%%'
+                UNION ALL
+                SELECT 0, LEAST(o.first_bill,
+                                COALESCE((SELECT MIN(t3.trx_date) FROM transactions t3
+                                          JOIN accounts a3 ON a3.id = t3.acc_id AND a3.society_id = t3.society_id
+                                          WHERE t3.society_id = %s AND t3.entity_id = %s AND t3.role = %s
+                                            AND a3.name ILIKE '%%Sundry Debtors%%'), o.first_bill)),
+                       'Opening dues brought forward', 'Dr', o.gap, 'opening', NULL::int
+                FROM (
+                    SELECT MIN(g.period_month) AS first_bill, SUM(g.gap) AS gap
+                    FROM (
+                        SELECT r.period_month,
+                               GREATEST(r.amount - COALESCE((
+                                   SELECT SUM(t4.amount) FROM transactions t4
+                                   JOIN accounts a4 ON a4.id = t4.acc_id AND a4.society_id = t4.society_id
+                                   WHERE t4.society_id = r.society_id AND t4.source_table = 'receivables'
+                                     AND t4.source_id = r.id AND t4.entry_side = 'Dr'
+                                     AND a4.name ILIKE '%%Sundry Debtors%%'), 0), 0) AS gap
+                        FROM receivables r
+                        WHERE r.society_id = %s AND r.entity_id = %s AND r.role = %s
+                          AND r.status NOT IN ('cancelled', 'rejected', 'credit')
+                    ) g
+                    WHERE g.gap > 0
+                ) o
+                WHERE o.gap > 0
+            ),
+            ledger AS (
                 SELECT t.id, t.trx_date, t.acc_particulars, t.entry_side, t.amount,
                        t.mode,
                        SUM(CASE WHEN t.entry_side = 'Dr' THEN t.amount ELSE -t.amount END)
@@ -1083,12 +1122,7 @@ def get_member_ledger(
                            WHERE t2.journal_id = t.journal_id
                              AND t2.id != t.id
                        ) AS breakdown
-                FROM transactions t
-                JOIN accounts a ON a.id = t.acc_id AND a.society_id = t.society_id
-                WHERE t.society_id = %s
-                  AND t.entity_id = %s
-                  AND t.role = %s
-                  AND a.name ILIKE '%%Sundry Debtors%%'
+                FROM src t
             )
             SELECT *, count(*) OVER() AS total_count
             FROM ledger

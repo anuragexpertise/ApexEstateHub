@@ -100,6 +100,70 @@ def job_billing(db=None) -> dict:
     return detail
 
 
+# Bills that are not new to the owner: brought forward from before EstateHub, or the marker row that records an advance.
+_NOT_A_NEW_BILL = ("r.description NOT ILIKE 'Opening dues%%' AND r.description NOT ILIKE 'Arrears brought forward%%' "
+                   "AND r.description NOT ILIKE 'Advance Credit%%'")
+
+
+def _notify_new_bills(d, notify=None) -> dict:
+    """Push one "your bill is ready" message per resident for the bills raised since the last time this ran.
+
+    Which bills are new is a watermark, not a flag on the bill: each run stores the database time it looked up to
+    ('notified_through') in its job_runs.detail, and the next run starts from the latest one stored. A bill the web app
+    raised on an admin screen load during the day is therefore announced too, and none is announced twice. If this step
+    fails nothing is stored, so the next run covers the gap. It never raises: billing is the job, the message is the extra."""
+    out = {"notified_owners": 0, "notify_failed": 0}
+    try:
+        if notify is None:
+            from app.services.push_service import notify_bill_issued as notify
+        through = d._execute("SELECT NOW()::timestamp AS t", fetch_one=True)["t"]
+        prev = d._execute("SELECT detail->>'notified_through' AS t FROM job_runs "
+                          "WHERE job_name = 'billing' AND detail->>'notified_through' IS NOT NULL ORDER BY id DESC LIMIT 1",
+                          fetch_one=True)
+        since = (prev or {}).get("t")
+        if not since:                       # first ever run: announce the last day's bills, never the whole back-catalogue
+            since = d._execute("SELECT (NOW() - INTERVAL '1 day')::timestamp AS t", fetch_one=True)["t"]
+        rows = d._execute(
+            "SELECT u.id AS user_id, n.months, n.total, n.first_due, n.period_month "
+            "FROM (SELECT r.society_id, r.entity_id AS apt_id, COUNT(DISTINCT r.period_month) AS months, "
+            "             SUM(r.amount - r.paid_amount) AS total, MIN(r.due_date) AS first_due, MIN(r.period_month) AS period_month "
+            "        FROM receivables r "
+            "       WHERE r.role = 'apartment' AND r.status IN ('pending', 'partial') AND r.amount > r.paid_amount "
+            "         AND r.created_at >= %s AND r.created_at < %s AND " + _NOT_A_NEW_BILL + " "
+            "       GROUP BY r.society_id, r.entity_id) n "
+            "JOIN users u ON u.role = 'apartment' AND u.linked_id = n.apt_id AND u.society_id = n.society_id AND u.active "
+            "ORDER BY u.id",
+            (since, through), fetch_all=True) or []
+        for r in rows:
+            try:
+                label = r["period_month"].strftime("%b %Y") if r.get("period_month") else None
+                notify(r["user_id"], int(r["months"]), r["total"], r.get("first_due"), label)
+                out["notified_owners"] += 1
+            except Exception:                                      # noqa: BLE001 - one resident's failure must not stop the rest
+                log.exception("bill-ready message to user %s failed", r.get("user_id"))
+                out["notify_failed"] += 1
+        out["notified_through"] = str(through)
+    except Exception as e:                                         # noqa: BLE001 - reported in the run detail, billing stands
+        log.exception("bill-ready messages failed")
+        out["notify_error"] = str(e)[:300]
+    return out
+
+
+def job_billing_cycle(db=None, notify=None) -> dict:
+    """The 02:00 IST billing run: raise the bills, accrue interest, then tell residents about their new bills.
+    Notifying happens even when one society failed to bill, so one bad society cannot silence the others."""
+    d = _db(db)
+    failure = None
+    try:
+        detail = job_billing(d)
+    except JobFailed as e:
+        failure, detail = e, dict(e.detail or {})
+    detail.update(_notify_new_bills(d, notify))
+    if failure:
+        raise JobFailed(str(failure), detail)
+    return detail
+
+
 # How long each job may go without a finished, successful run before the watchdog complains. Daily jobs get a little over a
 # day (a late scheduler start is not an outage); hourly jobs get a little over two hours.
 MAX_AGE_HOURS = {"anchors": 26, "patrol": 2.5, "ratification": 26, "expiry": 26, "compliance": 26, "billing": 26}
@@ -140,7 +204,7 @@ def check_restricted_login(db=None) -> str | None:
 
 
 JOBS = {"anchors": job_anchors, "patrol": job_patrol, "ratification": job_ratification, "expiry": job_expiry, "compliance": job_compliance,
-        "billing": job_billing, "watchdog": job_watchdog}
+        "billing": job_billing_cycle, "watchdog": job_watchdog}
 
 
 class JobFailed(RuntimeError):

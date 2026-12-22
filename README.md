@@ -49,6 +49,21 @@ immediately:** the Aiven database password, `SECRET_KEY`, `JWT_SECRET_KEY`,
 and set them in `.env` (git-ignored) / your Render environment, never in
 source code. Treat any value that appears in `git log -p` as compromised.
 
+## Recent Changes — 22 Dec 2026: bills, passbook, notices
+
+| Change | Files | Description |
+|---|---|---|
+| **Opening arrears in the owner passbook** | `app/dash_apps/drilldown/loaders.py` (`get_member_ledger`) | Bills brought in from before EstateHub (Annex C arrears) have no accrual journal, so the passbook used to end below the Pending Dues card. Any bill whose posted Dr is short of its amount now adds one line, **"Opening dues brought forward"**, so the passbook closes at what the owner owes. Advance-credit markers (`status='credit'`) are not counted. |
+| **"Your bill is ready" push** | `app/services/job_runner.py` (`job_billing_cycle`), `push_service.notify_bill_issued` | The daily `billing` Render cron (`30 20 * * *` UTC = 02:00 IST) raises bills and then tells each owner once (push, with an in-app notification as the fallback): *"Your bill for Dec 2026 is ready: ₹3,600.00. Due by 05 Dec 2026."* A watermark (`notified_through`) in `job_runs.detail` means a re-run never repeats a message. A failure in the notice step is reported in the job detail and never fails billing. To change the hour, edit the cron in `render.yaml` (UTC); billing and the notice move together. |
+| **Maintenance invoice and demand letter** | `app/services/bill_documents.py`, `renderers.render_bill_document_card`, `profile_actions.py` (`receivables`) | Open a bill in **Bills Due**: **Invoice** (one bill: id `#<id>-YYYYMM-<Flat>`, period, bill date, due date, flat, owner, society GSTIN, lines, GST, interest, previous arrears, total payable) and **Demand Letter** (admin and accountant: every open bill of the flat in one table, plus the payment notice). Both are on the society letterhead with **Print / Save as PDF / Email** through the signed document framework (`document_spec.py`). Owners can open only their own flat's invoice. Read-only; nothing is posted. |
+| **Advance credit now relieves Sundry Debtors** | `database/estatehub.sql` (`fn_apply_advance_credit`) | Using an advance credit against a bill reduced the receivable but posted nothing, so the ledger showed more owed than the bill list (the money had been booked as income twice). It now posts Dr the income account / Cr Sundry Debtors (`journal` mode) for each amount applied. **Existing databases:** the fix applies to advances used from now on; earlier ones stay as posted and need a correcting journal from the Treasurer. |
+
+**Demand-letter settings.** The letter asks the owner to pay within **7 days** (`DEFAULT_PAY_WITHIN_DAYS` in `app/services/bill_documents.py`; `demand_spec(..., pay_within_days=N)` overrides it per call). It is not yet a society setting. The wording says action may follow *"as the UP Apartment Owners Act 2010, the bye-laws and General Body resolutions allow"*, and that facilities may be discontinued only *"after the notice and approvals the law prescribes"* (s.22: more than 6 months' default, 7 days' notice, General Body resolution). It is a draft: have the society's advocate approve it before first use.
+
+**Test notes.** `test_document_resolution_link_live.py` and a few other signing tests need `SECRET_VAULT_KEY` (the key society 1 was seeded with); without it they now skip instead of failing.
+
+---
+
 ## Recent Changes — 20 Nov 2026
 
 | Change | Files | Description |
@@ -438,7 +453,7 @@ Status marks: ✅ built, 🟡 partly built, ⬜ planned (Gold-Standard Plan v3, 
 
 **Registers added in Phase 2.** *Rule-application register*: each posting is linked to the rule key, layer, decision, resolution, advocate-opinion reference and effective dates it was made under (append-only; CSV export on the Governance tab; expense verification writes to it today, other postings to follow). *Ratification register*: spend before approval, emergency spend, arrears write-off and interest waiver stand for 90 days; if rejected or the date passes, their postings are reversed through `fn_post_reversal_journal` and the item shows as reversed (the `ratification` job does the expiry). *Statute catalogue*: a row is marked verified only by the Treasurer or an Auditor, with the source link, notification number, date and an opinion reference; editing a verified row sends it back to unverified, and unverified rows are labelled and carry no link. *Undivided interest*: flats' shares are worked out from area after enrolment unless the Declaration's own figures were typed (those are never overwritten).
 
-**Scheduled jobs.** `python scripts/run_job.py anchors|patrol|ratification` writes a `job_runs` row and alerts the platform masters on failure. Add `watchdog` (hourly), which alerts the masters when a job has not run on time. The jobs refuse to run as the database owner. The host's scheduler must be configured to call them: schedule, login and how to read the log are in `docs/SCHEDULER.md` (plan task 1.4).
+**Scheduled jobs.** `python scripts/run_job.py anchors|patrol|ratification` writes a `job_runs` row and alerts the platform masters on failure. Add `billing` (daily 02:00 IST: raises the month's bills, then sends the bill-ready push) and `watchdog` (hourly), which alerts the masters when a job has not run on time. The jobs refuse to run as the database owner. The host's scheduler must be configured to call them: schedule, login and how to read the log are in `docs/SCHEDULER.md` (plan task 1.4).
 
 ### Gaps we are open about
 
@@ -561,7 +576,7 @@ Each society gets its own fully isolated data silo scoped by `society_id`. A **M
 | **Auth** | Password · PIN · Pattern · server-side Flask-Login session · JWT access/refresh tokens · lockout and password policy · first-login password change · step-up password for sensitive acts |
 | **Authorization** | Coarse `users.role` portal gate (`security/roles.py`) **plus** society-scoped RBAC (`user_role_assignments` → `role_permissions`) and the pure capability engine (`security/authorization.py`); `@require_session` on every Dash callback |
 | **Navigation** | Zero-reload SPA — KPI → List → Profile → Form drill-down, with a back stack and default profile per portal |
-| **Financials** | Cashbook · Receipts · Expenses · Receivables · Payables · FIFO and selective Pay Dues · interest · reversals · FY close and irreversible FY lock · bank reconciliation |
+| **Financials** | Cashbook · Receipts · Expenses · Receivables · Payables · FIFO and selective Pay Dues · interest · reversals · FY close and irreversible FY lock · bank reconciliation · automatic monthly billing with a bill-ready push · invoice and demand-letter PDF / e-mail |
 | **Statutory engine** | UP AOA 2010 / Model Bye-Laws 2011 as dated data (`regime_rule_parameters`, scheme packs in `schemes/*.toml`) · bye-laws 7/39/49 · undivided interest · s.22 service cut-off checks · cash limits · owner loans · statutory calendar · funds schedule |
 | **Tax** | Effective-dated TDS sections/rates with PAN handling · GST rates by billing month · classified s.2(6) turnover worksheet with a three-state gate · RCM · ITC reversal (Rule 42) · CA confirmation of rates |
 | **Governance** | Meetings · attendance and vote registers · resolution tally and passing · committee offices · polls (secret ballot, frozen eligibility) · ratification register · adviser decisions sealed by two office-bearers |
@@ -807,6 +822,7 @@ Self-service for residents, scoped to `[society_id, apartment_id]`.
 **Tabs:** Dashboard · Members · Financials · Channels · Bills Paid · Events · Concerns · Polls · Settings
 
 - Own dues, charges, payment history and receipts; own gate-pass QR and visitor pre-registration.
+- Ledger passbook that includes opening arrears, a push when each month's bill is raised, and a printable / PDF / e-mailable **invoice** for any bill (previous arrears, interest and GST shown).
 - Raise and track concerns, vote in polls (owner logins only), read notices and events.
 - Household logins: an owner can add family, tenant and visitor; a family member or tenant can add visitors only.
 - Office-bearers (President, Secretary, Treasurer, committee) use this same portal with extra

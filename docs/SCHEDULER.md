@@ -9,7 +9,7 @@ A failure alerts every platform master by push and the process exits 1, so Rende
 | `patrol` | hourly `5 * * * *` | :35 | Marks missed patrol scans and assigns new patrols. |
 | `ratification` | daily `30 21 * * *` | 03:00 | Expires overdue ratifications and ratification items. |
 | `expiry` | daily `45 21 * * *` | 03:15 | Ends adviser appointments past their term and expires stale eSign requests. |
-| `billing` | daily `30 20 * * *` | 02:00 | Runs `fn_auto_generate_receivables` and `fn_apply_receivable_interest` for every active society, so owners' bills exist on the 1st without anyone opening a screen. Idempotent. |
+| `billing` | daily `30 20 * * *` | 02:00 | Runs `fn_auto_generate_receivables` and `fn_apply_receivable_interest` for every active society, so owners' bills exist on the 1st without anyone opening a screen. Idempotent. Then sends each resident one "your bill is ready" push (and in-app notification) for the bills raised since the previous run, including any the web app raised during the day. The run stores `notified_through` in `job_runs.detail`; the next run starts from it, so nobody is told twice, and a failed step is covered by the next run. A failed message never fails billing (see `notify_failed` / `notify_error` in the detail). |
 | `compliance` | daily `50 21 * * *` | 03:20 | Warns the committee: dated obligations from `society_obligations` (30 days, 7 days, overdue; ENIP P2.3), complaints past or near their response window (P3.2) and breaches past the 72-hour Board intimation SLA (P2.2). Each warning is written once. |
 | `watchdog` | hourly `35 * * * *` | :05 | Alerts the masters when `anchors`, `ratification`, `expiry` or `compliance` has no successful run in 26 hours, or `patrol` none in 2.5 hours. This is what catches a scheduler that never fired, which leaves no failed row. |
 
@@ -34,7 +34,7 @@ still start in each web worker; their writes are claimed atomically so a second 
    | `DATABASE_URL` | Aiven connection string for the **restricted** login `estatehub_login`, not `avnadmin` and not the owner |
    | `PGSSLMODE` | `require` (or `verify-full` with `PGSSLROOTCERT` pointing at the Aiven CA) |
    | `SECRET_VAULT_KEY` | Same value as the web service (signs the anchors) |
-   | `VAPID_PUBLIC`, `VAPID_PRIVATE`, `VAPID_EMAIL` | Same as the web service (used for the failure alert) |
+   | `VAPID_PUBLIC`, `VAPID_PRIVATE`, `VAPID_EMAIL` | Same as the web service (used for the failure alert and the "bill is ready" push; without them residents still get the in-app notification) |
    | `FLASK_CONFIG` | `production` |
    | `DB_POOL_MIN` / `DB_POOL_MAX` | `1` / `2`. A job needs one connection; the default pool opens 4 on start, and six crons overlap around 21:30 to 21:50 UTC |
 

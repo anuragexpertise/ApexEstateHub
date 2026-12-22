@@ -283,6 +283,24 @@ PROFILE_ACTIONS: dict[str, list[dict]] = {
             "roles": ["admin"],          # admin-only; enforced in renderers.py
         },
         {
+            "label": "Invoice",
+            "action_id": "print_invoice",
+            "target_card": "form_invoice_print",
+            "icon": "fa-file-invoice",
+            "color": "secondary",
+            "condition": {"field": "role", "equals": "apartment"},
+            # no "roles": an owner prints their own flat's bill (guarded in drilldown_callbacks), staff print any.
+        },
+        {
+            "label": "Demand Letter",
+            "action_id": "print_demand",
+            "target_card": "form_demand_print",
+            "icon": "fa-file-contract",
+            "color": "secondary",
+            "condition": {"field": "role", "equals": "apartment"},
+            "roles": ["admin", "accountant"],
+        },
+        {
             "label": "Pay Due",
             "action_id": "pay_due_receivable",
             "target_card": "form_pay_dues_new",
