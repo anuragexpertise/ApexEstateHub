@@ -1,0 +1,10 @@
+{
+  "name": "estatehub-cron",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  // UTC. Minute 30 is on the IST hour; the 02:00 IST run also does the daily jobs.
+  "triggers": { "crons": ["30 * * * *"] },
+  "vars": { "APP_URL": "https://REPLACE-ME.onrender.com" },
+  "observability": { "enabled": true }
+  // Secret, set once: npx wrangler secret put CRON_SECRET
+}

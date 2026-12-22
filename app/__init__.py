@@ -458,6 +458,9 @@ def create_app(config_name: str | None = None) -> Flask:
         app.register_blueprint(concern_resolution_bp)
         from app.routes.attendance_routes import attendance_bp
         app.register_blueprint(attendance_bp)
+        from app.routes.cron_routes import cron_bp
+        app.register_blueprint(cron_bp)
+        csrf.exempt(cron_bp)          # no cookies: the Bearer CRON_SECRET is the check
         log.info("Blueprints registered ✓")
     except Exception as exc:  # noqa: BLE001
         log.warning("Blueprint registration partial: %s", exc)

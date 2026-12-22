@@ -1,11 +1,15 @@
 services:
   - type: web
-    name: estatehub
-    runtime: docker
+    name: EstateHub
+    runtime: python
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "python -m app.services.object_store restore && gunicorn wsgi:server --workers ${WEB_CONCURRENCY:-1} --threads 8 --timeout 120 --bind 0.0.0.0:$PORT"
     plan: starter
     healthCheckPath: /healthz
-    region: frankfurt
+    region: singapore
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
       - key: WEB_CONCURRENCY
         value: "1"   # 512 MB instance
       - key: FLASK_CONFIG
@@ -16,9 +20,9 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: SECRET_KEY
-        generateValue: true
+        sync: false   # keep the existing value; a new one signs everyone out
       - key: JWT_SECRET_KEY
-        generateValue: true
+        sync: false   # keep the existing value; a new one signs everyone out
       # SECRET_VAULT_KEY wraps each society's signing keys at rest
       # (app/services/secret_vault.py). Operator-provided; must match the key
       # the database was seeded with.
@@ -63,7 +67,7 @@ services:
       # Comma-separated allowed cross-origin sites. Leave empty for same-origin only.
       - key: CORS_ORIGINS
         sync: false
-      # Worst-case DB connections = workers x DB_POOL_MAX (1 x 8 here) plus the cron jobs.
+      # Worst-case DB connections = workers x DB_POOL_MAX (1 x 8 here) plus 2 for the job run.
       # Keep that below the Aiven plan's connection limit.
       - key: DB_POOL_MIN
         value: "1"
@@ -77,21 +81,8 @@ services:
         sync: false
       - key: R2_SECRET_ACCESS_KEY
         sync: false
-
-  # ── Scheduled jobs (docs/SCHEDULER.md) ────────────────────────────────
-  # One Render Cron Job per job, so a job never runs inside (or doubles up
-  # across) the web workers. Schedules are UTC. All read the env group
-  # "estatehub-jobs", which you create once in the Render dashboard
-  # (Environment > Env Groups) with: DATABASE_URL (the restricted
-  # estatehub_login, NOT the owner), SECRET_VAULT_KEY, VAPID_PUBLIC,
-  # VAPID_PRIVATE, VAPID_EMAIL, PGSSLMODE=require, FLASK_CONFIG=production,
-  # DB_POOL_MIN=1, DB_POOL_MAX=2 (a job needs one connection; the default pool opens 4).
-  - type: cron
-    name: estatehub-job-tick
-    runtime: docker
-    plan: starter
-    region: frankfurt
-    schedule: "30 * * * *"        # hourly on the IST hour; the 02:00 IST run also does the daily jobs
-    dockerCommand: "python scripts/run_job.py tick"
-    envVars:
-      - fromGroup: estatehub-jobs
+      # Scheduled jobs: Cloudflare calls POST /internal/cron/tick (cloudflare/cron-worker).
+      - key: CRON_SECRET
+        sync: false
+      - key: JOB_DATABASE_URL   # restricted estatehub_login, NOT the owner (docs/SCHEDULER.md)
+        sync: false

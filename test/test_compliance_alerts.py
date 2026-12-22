@@ -89,5 +89,5 @@ def test_compliance_job_is_registered_scheduled_and_watched():
     import pathlib
     root = pathlib.Path(__file__).resolve().parents[1]
     from scripts.run_job import DAILY
-    assert "compliance" in DAILY and 'run_job.py tick"' in (root / "render.yaml").read_text()
+    assert "compliance" in DAILY and "/internal/cron/tick" in (root / "cloudflare" / "cron-worker" / "src" / "index.js").read_text()
     assert "`compliance`" in (root / "docs" / "SCHEDULER.md").read_text()

@@ -1,6 +1,9 @@
 # Scheduled jobs (Render Cron Jobs + Aiven PostgreSQL)
 
-**Current schedule:** one Render cron, `estatehub-job-tick`, runs `python scripts/run_job.py tick` hourly. It runs
+**Now triggered by Cloudflare** (see CLOUDFLARE_R2_SETUP.md): a Cron Trigger calls the web service, which runs the
+same `tick`. Render Cron Job instructions below are history.
+
+**Previous schedule:** one Render cron, `estatehub-job-tick`, runs `python scripts/run_job.py tick` hourly. It runs
 `patrol` and `watchdog` every hour, and `billing`, `anchors`, `ratification`, `expiry`, `compliance` at 02:00 IST.
 This replaces any per-job cron times described below; delete the seven old cron services in the Render dashboard.
 
