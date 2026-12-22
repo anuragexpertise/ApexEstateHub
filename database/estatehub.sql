@@ -4040,6 +4040,17 @@ CREATE TABLE patrol_scans (
     notes TEXT
 );
 
+-- Guard patrol assignments (scripts/patrol_cron.py). Declared here because the job login cannot create tables.
+CREATE TABLE patrol_tasks (
+    id SERIAL PRIMARY KEY,
+    society_id INTEGER REFERENCES societies(id),
+    security_user_id INTEGER REFERENCES users(id),
+    location_id INTEGER REFERENCES patrol_locations(id),
+    assigned_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW(),
+    expires_at TIMESTAMP WITHOUT TIME ZONE,
+    status VARCHAR(20) DEFAULT 'PENDING'
+);
+
 CREATE TABLE polls (
     id SERIAL PRIMARY KEY,
     society_id INT NOT NULL REFERENCES societies (id) ON DELETE CASCADE,

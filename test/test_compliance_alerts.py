@@ -88,5 +88,6 @@ def test_compliance_job_is_registered_scheduled_and_watched():
     assert jr.MAX_AGE_HOURS["compliance"] == 26
     import pathlib
     root = pathlib.Path(__file__).resolve().parents[1]
-    assert 'run_job.py compliance"' in (root / "render.yaml").read_text()
+    from scripts.run_job import DAILY
+    assert "compliance" in DAILY and 'run_job.py tick"' in (root / "render.yaml").read_text()
     assert "`compliance`" in (root / "docs" / "SCHEDULER.md").read_text()

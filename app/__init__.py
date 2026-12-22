@@ -3,6 +3,7 @@
 Flask + Dash application factory for EstateHub.
 """
 
+import posixpath
 import logging
 import os
 import uuid
@@ -304,6 +305,9 @@ def create_app(config_name: str | None = None) -> Flask:
     _ensure_asset_dirs(assets_path)
     from flask import send_from_directory
 
+    from app.services import object_store
+    object_store.init_app(app)
+
     @app.route("/assets/<path:filename>")
     @login_required
     def serve_asset(filename):
@@ -311,11 +315,16 @@ def create_app(config_name: str | None = None) -> Flask:
         # Assets live under app/assets/<society_id>/...; the first segment of
         # the *requested* path (not of the absolute filesystem path) is the
         # society id. default/... and other non-numeric folders are shared.
-        first_segment = filename.replace("\\", "/").lstrip("/").split("/", 1)[0]
+        # Resolve ".." BEFORE the society check: default/../1/x must be judged as 1/x.
+        filename = posixpath.normpath(filename.replace("\\", "/")).lstrip("/")
+        if filename == ".." or filename.startswith("../"):
+            abort(404)
+        first_segment = filename.split("/", 1)[0]
         if first_segment.isdigit():
             same_society = str(getattr(current_user, "society_id", None)) == str(int(first_segment))
             if not same_society and getattr(current_user, "role", None) != "master":
                 abort(403)
+        object_store.fetch(filename)
         return send_from_directory(str(assets_path), filename)
 
     @app.route("/print_doc/<doc_type>")

@@ -1,5 +1,9 @@
 # Scheduled jobs (Render Cron Jobs + Aiven PostgreSQL)
 
+**Current schedule:** one Render cron, `estatehub-job-tick`, runs `python scripts/run_job.py tick` hourly. It runs
+`patrol` and `watchdog` every hour, and `billing`, `anchors`, `ratification`, `expiry`, `compliance` at 02:00 IST.
+This replaces any per-job cron times described below; delete the seven old cron services in the Render dashboard.
+
 Seven jobs run by `python scripts/run_job.py <job>`. Each writes one row to `job_runs` (start, finish, `ok`/`failed`, detail, error).
 A failure alerts every platform master by push and the process exits 1, so Render marks the cron run as failed too.
 

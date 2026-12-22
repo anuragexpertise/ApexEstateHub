@@ -1,0 +1,6 @@
+# Local check of the production image. Put your settings in .env (never commit it).
+services:
+  web:
+    build: .
+    env_file: .env
+    ports: ["10000:10000"]

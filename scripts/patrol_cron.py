@@ -25,6 +25,10 @@ def _ist_naive_now():
     return now_ist().replace(tzinfo=None)
 
 def init_db():
+    # CREATE needs schema rights even with IF NOT EXISTS; the restricted job login has none.
+    row = db._execute("SELECT to_regclass('patrol_tasks') AS t", fetch_one=True)
+    if row and row["t"]:
+        return
     db._execute("""
         CREATE TABLE IF NOT EXISTS patrol_tasks (
             id SERIAL PRIMARY KEY,

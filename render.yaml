@@ -1,15 +1,13 @@
 services:
   - type: web
     name: estatehub
-    env: python
-    plan: standard
+    runtime: docker
+    plan: starter
     healthCheckPath: /healthz
     region: frankfurt
-    buildCommand: "pip install -r requirements.txt"
-    startCommand: "gunicorn wsgi:server --workers 2 --threads 8 --timeout 120 --bind 0.0.0.0:$PORT"
     envVars:
-      - key: PYTHON_VERSION
-        value: "3.12.8"   # matches CI (3.12)
+      - key: WEB_CONCURRENCY
+        value: "1"   # 512 MB instance
       - key: FLASK_CONFIG
         value: production
       # DATABASE_URL points at the Aiven database (external to Render).
@@ -65,10 +63,20 @@ services:
       # Comma-separated allowed cross-origin sites. Leave empty for same-origin only.
       - key: CORS_ORIGINS
         sync: false
-      # Worst-case DB connections = workers x DB_POOL_MAX (2 x 10 = 20 here).
+      # Worst-case DB connections = workers x DB_POOL_MAX (1 x 8 here) plus the cron jobs.
       # Keep that below the Aiven plan's connection limit.
+      - key: DB_POOL_MIN
+        value: "1"
       - key: DB_POOL_MAX
-        value: "10"
+        value: "8"   # Aiven Free allows 20 connections in total
+      - key: R2_ENDPOINT_URL
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
 
   # ── Scheduled jobs (docs/SCHEDULER.md) ────────────────────────────────
   # One Render Cron Job per job, so a job never runs inside (or doubles up
@@ -79,72 +87,11 @@ services:
   # VAPID_PRIVATE, VAPID_EMAIL, PGSSLMODE=require, FLASK_CONFIG=production,
   # DB_POOL_MIN=1, DB_POOL_MAX=2 (a job needs one connection; the default pool opens 4).
   - type: cron
-    name: estatehub-job-billing
-    env: python
+    name: estatehub-job-tick
+    runtime: docker
     plan: starter
     region: frankfurt
-    schedule: "30 20 * * *"        # daily 02:00 IST, before the ledger anchors; raises bills, then sends the "bill is ready" push
-    buildCommand: "pip install -r requirements.txt"
-    startCommand: "python scripts/run_job.py billing"
-    envVars:
-      - fromGroup: estatehub-jobs
-  - type: cron
-    name: estatehub-job-anchors
-    env: python
-    plan: starter
-    region: frankfurt
-    schedule: "0 21 * * *"        # daily 02:30 IST
-    buildCommand: "pip install -r requirements.txt"
-    startCommand: "python scripts/run_job.py anchors"
-    envVars:
-      - fromGroup: estatehub-jobs
-  - type: cron
-    name: estatehub-job-patrol
-    env: python
-    plan: starter
-    region: frankfurt
-    schedule: "5 * * * *"        # hourly
-    buildCommand: "pip install -r requirements.txt"
-    startCommand: "python scripts/run_job.py patrol"
-    envVars:
-      - fromGroup: estatehub-jobs
-  - type: cron
-    name: estatehub-job-ratification
-    env: python
-    plan: starter
-    region: frankfurt
-    schedule: "30 21 * * *"        # daily 03:00 IST
-    buildCommand: "pip install -r requirements.txt"
-    startCommand: "python scripts/run_job.py ratification"
-    envVars:
-      - fromGroup: estatehub-jobs
-  - type: cron
-    name: estatehub-job-expiry
-    env: python
-    plan: starter
-    region: frankfurt
-    schedule: "45 21 * * *"        # daily 03:15 IST
-    buildCommand: "pip install -r requirements.txt"
-    startCommand: "python scripts/run_job.py expiry"
-    envVars:
-      - fromGroup: estatehub-jobs
-  - type: cron
-    name: estatehub-job-compliance
-    env: python
-    plan: starter
-    region: frankfurt
-    schedule: "50 21 * * *"        # daily 03:20 IST
-    buildCommand: "pip install -r requirements.txt"
-    startCommand: "python scripts/run_job.py compliance"
-    envVars:
-      - fromGroup: estatehub-jobs
-  - type: cron
-    name: estatehub-job-watchdog
-    env: python
-    plan: starter
-    region: frankfurt
-    schedule: "35 * * * *"        # hourly
-    buildCommand: "pip install -r requirements.txt"
-    startCommand: "python scripts/run_job.py watchdog"
+    schedule: "30 * * * *"        # hourly on the IST hour; the 02:00 IST run also does the daily jobs
+    dockerCommand: "python scripts/run_job.py tick"
     envVars:
       - fromGroup: estatehub-jobs

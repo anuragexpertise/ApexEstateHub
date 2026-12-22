@@ -52,6 +52,7 @@ uharfbuzz==0.57.0   # shapes Hindi/Devanagari in server-side PDFs (app/services/
 
 # ── Production ────────────────────────────────────────────────────────────────
 gunicorn==26.2.0
+boto3==1.40.0   # object storage (Cloudflare R2), app/services/object_store.py
 
 # ── Dev / Test ────────────────────────────────────────────────────────────────
 pytest==9.1.1
