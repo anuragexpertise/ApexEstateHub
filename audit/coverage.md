@@ -36,7 +36,7 @@ Per-slice procedure: read coverage → list files → read in ranges → run gre
 | I1 | Journeys | services and pages for onboarding, billing/receipts, visitor approval, concerns, exports | None crashes, IST/FY boundary bugs, empty-state failures | complete | 4 | |
 | J1 | Synthesis | `audit/` | merge, dedupe, rank, verify citations, write the report | complete | 1 | audit/AUDIT_REPORT.md rewritten after re-verification; no patch files (fixes applied directly) |
 
-## Ground rules (from Audit.md)
+## Ground rules (from docs/Audit.md)
 
 1. Every finding needs `file:line` and a 1–5 line snippet copied from a command run in this session. No snippet, no finding.
 2. Verify, don't infer. README claims are hypotheses. Mark a control **Verified OK** only after reading the code.

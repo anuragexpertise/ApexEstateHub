@@ -133,3 +133,21 @@ def register_committee_callbacks(app):
         if not ok:
             return (_alert(msg, "warning"),) + (no_update,) * 4
         return _alert(msg, "success"), cp.committee_body(sid), cp.end_options(sid), None, ""
+
+    @app.callback(_TOAST, Input(f"{P}-g-save", "n_clicks"), State(f"{P}-g-name", "value"),
+                  State(f"{P}-g-email", "value"), State(f"{P}-g-phone", "value"), prevent_initial_call=True)
+    @require_session
+    def mc_grievance(n, name, email, phone):
+        if not n:
+            return no_update
+        c, err = _ctx()
+        if err:
+            return err
+        sid, uid = c
+        try:
+            ok, msg = cs.set_grievance_officer(uid, "admin", sid, name, email, phone)
+        except PermissionError as exc:
+            return _alert(str(exc), "danger")
+        except Exception as exc:  # noqa: BLE001
+            return _alert(f"Could not save: {exc}", "danger")
+        return _alert(msg, "success" if ok else "warning")

@@ -2,7 +2,7 @@
 ### The Complete Society Management Platform
 
 > **Multi-tenant · Role-aware · Real-time · Zero-reload**
-> Python 3.12 (CI; also run on 3.13) · Dash 2.14 + Flask 2.2 · PostgreSQL 16 · gunicorn · deployed on Render + Aiven PostgreSQL (see `render.yaml`, `docs/SCHEDULER.md`)
+> Python 3.12 (CI; also run on 3.13) · Dash 2.14 + Flask 2.2 · PostgreSQL 16 · gunicorn · deployed on Render + Aiven PostgreSQL, uploads in Cloudflare R2, scheduled jobs triggered by a Cloudflare Worker (see [Hosting](#hosting))
 
 > ⚖️ **Secretaries, auditors, CAs, tax officers:** start at [At a glance](#at-a-glance-for-secretaries-auditors-cas-and-tax-officers) — what is enforced, how to check it yourself, and what is *not* claimed. Detail: [Statutory Compliance & Audit Assurance](#statutory-compliance--audit-assurance).
 
@@ -30,6 +30,19 @@
 | `scripts/check_callback_guards.py` | ✅ 55 files |
 | `scripts/inventory_endpoints.py --check` | ✅ 351 endpoints, 126 unclassified legacy |
 | `scripts/build_scheme_sql.py --check` | ✅ scheme block is up to date |
+
+---
+
+## Hosting
+
+| Part | Runs on | Where it is set |
+|---|---|---|
+| Web app (gunicorn) | Render web service `EstateHub` | `render.yaml` |
+| Database | Aiven PostgreSQL | `DATABASE_URL` |
+| Uploaded files | Cloudflare R2 | `R2_*`, `app/services/object_store.py` |
+| Scheduled jobs | Cloudflare Worker `estatehub-cron` (Cron Trigger) | `cloudflare/cron-worker/` |
+
+Setup steps: [`docs/CLOUDFLARE_R2_SETUP.md`](docs/CLOUDFLARE_R2_SETUP.md).
 
 ---
 
@@ -92,7 +105,7 @@ python3 database/app_role.py --apply
 | Change | Files | Description |
 |---|---|---|
 | **Opening arrears in the owner passbook** | `app/dash_apps/drilldown/loaders.py` (`get_member_ledger`) | Bills brought in from before EstateHub (Annex C arrears) have no accrual journal, so the passbook used to end below the Pending Dues card. Any bill whose posted Dr is short of its amount now adds one line, **"Opening dues brought forward"**, so the passbook closes at what the owner owes. Advance-credit markers (`status='credit'`) are not counted. |
-| **"Your bill is ready" push** | `app/services/job_runner.py` (`job_billing_cycle`), `push_service.notify_bill_issued` | The daily `billing` Render cron (`30 20 * * *` UTC = 02:00 IST) raises bills and then tells each owner once (push, with an in-app notification as the fallback): *"Your bill for Dec 2026 is ready: ₹3,600.00. Due by 05 Dec 2026."* A watermark (`notified_through`) in `job_runs.detail` means a re-run never repeats a message. A failure in the notice step is reported in the job detail and never fails billing. To change the hour, edit the cron in `render.yaml` (UTC); billing and the notice move together. |
+| **"Your bill is ready" push** | `app/services/job_runner.py` (`job_billing_cycle`), `push_service.notify_bill_issued` | The daily `billing` job (in the 02:00 IST tick) raises bills and then tells each owner once (push, with an in-app notification as the fallback): *"Your bill for Dec 2026 is ready: ₹3,600.00. Due by 05 Dec 2026."* A watermark (`notified_through`) in `job_runs.detail` means a re-run never repeats a message. A failure in the notice step is reported in the job detail and never fails billing. To change the hour, edit the cron in `render.yaml` (UTC); billing and the notice move together. |
 | **Maintenance invoice and demand letter** | `app/services/bill_documents.py`, `renderers.render_bill_document_card`, `profile_actions.py` (`receivables`) | Open a bill in **Bills Due**: **Invoice** (one bill: id `#<id>-YYYYMM-<Flat>`, period, bill date, due date, flat, owner, society GSTIN, lines, GST, interest, previous arrears, total payable) and **Demand Letter** (admin and accountant: every open bill of the flat in one table, plus the payment notice). Both are on the society letterhead with **Print / Save as PDF / Email** through the signed document framework (`document_spec.py`). Owners can open only their own flat's invoice. Read-only; nothing is posted. |
 | **Advance credit now relieves Sundry Debtors** | `database/estatehub.sql` (`fn_apply_advance_credit`) | Using an advance credit against a bill reduced the receivable but posted nothing, so the ledger showed more owed than the bill list (the money had been booked as income twice). It now posts Dr the income account / Cr Sundry Debtors (`journal` mode) for each amount applied. **Existing databases:** the fix applies to advances used from now on; earlier ones stay as posted and need a correcting journal from the Treasurer. |
 
@@ -491,13 +504,13 @@ Status marks: ✅ built, 🟡 partly built, ⬜ planned (Gold-Standard Plan v3, 
 
 **Registers added in Phase 2.** *Rule-application register*: each posting is linked to the rule key, layer, decision, resolution, advocate-opinion reference and effective dates it was made under (append-only; CSV export on the Governance tab; expense verification writes to it today, other postings to follow). *Ratification register*: spend before approval, emergency spend, arrears write-off and interest waiver stand for 90 days; if rejected or the date passes, their postings are reversed through `fn_post_reversal_journal` and the item shows as reversed (the `ratification` job does the expiry). *Statute catalogue*: a row is marked verified only by the Treasurer or an Auditor, with the source link, notification number, date and an opinion reference; editing a verified row sends it back to unverified, and unverified rows are labelled and carry no link. *Undivided interest*: flats' shares are worked out from area after enrolment unless the Declaration's own figures were typed (those are never overwritten).
 
-**Scheduled jobs.** `python scripts/run_job.py anchors|patrol|ratification` writes a `job_runs` row and alerts the platform masters on failure. Add `billing` (daily 02:00 IST: raises the month's bills, then sends the bill-ready push) and `watchdog` (hourly), which alerts the masters when a job has not run on time. The jobs refuse to run as the database owner. The host's scheduler must be configured to call them: schedule, login and how to read the log are in `docs/SCHEDULER.md` (plan task 1.4).
+**Scheduled jobs.** `python scripts/run_job.py anchors|patrol|ratification` writes a `job_runs` row and alerts the platform masters on failure. Add `billing` (daily 02:00 IST: raises the month's bills, then sends the bill-ready push) and `watchdog` (hourly), which alerts the masters when a job has not run on time. The jobs refuse to run as the database owner. In production a Cloudflare Worker triggers them through the web app ([§25](#25-scheduled-jobs-key-management--operations)): schedule, login and how to read the log are in `docs/SCHEDULER.md` (plan task 1.4).
 
 ### Gaps we are open about
 
 | Gap | Why it matters | Planned |
 |---|---|---|
-| **Switch on** the schedule in `docs/SCHEDULER.md` on the production host, and run it as the restricted `estatehub_app` login | The jobs (`anchors` daily with verify, `patrol` hourly, `ratification` daily, `expiry` daily, and an hourly `watchdog` that alerts when one has not run), the run log and the failure alert are built, and `run_job.py` refuses to run as the owner. Creating the scheduled tasks on the host is the owner's step; the repo cannot do it, and a week of logged runs can only be shown there. | Deploy the five Render Cron Jobs from `render.yaml`, then read `job_runs` after a week |
+| **Confirm** the schedule is running in production, as the restricted `estatehub_login` | The jobs, the run log, the failure alert and the Cloudflare trigger are in the repository. Deploying the Worker and setting `CRON_SECRET` and `JOB_DATABASE_URL` is the owner's step, and a week of logged runs can only be shown on the host. | `npx wrangler deploy` in `cloudflare/cron-worker`, then read `job_runs` after a week |
 | Year close has no maker step yet | The year close (reserve appropriation) is now a pure capability action: `finance.year.close` (`@require_action`), held by the **Treasurer alone**. The society admin no longer has the button. The accountant (maker) does not yet prepare the close for the Treasurer to approve (ENIP P1.4 asks for that) | Add the accountant's prepare step; the Treasurer's close becomes the checker |
 | Cash-book signing is limited to finance officers | The cash-count screen exists (`cashbook_sign_callbacks.py`) and only the admin, accountant, or a holder of `finance.period.close` / `finance.post` can sign; the signer's name is now read from the authenticated user (`users.name`); the box only adds an optional capacity label | Add a Secretary capability |
 | `payables` / `receivables` are guarded, with limits | `trg_payables_immutable` locks verified, failed and cancelled rows; `trg_receivables_immutable` locks paid, cancelled and rejected rows (part-paid `partial` and `credit` rows stay open so later receipts can settle them). DELETE is refused except when a society is removed by cascade (nested trigger **and** the parent society row gone, so another trigger cannot delete a live society's rows); test fixtures use `purge_rows()` in `test/live_db_gate.py` | Review whether settled rows need further columns frozen |
@@ -2275,6 +2288,7 @@ dcc.Upload → handle_image_upload() callback
     → image_utils.compress_to_webp()   (Pillow: resize max 1920px, WebP quality=85, ≤25KB)
     → safe_filename = f"{field}_{timestamp}.webp"   # built AFTER compression
     → Save to /app/assets/{society_id}/{entity}/{pk}/{filename}
+    → Copied to Cloudflare R2 after the request (when R2_* are set)
     → Returns filename only (not full path) into hidden form field
     → On form save: _move_temp_images() moves from /assets/default/{entity}/
       to final path once PK is known
@@ -2302,6 +2316,19 @@ app/assets/
 └── default/                          ← temp staging before PK is assigned
     ├── apartment/ · vendor/ · society/ · security/ · concern/ · event/
 ```
+
+### Durable storage (Cloudflare R2)
+
+Render's disk is wiped on every deploy and restart, so `app/services/object_store.py` mirrors the sub-folders of `app/assets/` to R2. The app still reads and writes local files.
+
+| When | What happens |
+|---|---|
+| Container start | `python -m app.services.object_store restore` copies the bucket to disk; the server does not start if this fails |
+| After each `POST` request | New or changed files are uploaded; a failed upload is logged and retried after the next `POST` |
+| Asset requested but not on disk | It is fetched from R2, after the same access check |
+| Existing files, one time | `python -m app.services.object_store push` |
+
+It is off unless all four of `R2_ENDPOINT_URL`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` are set. Deletions are not mirrored: a file deleted locally stays in the bucket and returns at the next restore. The bucket stays private; files are served through `/assets/...`, where only a society's logo and login background are readable before sign-in.
 
 Always construct full asset URLs at render time using `renderers.get_image_url(filename, society_id, entity, pk)`. Only filenames are stored in the DB.
 
@@ -2468,7 +2495,9 @@ Esatehub/
 │                                run_job, simulate_workflows
 ├── test/                        122 test files, fake_db.py, conftest.py, fixtures,
 │                                live_db_gate.py
+├── cloudflare/cron-worker/      Cron Trigger that starts the hourly job tick
 ├── docs/                        ADMIN_QUICKSTART, admin onboarding + re-audit,
+│                                CLOUDFLARE_R2_SETUP, audit and work plans, PROGRESS,
 │                                FLOAT_AUDIT, PHASE0_*, PHASE5_ASSURANCE, SCHEDULER,
 │                                UP_AOA_FUNDS, authz_manifest.json, endpoint_inventory.*
 ├── .github/workflows/tests.yml  Three CI jobs: hermetic, postgres, security-scans
@@ -2905,6 +2934,9 @@ The code reads the variables below (`os.getenv` / `os.environ.get` across
 | `FRONTEND_URL` | no | Base URL used in reset/notification links. |
 | `VAPID_PUBLIC` / `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE` / `VAPID_PRIVATE_KEY`, `VAPID_EMAIL` / `VAPID_CLAIM_EMAIL` | web push only | Web-push key pair and contact. Both spellings are read. |
 | `FCM_SERVER_KEY` | no | Legacy FCM push hook; also needs `firebase_admin`, which is not pinned. |
+| `R2_ENDPOINT_URL`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | production | Cloudflare R2 (or any S3-compatible store) for uploads; storage mirroring is off unless all four are set. `R2_REGION` defaults to `auto`. |
+| `CRON_SECRET` | production | Bearer secret for `POST /internal/cron/tick`; the same value is a secret on the Cloudflare Worker. |
+| `JOB_DATABASE_URL` | production | DSN of the restricted `estatehub_login`, used by jobs the cron route starts. |
 | `REDIS_URL` or `KV_URL` | no | Redis pub/sub for SSE fan-out across workers. |
 | `PLAN_GRACE_DAYS` | no (default `7`) | Days a paid society stays usable after `plan_validity`; `0` = hard cut-off. `Free` never expires. |
 | `JOB_ALLOW_OWNER_LOGIN` | no | Development escape hatch: allows scheduled jobs to run as the DB owner/superuser. |
@@ -2917,11 +2949,12 @@ The code reads the variables below (`os.getenv` / `os.environ.get` across
 # development (debugger on, reloader off)
 python3 run.py
 
-# production / container
-gunicorn wsgi:server --workers 2 --threads 8 --timeout 120 --bind 0.0.0.0:8050
+# production (Render): restore uploads, then serve
+python -m app.services.object_store restore && \
+  gunicorn wsgi:server --workers 1 --threads 8 --timeout 120 --bind 0.0.0.0:8050
 ```
 
-`Procfile` carries the same gunicorn shape and honours `${PORT}`. `wsgi.py` adds
+`render.yaml` and `docker-entrypoint.sh` run these two steps. `Procfile` carries a gunicorn command (no restore step) and honours `${PORT}`. `wsgi.py` adds
 the project root to `sys.path`, builds `create_app('production')` and exports
 `server`; it must not be run directly in production.
 
@@ -3506,10 +3539,27 @@ unless `JOB_ALLOW_OWNER_LOGIN=1` (development only).
 | `expiry` | daily | Ends adviser appointments past their term and expires stale eSign requests. |
 | `watchdog` | hourly | Alerts masters when `anchors`/`ratification`/`expiry` has no successful run in 26 hours or `patrol` in 2.5 hours — this is what catches a scheduler that never fired. |
 
-`docs/SCHEDULER.md` documents the host setup (Render Cron Jobs + Aiven PostgreSQL; the
-code itself is host-neutral). Run the jobs with the same environment as
-the web service except the database login: use `estatehub_app`, not the owner.
-The signing key must not sit on the database host.
+**Trigger.** A Cloudflare Worker (`cloudflare/cron-worker`) fires at minute 30 of every
+hour UTC, which is on the IST hour, and calls `POST /internal/cron/tick` with
+`Authorization: Bearer $CRON_SECRET`. The web app answers `202` and runs
+`scripts/run_job.py tick` in a child process: `patrol` and `watchdog` every hour, plus
+`billing`, `anchors`, `ratification`, `expiry` and `compliance` in the 02:00 IST run.
+The cadences in the table above are the intent; this tick is what runs them.
+
+| Answer | Meaning |
+|---|---|
+| `202` | Run started; results are in `job_runs` |
+| `409` | A run is still going (one older than 50 minutes is stopped and replaced) |
+| `401` | Wrong or missing secret |
+| `503` | `CRON_SECRET` or `JOB_DATABASE_URL` is not set |
+
+The Worker tries three times, 30 seconds apart, then marks the run failed in the
+Cloudflare dashboard. If the 02:00 IST call never gets through, the daily jobs wait for
+the next night; run one by hand with `python scripts/run_job.py <job>`.
+
+The child process connects with `JOB_DATABASE_URL` (`estatehub_login`, in the role
+`estatehub_app`), not the owner. See [`docs/CLOUDFLARE_R2_SETUP.md`](docs/CLOUDFLARE_R2_SETUP.md)
+for setup and [`docs/SCHEDULER.md`](docs/SCHEDULER.md) for the login and run log.
 
 ### In-process threads
 

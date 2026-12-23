@@ -1,6 +1,6 @@
 # ApexEstateHub: pre-production audit report (Render + Aiven PostgreSQL 16)
 
-Protocol: `Audit.md`. Evidence: `audit/findings.jsonl` (139 rows: 108 original findings plus corrections and resolutions). Slice checklist: `audit/coverage.md`.
+Protocol: `docs/Audit.md`. Evidence: `audit/findings.jsonl` (139 rows: 108 original findings plus corrections and resolutions). Slice checklist: `audit/coverage.md`.
 This revision re-checked the earlier report against the code at the current `master` HEAD. Several earlier "FIXED" claims were wrong; they are corrected below.
 
 ## 1. Readiness verdict: **No-Go until section 2 is done**

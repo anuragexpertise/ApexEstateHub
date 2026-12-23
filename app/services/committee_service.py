@@ -440,3 +440,28 @@ def update_office(actor_id, actor_role, society_id, office_id, holder_name=None,
     except Exception as exc:  # noqa: BLE001
         return False, _db_message(exc)
     return True, "Office details updated."
+
+
+# ── Grievance officer (DPDP) ────────────────────────────────────────────────
+def grievance_officer(society_id) -> dict:
+    return _row("SELECT grievance_officer_name AS name, grievance_officer_email AS email, "
+                "grievance_officer_phone AS phone FROM societies WHERE id = %s", (society_id,)) or {}
+
+
+def set_grievance_officer(actor_id, role, society_id, name, email, phone) -> tuple[bool, str]:
+    """Change the grievance officer after setup. Same rule as appointing an office-bearer (may_manage)."""
+    if not may_manage(society_id, actor_id, role):
+        raise PermissionError("Only the President can change the grievance officer, from the Admin Portal.")
+    name = (name or "").strip()[:100]
+    e = clean_email(email)
+    p = clean_phone(phone) if (phone or "").strip() else None
+    if not name or not e or p is False:
+        return False, "Give the grievance officer's name, a valid email and (optionally) a valid phone number."
+    # One statement, so the change and its audit record succeed or fail together. No contact details in the audit.
+    db._execute(
+        "WITH u AS (UPDATE societies SET grievance_officer_name = %s, grievance_officer_email = %s, "
+        "grievance_officer_phone = %s WHERE id = %s RETURNING id) "
+        "INSERT INTO audit_events (society_id, actor_id, action, resource_type, resource_id, after_value, source) "
+        "SELECT id, %s, 'GRIEVANCE_OFFICER_CHANGED', 'society', id::text, '{}'::jsonb, 'app' FROM u",
+        (name, e, p, society_id, actor_id))
+    return True, "Grievance officer updated."

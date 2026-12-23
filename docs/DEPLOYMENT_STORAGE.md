@@ -1,5 +1,7 @@
 # Durable Storage for Production (G1-01)
 
+> **Done:** uploads are mirrored to Cloudflare R2 (`app/services/object_store.py`, [setup](CLOUDFLARE_R2_SETUP.md)). The text below is the original analysis.
+
 ## Problem
 
 ApexEstateHub writes user assets to local disk under `app/assets/<society_id>/`

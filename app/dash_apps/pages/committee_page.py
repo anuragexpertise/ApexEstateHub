@@ -171,6 +171,21 @@ def end_form(society_id: int):
     ], style=_CARD)
 
 
+def grievance_form(society_id: int):
+    g = cs.grievance_officer(society_id)
+    return html.Div([
+        html.H6("Grievance officer (DPDP)"),
+        html.Div("Shown on the login page and in privacy notices. Update this after an election if the officer changes.",
+                 style=_MUTED),
+        dbc.Row([
+            dbc.Col(_field("Name", dbc.Input(id=f"{P}-g-name", value=g.get("name") or "", maxLength=100)), md=4),
+            dbc.Col(_field("Email", dbc.Input(id=f"{P}-g-email", type="email", value=g.get("email") or "")), md=5),
+            dbc.Col(_field("Mobile (optional)", dbc.Input(id=f"{P}-g-phone", value=g.get("phone") or "")), md=3),
+        ]),
+        dbc.Button("Save grievance officer", id=f"{P}-g-save", color="primary", size="sm"),
+    ], style=_CARD)
+
+
 def withdrawals_section(society_id: int, role: str):
     """Fund withdrawals waiting for approval, each with the Approve / Decline panel (password-confirmed, sealed). Shown only to
     the administrator and serving office-bearers; the service decides who may actually approve."""
@@ -218,7 +233,7 @@ def committee_tab(role: str, society_id):
         except Exception:  # noqa: BLE001, S110
             pass
         if can_manage:
-            out += [appoint_form(society_id), end_form(society_id),
+            out += [appoint_form(society_id), end_form(society_id), grievance_form(society_id),
                     html.Div("The administrator's interim secretary / treasurer authority is not changed by these "
                              "appointments.", style=_MUTED)]
         elif role == "admin":

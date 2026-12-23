@@ -1347,6 +1347,16 @@ S += [KeepTogether([P("Visitor admission: two people must agree", "H2x"), Spacer
                               ("bell", "STEP 2", "A pending pass raises an alert to the owner in the app", None),
                               ("user-check", "STEP 3", "The guard admits the visitor only after the owner approves", None)],
                              PURPLE, per_row=3, gap=10 * mm)]),
+      Spacer(1, 3 * mm),
+      P("Where it runs", "H2x"),
+      Table([[P("PART", "TH"), P("SERVICE", "TH"), P("WHAT IT DOES", "TH")],
+             [P("<b>Web application</b>", "TB"), P("Render", "TB"), P("Serves every portal", "TB")],
+             [P("<b>Database</b>", "TB"), P("Aiven PostgreSQL", "TB"), P("Society records and the ledger", "TB")],
+             [P("<b>Uploaded files</b>", "TB"), P("Cloudflare R2", "TB"),
+              P("Keeps a copy of photos, logos, signatures and documents, so a restart or redeploy does not lose them", "TB")],
+             [P("<b>Scheduled jobs</b>", "TB"), P("Cloudflare Worker (cron)", "TB"),
+              P("Calls the app every hour; patrol checks run hourly, billing and ledger anchors at 02:00 IST", "TB")]],
+            colWidths=[38 * mm, 44 * mm, 96 * mm], style=table_style()),
       PageBreak()]
 
 # ============================ 9. ROLES, APPROVALS & SIGNATURES ============================
