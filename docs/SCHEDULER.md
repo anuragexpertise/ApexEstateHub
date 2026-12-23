@@ -3,6 +3,12 @@
 **Now triggered by Cloudflare** (see CLOUDFLARE_R2_SETUP.md): a Cron Trigger calls the web service, which runs the
 same `tick`. Render Cron Job instructions below are history.
 
+**Catch-up:** from 02:00 IST every tick runs any daily job that has not yet succeeded that day (at most 3 attempts).
+
+**Failures and silence:** the Worker marks a run failed when the previous tick exited non-zero. The `watchdog` job runs
+inside the tick, so it cannot notice that the Worker has stopped firing. For that, set the optional Worker variable
+`HEARTBEAT_URL` to an outside monitor that alerts when pings stop.
+
 **Previous schedule:** one Render cron, `estatehub-job-tick`, runs `python scripts/run_job.py tick` hourly. It runs
 `patrol` and `watchdog` every hour, and `billing`, `anchors`, `ratification`, `expiry`, `compliance` at 02:00 IST.
 This replaces any per-job cron times described below; delete the seven old cron services in the Render dashboard.

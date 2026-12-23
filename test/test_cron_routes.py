@@ -34,6 +34,13 @@ def test_tick(setup):
     assert len(started) == 1 and started[0]["DATABASE_URL"] == "postgresql://job@h/db"
 
 
+def test_previous_failure_is_reported(setup, monkeypatch):
+    client, _ = setup
+    monkeypatch.setattr(cr, "_child", type("Done", (), {"returncode": 1, "poll": lambda self: 1})())
+    res = client.post("/internal/cron/tick", headers={"Authorization": "Bearer s3cret"})
+    assert res.status_code == 202 and res.get_json()["previous_exit"] == 1
+
+
 def test_off_without_configuration(setup, monkeypatch):
     client, _ = setup
     monkeypatch.delenv("CRON_SECRET")

@@ -13,8 +13,8 @@ Run one scheduled job and log it in job_runs (see app/services/job_runner.py).
 The jobs refuse to run as the database owner or a superuser (set JOB_ALLOW_OWNER_LOGIN=1 only on a development machine).
 See docs/SCHEDULER.md for the schedule, the login and how to read the run log.
 
-Schedule: one Render Cron Job runs `run_job.py tick` at minute 30 UTC (on the IST hour). Patrol and the watchdog run
-every time; billing, anchors, ratification, expiry and compliance run in the 02:00 IST tick. See due_jobs().
+Schedule: a Cloudflare Cron Trigger starts `run_job.py tick` (app/routes/cron_routes.py) at minute 30 UTC (on the IST hour). Patrol and the watchdog run
+every time; billing, anchors, ratification, expiry and compliance run once a day, from the 02:00 IST tick. See due_jobs().
 """
 import os
 import sys
@@ -26,11 +26,27 @@ from app.services.job_runner import JOBS, run_job  # noqa: E402
 
 DAILY = ("billing", "anchors", "ratification", "expiry", "compliance")   # in this order: bills before anchors
 DAILY_HOUR_IST = 2
+DAILY_MAX_ATTEMPTS = 3          # a job that keeps failing stops retrying (and alerting) until tomorrow
 
 
-def due_jobs(hour_ist: int) -> list[str]:
-    """What one hourly `tick` runs. Patrol every hour, the daily jobs in the 02:00 IST run, the watchdog last."""
-    return ["patrol", *(DAILY if hour_ist == DAILY_HOUR_IST else ()), "watchdog"]
+def due_jobs(hour_ist: int, done: set[str] = frozenset()) -> list[str]:
+    """What one hourly `tick` runs. Patrol every hour, the watchdog last, and from 02:00 IST every daily job not yet
+    done today, so a missed or failed 02:00 run is caught up by a later tick."""
+    daily = [j for j in DAILY if j not in done] if hour_ist >= DAILY_HOUR_IST else []
+    return ["patrol", *daily, "watchdog"]
+
+
+def done_today(now_ist_dt, db=None) -> set[str]:
+    """Daily jobs that need no further run since 02:00 IST today: succeeded, or tried DAILY_MAX_ATTEMPTS times."""
+    if db is None:
+        from database.db_manager import db
+    # An age, not a wall-clock time: job_runs.started_at is in the database session's timezone, which may not be IST.
+    age = now_ist_dt.hour * 3600 + now_ist_dt.minute * 60 + now_ist_dt.second - DAILY_HOUR_IST * 3600
+    rows = db._execute(
+        "SELECT job_name FROM job_runs WHERE started_at >= NOW()::timestamp - make_interval(secs => %s) "
+        "GROUP BY job_name HAVING bool_or(status = 'ok') OR COUNT(*) >= %s",
+        (max(age, 0), DAILY_MAX_ATTEMPTS), fetch_all=True) or []
+    return {r["job_name"] for r in rows}
 
 
 def main() -> int:
@@ -50,7 +66,13 @@ def main() -> int:
             return 1
     if sys.argv[1] == "tick":
         from app.utils import now_ist
-        names = due_jobs(now_ist().hour)
+        now = now_ist()
+        try:
+            done = done_today(now)
+        except Exception as e:                     # noqa: BLE001 - without the log, fall back to the 02:00 run only
+            print("could not read job_runs:", e, file=sys.stderr)
+            done = set() if now.hour == DAILY_HOUR_IST else set(DAILY)
+        names = due_jobs(now.hour, done)
     else:
         names = [sys.argv[1]]
     failed = False
