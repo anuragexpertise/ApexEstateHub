@@ -738,7 +738,8 @@ CREATE TABLE employees (
     created_by INT REFERENCES users (id),
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMP,
-    updated_by INT REFERENCES users (id)
+    updated_by INT REFERENCES users (id),
+    user_id INT REFERENCES users (id) ON DELETE SET NULL    -- the employee's login, if any
 );
 
 CREATE INDEX idx_employees_society ON employees (society_id, is_active);
@@ -28062,3 +28063,59 @@ BEGIN
     RETURN v_id;
 END;
 $$;
+
+-- ── Login follows the working status of the person ─────────────────────────
+-- A vendor or guard switched off (or back on) takes the linked login with it.
+CREATE OR REPLACE FUNCTION fn_trg_sync_linked_login() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE users SET active = NEW.active
+     WHERE society_id = NEW.society_id AND linked_id = NEW.id AND role = TG_ARGV[0]
+       AND active IS DISTINCT FROM NEW.active;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_vendor_login_sync AFTER UPDATE OF active ON vendors
+    FOR EACH ROW WHEN (OLD.active IS DISTINCT FROM NEW.active) EXECUTE FUNCTION fn_trg_sync_linked_login('vendor');
+
+CREATE TRIGGER trg_security_login_sync AFTER UPDATE OF active ON security_staff
+    FOR EACH ROW WHEN (OLD.active IS DISTINCT FROM NEW.active) EXECUTE FUNCTION fn_trg_sync_linked_login('security');
+
+-- Employee record -> team login. Linking a record never re-enables a disabled login.
+CREATE OR REPLACE FUNCTION fn_trg_employee_login_sync() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE v_changed BOOLEAN := FALSE;
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        v_changed := OLD.is_active IS DISTINCT FROM NEW.is_active;
+    END IF;
+    IF v_changed OR NOT NEW.is_active THEN
+        UPDATE users SET active = NEW.is_active
+         WHERE id = NEW.user_id AND society_id = NEW.society_id
+           AND role IN ('accountant', 'supervisor', 'staff', 'auditor')
+           AND active IS DISTINCT FROM NEW.is_active;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_employee_login_sync AFTER INSERT OR UPDATE OF is_active, user_id ON employees
+    FOR EACH ROW EXECUTE FUNCTION fn_trg_employee_login_sync();
+
+-- Team login -> employee record.
+CREATE OR REPLACE FUNCTION fn_trg_login_employee_sync() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE employees SET is_active = NEW.active, updated_at = NOW()
+     WHERE user_id = NEW.id AND society_id = NEW.society_id AND is_active IS DISTINCT FROM NEW.active;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_login_employee_sync AFTER UPDATE OF active ON users
+    FOR EACH ROW WHEN (OLD.active IS DISTINCT FROM NEW.active AND NEW.role IN ('accountant', 'supervisor', 'staff', 'auditor'))
+    EXECUTE FUNCTION fn_trg_login_employee_sync();
+
+-- Existing data: records already switched off must not keep a working login.
+UPDATE users u SET active = FALSE FROM vendors v
+ WHERE u.role = 'vendor' AND u.linked_id = v.id AND u.society_id = v.society_id AND u.active AND NOT v.active;
+UPDATE users u SET active = FALSE FROM security_staff s
+ WHERE u.role = 'security' AND u.linked_id = s.id AND u.society_id = s.society_id AND u.active AND NOT s.active;
