@@ -174,21 +174,23 @@ def test_a_completed_obligation_stops_warning(db, soc, committee):
 def test_a_concern_past_its_window_raises_one_overdue_warning(db, soc, committee):
     from app.services import compliance_alerts as ca
     cid = db._execute("INSERT INTO concerns (society_id, concern_type, status, created_at) VALUES (%s,'plumbing','open',%s) RETURNING id",
-                      (soc, datetime(2027, 1, 1, 8, 0)), fetch_one=True)["id"]
+                      (soc, datetime(2020, 1, 1, 8, 0)), fetch_one=True)["id"]
     # 'plumbing' is high priority: 24h window
-    assert ca.concern_sla_alerts(db, datetime(2027, 1, 1, 9, 0))["notified"] == 0
-    assert ca.concern_sla_alerts(db, datetime(2027, 1, 2, 3, 0))["notified"] == 1       # inside the last quarter: due soon
-    assert ca.concern_sla_alerts(db, datetime(2027, 1, 2, 9, 0))["overdue"] >= 1
-    assert ca.concern_sla_alerts(db, datetime(2027, 1, 2, 10, 0))["notified"] == 0      # overdue already warned
+    assert ca.concern_sla_alerts(db, datetime(2020, 1, 1, 9, 0))["notified"] == 0
+    assert ca.concern_sla_alerts(db, datetime(2020, 1, 2, 3, 0))["notified"] == 1       # inside the last quarter: due soon
+    assert ca.concern_sla_alerts(db, datetime(2020, 1, 2, 9, 0))["overdue"] >= 1
+    assert ca.concern_sla_alerts(db, datetime(2020, 1, 2, 10, 0))["notified"] == 0      # overdue already warned
     urls = [n["url"] for n in _notes(db, committee, "concern_sla")]
     assert urls == [f"concern-sla:{cid}:due_soon", f"concern-sla:{cid}:overdue"]
 
 
 def test_a_resolved_concern_is_never_warned(db, soc, committee):
     from app.services import compliance_alerts as ca
+    before = ca.concern_sla_alerts(db, datetime(2020, 2, 1))["open_concerns"]     # other societies' seeded complaints
     db._execute("INSERT INTO concerns (society_id, concern_type, status, created_at) VALUES (%s,'plumbing','resolved',%s)",
-                (soc, datetime(2027, 1, 1, 8, 0)))
-    assert ca.concern_sla_alerts(db, datetime(2027, 2, 1))["open_concerns"] == 0
+                (soc, datetime(2020, 1, 1, 8, 0)))
+    assert ca.concern_sla_alerts(db, datetime(2020, 2, 1))["open_concerns"] == before
+    assert _notes(db, committee, "concern_sla") == []
 
 
 # ── P2.2 breach → notification task ──────────────────────────────────────────

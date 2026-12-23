@@ -47,7 +47,7 @@ def _clear_dues(cur, apt):
     thing is rolled back with the fixture.
     """
     cur.execute("UPDATE receivables SET status='paid', paid_amount=amount, paid_principal=amount-interest_amount "
-                "WHERE society_id=%s AND entity_id=%s AND role='apartment'", (SOC, apt))
+                "WHERE society_id=%s AND entity_id=%s AND role='apartment' AND status <> 'cancelled'", (SOC, apt))
     # the payment-log trigger stamps today's date on that settlement, which an as-at-cutoff test must not see
     cur.execute("DELETE FROM receivable_payment_log WHERE receivable_id IN (SELECT id FROM receivables WHERE society_id=%s "
                 "AND entity_id=%s AND role='apartment')", (SOC, apt))

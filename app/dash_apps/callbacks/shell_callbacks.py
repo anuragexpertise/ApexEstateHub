@@ -32,6 +32,7 @@ import dash_bootstrap_components as dbc
 from dash import ALL, Input, Output, State, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
+from app.dash_apps.page_anchors import with_anchors
 from app.dash_apps.app_shell import LOGIN_MODAL_BODY_BASE_STYLE, ROLE_CONFIG
 from app.security.audit_context import (
     get_current_linked_id,
@@ -983,7 +984,7 @@ def register_shell_callbacks(app):
         # guarantees a distinct value every time so Dash always detects the
         # change and re-fires every downstream dependent.
         _BLANK = (
-            html.Div("Please log in", className="text-muted text-center mt-5"),
+            with_anchors(html.Div("Please log in", className="text-muted text-center mt-5")),
             {"rendered": False, "ts": time.time()},
             [], [], "", {}, "—", "—", "?", "User", "?",
             "EstateHub", "/static/assets/EH_logo.png",
@@ -1058,7 +1059,7 @@ def register_shell_callbacks(app):
         from app.security.setup_guard import society_setup_incomplete
         if role != "master" and society_setup_incomplete(society_id):
             return (
-                _setup_pending_content(role),
+                with_anchors(_setup_pending_content(role)),
                 {"rendered": True, "ts": time.time()},
                 [],
                 _breadcrumb(pathname),
@@ -1077,7 +1078,7 @@ def register_shell_callbacks(app):
         _hub_home = admin_in_onboarding(society_id, role) and (pathname or "/").rstrip("/") in ("", "/dashboard", "/admin", "/setup-wizard", "/dashboard/admin-portal")
         if _pstate == "enrollment_lock" or _hub_home:
             return (
-                (_enrollment_lock_content() if _pstate == "enrollment_lock" else _setup_pending_content(role)),
+                with_anchors(_enrollment_lock_content() if _pstate == "enrollment_lock" else _setup_pending_content(role)),
                 {"rendered": True, "ts": time.time()},
                 # The admin keeps the sidebar while the Hub is home: Stage 5 sends them to the Enrolled tab, which would
                 # otherwise be unreachable. Resident roles stay locked out (no nav) until enrollment is complete.
@@ -1097,7 +1098,7 @@ def register_shell_callbacks(app):
         from app.security.plan_guard import society_plan_expired
         if role != "master" and society_plan_expired(society_id):
             return (
-                _plan_expired_content(role),
+                with_anchors(_plan_expired_content(role)),
                 {"rendered": True, "ts": time.time()},
                 [],
                 _breadcrumb(pathname),
@@ -1150,7 +1151,7 @@ def register_shell_callbacks(app):
         avatar = (user_name or "?")[0].upper()
 
         return (
-            _portal_content(role, society_id, pathname, auth=verified_auth),
+            with_anchors(_portal_content(role, society_id, pathname, auth=verified_auth)),
             {"rendered": True, "ts": time.time()},
             _make_nav_items(role, society_id, pathname, verified_auth.get("user_type")),
             _breadcrumb(pathname),

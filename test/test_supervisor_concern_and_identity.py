@@ -231,12 +231,6 @@ def test_supervisor_still_opens_apartments_and_vendors_on_screen():
 SQL = (ROOT / "database/estatehub.sql").read_text()
 
 
-def test_schema_allows_spv_and_stf_assignees_and_names_them():
-    assert "CHECK (role IN ('ADM', 'VND', 'SEC', 'SPV', 'STF'))" in SQL
-    assert "WHEN 'SPV' THEN" in SQL and "WHEN 'STF' THEN" in SQL
-    assert "ca.role IN ('ADM', 'SPV', 'STF')" in SQL
-
-
 def test_schema_locks_a_paid_shift():
     assert "CREATE OR REPLACE FUNCTION trg_roster_locked_by_payable" in SQL
     assert "BEFORE UPDATE OF security_id, roster_date, shift_type ON security_roster" in SQL

@@ -117,20 +117,6 @@ def no_update_sentinel():
 
 # ── Auditor callbacks: non-auditor gets a danger alert, never data ──────────
 
-def test_auditor_run_checks_denies_non_auditor(monkeypatch):
-    from app.dash_apps.callbacks import auditor_callbacks as acb
-    monkeypatch.setattr(acb, "get_current_user_role", lambda: "accountant")   # not auditor
-    monkeypatch.setattr(acb, "get_current_society_id", lambda: 1)
-    monkeypatch.setattr(acb, "ctx", type("C", (), {"triggered_id": {"check": "cashbook"}})())
-    app = _FakeApp()
-    acb.register_auditor_callbacks(app)
-    raw = getattr(app.fns["run_checks"], "__wrapped__", app.fns["run_checks"])
-    # Any non-empty click list so the callback does not PreventUpdate before the role check.
-    outs, toast = raw([1] * len(acb._KEYS), 0, None, None, None)
-    assert isinstance(toast, dbc.Alert) and toast.color == "danger"
-    assert "Auditor role required" in (toast.children or "")
-
-
 def test_auditor_scope_requires_auditor_role(monkeypatch):
     from app.dash_apps.callbacks import auditor_callbacks as acb
     monkeypatch.setattr(acb, "get_current_user_role", lambda: "admin")

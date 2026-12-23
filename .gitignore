@@ -23,6 +23,7 @@ generate_vapid_keys.py
 # Wizard silently renders with no guidance banners at all.
 !conversation.xlsx
 !verified.xlsx
+!demo_data/*/bank_statements/*.xlsx
 # generated download templates are produced in-memory by the bulk-verify
 # callbacks and should never be tracked
 *_template.xlsx

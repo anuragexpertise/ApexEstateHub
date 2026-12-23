@@ -8,6 +8,8 @@ All dynamic content injected by callbacks.
 import dash_bootstrap_components as dbc
 from dash import dcc, html
 
+from app.dash_apps.page_anchors import with_anchors
+
 # ── Login modal body base style ────────────────────────────────────────────
 # Shared with shell_callbacks.py's inject_stage2/back_to_stage1, which swap
 # only backgroundImage (default EstateHub art vs. the selected society's
@@ -1344,20 +1346,6 @@ def shell_layout() -> html.Div:
             dcc.Interval(id="notifications-interval", interval=120_000, n_intervals=0),
             html.Div(id="push-init-dummy", style={"display": "none"}),
 
-            html.Div(
-                id="customize-placeholder",
-                style={"display": "none"},
-                children=[
-                    dcc.Dropdown(id="layout-portal-select", options=[], value=None),
-                    dcc.Dropdown(id="layout-tab-select", options=[], value=None),
-                    # load_layout also writes this one, and it fires on every page change
-                    dcc.Dropdown(id="layout-group-filter", options=[], value=None),
-                    html.Div(id="dnd-active-zone"),
-                    html.Div(id="dnd-palette-zone"),
-                    dbc.Badge(id="active-count-badge", children="0 / 12 active"),
-                ],
-            ),
-
             # ── Login modals ───────────────────────────────────────────────────
             _login_modal(),
             _portal_choice_modal(),
@@ -1390,8 +1378,8 @@ def shell_layout() -> html.Div:
                                     ),
                                     html.Div(
                                         id="portal-content",
-                                        children=html.P("Loading…",
-                                                        className="text-muted text-center mt-5"),
+                                        children=with_anchors(html.P("Loading…",
+                                                                    className="text-muted text-center mt-5")),
                                         style={"padding": "10px 20px",
                                                "minHeight": "calc(100vh - 130px)"},
                                     ),

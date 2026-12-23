@@ -176,8 +176,8 @@ def register_customize_callbacks(app):
     )
     @require_session
     def layout_tab_options(portal):
-        if not portal:
-            portal = "admin"
+        if not portal:  # the hidden stand-in on every page other than Customize
+            raise PreventUpdate
         try:
             from app.dash_apps.callbacks.customize_kpi_callbacks import (
                 get_tabs_for_portal,
@@ -194,8 +194,8 @@ def register_customize_callbacks(app):
     )
     @require_session
     def layout_tab_reset(portal):
-        if not portal:
-            portal = "admin"
+        if not portal:  # the hidden stand-in on every page other than Customize
+            raise PreventUpdate
         try:
             from app.dash_apps.callbacks.customize_kpi_callbacks import (
                 get_tabs_for_portal,
@@ -221,6 +221,8 @@ def register_customize_callbacks(app):
     )
     @require_session
     def load_layout(_dummy_id, portal, tab, auth_data):
+        if not portal or not tab:  # not on the Customize page
+            raise PreventUpdate
         society_id = get_current_society_id()
         role       = get_current_user_role() or 'admin'
 

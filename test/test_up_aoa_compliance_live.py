@@ -135,7 +135,7 @@ def test_bye_law7_cutoff_dates(cur):
 
 def test_bye_law7_disqualifies_only_arrears_older_than_60_days_at_cutoff(cur):
     apt_id, _ = first_apartment(cur)
-    cur.execute("UPDATE receivables SET status='paid', paid_amount=amount, paid_principal=amount-interest_amount WHERE entity_id=%s AND role='apartment'", (apt_id,))
+    cur.execute("UPDATE receivables SET status='paid', paid_amount=amount, paid_principal=amount-interest_amount WHERE entity_id=%s AND role='apartment' AND status <> 'cancelled'", (apt_id,))
     # the payment-log trigger stamps today's date on that settlement, which an as-at-cutoff test must not see
     cur.execute("DELETE FROM receivable_payment_log WHERE receivable_id IN (SELECT id FROM receivables WHERE entity_id=%s AND role='apartment')", (apt_id,))
     cur.execute("UPDATE owner_loans SET repaid_amount=principal WHERE society_id=%s AND apartment_id=%s", (SOC, apt_id))
@@ -156,7 +156,7 @@ def test_bye_law7_off_without_regime(cur):
 # ── section 22 ─────────────────────────────────────────────────────────────────
 def test_s22_blocks_until_every_step_and_wait_is_done(cur):
     apt_id, _ = first_apartment(cur)
-    cur.execute("UPDATE receivables SET status='paid', paid_amount=amount, paid_principal=amount-interest_amount WHERE entity_id=%s AND role='apartment'", (apt_id,))
+    cur.execute("UPDATE receivables SET status='paid', paid_amount=amount, paid_principal=amount-interest_amount WHERE entity_id=%s AND role='apartment' AND status <> 'cancelled'", (apt_id,))
     add_receivable(cur, apt_id, date(2026, 1, 1), 9000)
     cur.execute("INSERT INTO service_cutoff_proceedings (society_id, apartment_id, service_type, default_since) "
                 "VALUES (%s,%s,'water',%s) RETURNING id", (SOC, apt_id, date(2026, 1, 1)))
@@ -391,7 +391,7 @@ def test_interest_estimate_is_simple_interest(cur):
 # ── s.20(2) recovery candidates ───────────────────────────────────────────────────
 def test_s20_recovery_candidates_lists_overdue_flats(cur):
     apt_id, _ = first_apartment(cur)
-    cur.execute("UPDATE receivables SET status='paid', paid_amount=amount, paid_principal=amount-interest_amount WHERE entity_id=%s AND role='apartment'", (apt_id,))
+    cur.execute("UPDATE receivables SET status='paid', paid_amount=amount, paid_principal=amount-interest_amount WHERE entity_id=%s AND role='apartment' AND status <> 'cancelled'", (apt_id,))
     # Add a bill 7 months ago (within 12 months — should NOT be a candidate)
     add_receivable(cur, apt_id, date(2026, 3, 1))
     cur.execute("UPDATE receivables SET due_date=%s WHERE entity_id=%s AND role='apartment' AND status='pending' AND due_date > %s",
@@ -545,7 +545,7 @@ def test_purchaser_dues_statement_shows_unpaid_amount(cur):
     # Mark old receivables as paid with payment date BEFORE the transfer date,
     # so they don't count as unpaid as of the transfer date (s.23).
     cur.execute("SET LOCAL app.payment_date = '2026-08-01'")
-    cur.execute("UPDATE receivables SET status='paid', paid_amount=amount, paid_principal=amount-interest_amount WHERE entity_id=%s AND role='apartment'", (apt_id,))
+    cur.execute("UPDATE receivables SET status='paid', paid_amount=amount, paid_principal=amount-interest_amount WHERE entity_id=%s AND role='apartment' AND status <> 'cancelled'", (apt_id,))
     cur.execute("SET LOCAL app.payment_date = ''")
     add_receivable(cur, apt_id, date(2026, 8, 1), 3000)
     tr = one(cur, "SELECT transfer_id FROM fn_record_apartment_transfer(%s,%s,%s,1000000,'a','b',NULL)",

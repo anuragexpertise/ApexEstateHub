@@ -308,9 +308,31 @@ def create_app(config_name: str | None = None) -> Flask:
     from app.services import object_store
     object_store.init_app(app)
 
+    def _is_login_branding(filename: str) -> bool:
+        society, _, _name = filename.partition("/")
+        if not society.isdigit():
+            return False
+        try:
+            from app.dash_apps.drilldown.renderers import get_image_url
+            from database.db_manager import db
+            row = db._execute("SELECT logo, login_background FROM societies WHERE id = %s",
+                              (int(society),), fetch_one=True) or {}
+        except Exception:  # noqa: BLE001  (unknown means private)
+            log.exception("login branding lookup failed")
+            return False
+        requested = f"/assets/{filename}"
+        return any(get_image_url(row.get(column), None, "society", int(society)) == requested
+                   for column in ("logo", "login_background"))
+
     @app.route("/assets/<path:filename>")
-    @login_required
     def serve_asset(filename):
+        # Login step 2 shows the chosen society's logo and background before anyone has signed in, so those two
+        # files (exactly the ones the societies row names) are public. Every other asset needs a session.
+        if not current_user.is_authenticated:
+            if _is_login_branding(filename):
+                object_store.fetch(filename)
+                return send_from_directory(str(assets_path), filename)
+            abort(401)
         # G1: Only serve assets belonging to the user's own society.
         # Assets live under app/assets/<society_id>/...; the first segment of
         # the *requested* path (not of the absolute filesystem path) is the
@@ -322,7 +344,7 @@ def create_app(config_name: str | None = None) -> Flask:
         first_segment = filename.split("/", 1)[0]
         if first_segment.isdigit():
             same_society = str(getattr(current_user, "society_id", None)) == str(int(first_segment))
-            if not same_society and getattr(current_user, "role", None) != "master":
+            if not same_society and getattr(current_user, "role", None) != "master" and not _is_login_branding(filename):
                 abort(403)
         object_store.fetch(filename)
         return send_from_directory(str(assets_path), filename)
@@ -444,6 +466,7 @@ def create_app(config_name: str | None = None) -> Flask:
         app.register_blueprint(scan_bp)
         csrf.exempt(scan_bp)
         app.register_blueprint(push_bp)
+        csrf.exempt(push_bp)          # push.js sends a Bearer access token, no CSRF token; every write route checks it
         app.register_blueprint(sse_bp)
         app.register_blueprint(presumed_bp)
         from app.routes.verify import verify_bp

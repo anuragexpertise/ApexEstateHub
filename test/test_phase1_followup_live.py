@@ -217,9 +217,9 @@ def _payable_rows(cur, role, status, amounts):
     acc = (cur.fetchone() or q1(cur, "SELECT id FROM accounts WHERE society_id=%s ORDER BY id LIMIT 1", (SOC,)))["id"]
     ent = q1(cur, "SELECT id FROM security_staff WHERE society_id=%s ORDER BY id LIMIT 1", (SOC,))["id"] if role == "security" else None
     for i, amt in enumerate(amounts):
-        cur.execute("""INSERT INTO payables (society_id, entity_id, role, acc_id, description, shift_date, shift_fraction, amount, mode, status, due_date)
-                       VALUES (%s,%s,%s,%s,%s,CURRENT_DATE - %s, 1.0, %s, 'bank', %s, CURRENT_DATE + 5)""",
-                    (SOC, ent, role, acc, f"{role} {status} {i}", i + 1, amt, status))
+        cur.execute("""INSERT INTO payables (society_id, entity_id, role, kind, acc_id, description, shift_date, shift_fraction, amount, mode, status, due_date)
+                       VALUES (%s,%s,%s,%s,%s,%s,CURRENT_DATE - %s, 1.0, %s, 'bank', %s, CURRENT_DATE + 5)""",
+                    (SOC, ent, role, "salary" if role == "security" else "vendor", acc, f"{role} {status} {i}", i + 1, amt, status))
 
 
 def _list_via_sql(cur, role, status):

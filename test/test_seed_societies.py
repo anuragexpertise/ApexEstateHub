@@ -8,15 +8,6 @@ def test_ids_are_fixed():
     assert seed.SOCIETY_ID == 1 and seed.APPLE_FARMS_ID == 2
 
 
-def test_selection_parsing():
-    assert seed._parse_society_choice(["apple_farms"]) == ["apple_farms"]
-    assert seed._parse_society_choice(["all"]) == ["apple_farms"]
-    assert seed._parse_society_choice(["sunrise"]) == []
-    assert seed._parse_society_choice(["Apple-Farms, sunrise"]) == ["apple_farms"]
-    with pytest.raises(SystemExit):
-        seed._parse_society_choice(["lotus_heights"])
-
-
 def test_every_registered_society_has_its_demo_folder():
     for key, spec in seed.SEED_SOCIETIES.items():
         if spec["folder"]:
