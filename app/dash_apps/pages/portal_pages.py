@@ -1543,7 +1543,6 @@ def owner_portal_page(active_tab: str = "dashboard", sid=None, apt_id=None) -> h
                                id="vp-print-pass", color="primary", style={"borderRadius": "6px"}),
                 ]),
             ], id="vp-qr-modal", size="md", is_open=False, centered=True),
-            _divider(), _drill_panel(),
         ], className="portal-page")
 
     return html.Div([

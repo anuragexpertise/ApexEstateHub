@@ -75,8 +75,9 @@ def create_presumed_visitor():
         from database.db_manager import db
         db._execute(
             """UPDATE visitors SET source = 'owner', visit_date = COALESCE(%s, CURRENT_DATE),
-               visit_time_from = %s, visit_time_to = %s WHERE id = %s""",
-            (visit_date, visit_time_from, visit_time_to, visitor_id),
+               visit_time_from = %s, visit_time_to = %s,
+               status = 'approved', approved_by = %s WHERE id = %s""",
+            (visit_date, visit_time_from, visit_time_to, user_id, visitor_id),
         )
 
         broker.publish({
