@@ -135,6 +135,9 @@ def normalize_toast(data) -> dict | None:
     """
     if not data:
         return None
+    # Dash can deliver its own "leave unchanged" marker as the store value; it is not a message.
+    if isinstance(data, dict) and "_dash_no_update" in data:
+        return None
     if isinstance(data, str):
         data = {"message": data}
     if not isinstance(data, dict):

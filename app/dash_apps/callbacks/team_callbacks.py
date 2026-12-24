@@ -19,6 +19,7 @@ from app.security.audit_context import (
 from app.security.authorization import Cap
 from app.security.guards import require_session
 from app.security.service_guard import blocks, check
+from app.services import people_review as pr
 from app.services import team_service as ts
 
 P = tp.P
@@ -112,3 +113,43 @@ def register_team_callbacks(app):
         if not ok:
             return (_alert(msg, "warning"),) + (no_update,) * 3
         return _alert(msg, "success"), tp.team_table(sid), tp.member_options(sid), ""
+
+    @app.callback(_TOAST, Output(f"{P}-shift-card", "children"), Input(f"{P}-shift-close", "n_clicks"),
+                  State(f"{P}-shift", "value"), State(f"{P}-shift-out", "value"), prevent_initial_call=True)
+    @require_session
+    def tm_close_shift(n, shift_id, time_out):
+        if not n:
+            return (no_update,) * 2
+        c, err = _ctx()
+        if err:
+            return err, no_update
+        sid, uid = c
+        if not shift_id:
+            return _alert("Choose a shift first.", "warning"), no_update
+        try:
+            ok, msg = pr.close_shift(sid, uid, shift_id, time_out)
+        except Exception as exc:  # noqa: BLE001
+            return _alert(f"Could not save: {exc}", "danger"), no_update
+        return (_alert(msg, "success"), tp.shifts_card(sid)) if ok else (_alert(msg, "warning"), no_update)
+
+    @app.callback(_TOAST, Output(f"{P}-inactive-card", "children"), Output(f"{P}-body", "children", allow_duplicate=True),
+                  Output(f"{P}-member", "options", allow_duplicate=True),
+                  Input(f"{P}-reactivate", "n_clicks"), State(f"{P}-inactive", "value"), prevent_initial_call=True)
+    @require_session
+    def tm_reactivate(n, value):
+        if not n:
+            return (no_update,) * 4
+        c, err = _ctx()
+        if err:
+            return (err,) + (no_update,) * 3
+        sid, uid = c
+        if not value:
+            return (_alert("Choose a person first.", "warning"),) + (no_update,) * 3
+        kind, person_id = value.split(":")
+        try:
+            ok, msg = pr.reactivate(sid, uid, kind, int(person_id))
+        except Exception as exc:  # noqa: BLE001
+            return (_alert(f"Could not save: {exc}", "danger"),) + (no_update,) * 3
+        if not ok:
+            return (_alert(msg, "warning"),) + (no_update,) * 3
+        return _alert(msg, "success"), tp.inactive_card(sid), tp.team_table(sid), tp.member_options(sid)

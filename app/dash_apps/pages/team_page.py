@@ -8,6 +8,7 @@ from __future__ import annotations
 import dash_bootstrap_components as dbc
 from dash import dcc, html
 
+from app.services import people_review as pr
 from app.services import team_service as ts
 
 P = "tm"          # component id prefix
@@ -114,6 +115,33 @@ def manage_form(society_id: int):
     ], style=_CARD)
 
 
+def shifts_card(society_id: int):
+    rows = pr.stale_shifts(society_id)
+    options = [{"label": f"{r['name']} - in {r['time_in']:%d %b %Y, %I:%M %p}", "value": r["id"]} for r in rows]
+    return html.Div([
+        html.H6(f"Open shifts to review ({len(rows)})", style={"fontWeight": 700}),
+        html.Div(f"Clocked in more than {pr.OPEN_SHIFT_HOURS} hours ago with no clock-out. "
+                 "Enter the time the person actually left.", style=_MUTED),
+        dbc.Row([
+            dbc.Col(_field("Shift", dcc.Dropdown(id=f"{P}-shift", options=options, placeholder="Choose a shift")), md=6),
+            dbc.Col(_field("Left at", dbc.Input(id=f"{P}-shift-out", type="datetime-local")), md=4),
+        ]),
+        dbc.Button("Close shift", id=f"{P}-shift-close", color="primary", size="sm"),
+    ], style=_CARD)
+
+
+def inactive_card(society_id: int):
+    rows = pr.inactive_people(society_id)
+    label = {"vendor": "Vendor", "security": "Guard"}
+    options = [{"label": f"{label[r['kind']]}: {r['name']}", "value": f"{r['kind']}:{r['id']}"} for r in rows]
+    return html.Div([
+        html.H6(f"Deactivated vendors and guards ({len(rows)})", style={"fontWeight": 700}),
+        dbc.Row(dbc.Col(dcc.Dropdown(id=f"{P}-inactive", options=options, placeholder="Choose a person"), md=6),
+                className="mb-2"),
+        dbc.Button("Reactivate", id=f"{P}-reactivate", color="success", size="sm"),
+    ], style=_CARD)
+
+
 def team_tab(role: str, society_id):
     """Admin-only tab body."""
     if role != "admin":
@@ -122,9 +150,11 @@ def team_tab(role: str, society_id):
         return html.Div("Society not resolved.", style=_MUTED)
     return html.Div([
         html.Div(id=f"{P}-toast"),
+        html.Div(shifts_card(society_id), id=f"{P}-shift-card"),
         role_guide(),
         create_form(),
         html.Div([html.H6("Logins", style={"fontWeight": 700}), html.Div(team_table(society_id), id=f"{P}-body")],
                  style=_CARD),
         manage_form(society_id),
+        html.Div(inactive_card(society_id), id=f"{P}-inactive-card"),
     ])

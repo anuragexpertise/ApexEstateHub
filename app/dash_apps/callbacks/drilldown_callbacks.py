@@ -4774,13 +4774,15 @@ def _save_receipt_v3(db, d, sid):
     except (ValueError, TypeError):
         return False, "Invalid entity ID", None
 
+    from app.utils import today_ist    # the server clock is UTC; "today" means today in India
+
     # ── Dates are parsed, not compared as strings ──────────────────────────
     try:
-        receipt_date_obj = _as_date(d.get("receipt_date") or dt_date.today())  # noqa: DTZ011
+        receipt_date_obj = _as_date(d.get("receipt_date") or today_ist())
     except (ValueError, TypeError):
         return False, "Invalid receipt date", None
     receipt_date = receipt_date_obj.isoformat()
-    if receipt_date_obj > dt_date.today():  # noqa: DTZ011
+    if receipt_date_obj > today_ist():
         return False, "Receipt date cannot be in the future", None
 
     try:

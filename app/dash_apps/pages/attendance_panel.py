@@ -15,6 +15,8 @@ from dash import dcc, html
 from app.services import employee_attendance as ea
 
 
+_WRAP = {"whiteSpace": "normal"}    # let date and time wrap so all three columns fit a phone
+
 def _fmt(dt) -> str:
     return dt.strftime("%d %b %Y, %I:%M %p") if dt else "-"
 
@@ -47,9 +49,9 @@ def attendance_status_block(society_id, user_id) -> html.Div:
             html.Small("Recent shifts", className="text-muted"),
             dbc.Table([
                 html.Thead(html.Tr([html.Th("In"), html.Th("Out"), html.Th("Time")])),
-                html.Tbody([html.Tr([html.Td(_fmt(r["time_in"])), html.Td(_fmt(r["time_out"])),
+                html.Tbody([html.Tr([html.Td(_fmt(r["time_in"]), style=_WRAP), html.Td(_fmt(r["time_out"]), style=_WRAP),
                                      html.Td(_span(r["time_in"], r["time_out"]))]) for r in info["shifts"]]),
-            ], size="sm", className="mb-0", style={"fontSize": "12px"}),
+            ], size="sm", className="mb-0", style={"fontSize": "12px", "minWidth": 0}),
         ])
     return html.Div([html.Div(head, style={"textAlign": "center"}), history])
 

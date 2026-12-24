@@ -220,6 +220,12 @@
       ],
       "classification": "action"
     },
+    "callback:committee_callbacks.py::mc_grievance": {
+      "actions": [
+        "roles.manage"
+      ],
+      "classification": "action"
+    },
     "callback:committee_callbacks.py::mc_pick_flat": {
       "actions": [
         "roles.manage"
@@ -571,7 +577,7 @@
     },
     "callback:gst_class_callbacks.py::gsa_save": {
       "classification": "legacy-gated",
-      "reason": "Classifies an account for the GST turnover worksheet. Session-guarded (@require_session); society from server session; the capability check (finance.taxrates.manage, incl. the Secretary fallback when no Treasurer is seated) lives inside gc.classify()/may_edit_tax_rates(), not as a callback decorator — kept legacy-gated until the capability split is decided."
+      "reason": "Classifies an account for the GST turnover worksheet. Session-guarded (@require_session); society from server session; the capability check (finance.taxrates.manage, incl. the Secretary fallback when no Treasurer is seated) lives inside gc.classify()/may_edit_tax_rates(), not as a callback decorator \u2014 kept legacy-gated until the capability split is decided."
     },
     "callback:invite_to_callbacks.py::clear_invite_selections": {
       "classification": "exempt",
@@ -1314,6 +1320,12 @@
       ],
       "classification": "action"
     },
+    "callback:team_callbacks.py::tm_close_shift": {
+      "actions": [
+        "roles.manage"
+      ],
+      "classification": "action"
+    },
     "callback:team_callbacks.py::tm_create": {
       "actions": [
         "roles.manage"
@@ -1325,6 +1337,12 @@
       "reason": "Session-guarded (@require_session). Pure UI helper: shows the role's description / fills a random temporary password into the form; reads and writes no server data."
     },
     "callback:team_callbacks.py::tm_manage": {
+      "actions": [
+        "roles.manage"
+      ],
+      "classification": "action"
+    },
+    "callback:team_callbacks.py::tm_reactivate": {
       "actions": [
         "roles.manage"
       ],

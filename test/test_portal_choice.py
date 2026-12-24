@@ -174,7 +174,7 @@ def test_the_tab_shows_the_forms_only_when_may_manage(board, monkeypatch):
     from app.dash_apps.pages import committee_page as cp
     def stub(name):
         return lambda *a, **k: None if name == "withdrawals_section" else cp.html.Div(name, id=name)
-    for name in ("committee_body", "withdrawals_section", "appoint_form", "end_form"):
+    for name in ("committee_body", "withdrawals_section", "appoint_form", "end_form", "grievance_form"):
         monkeypatch.setattr(cp, name, stub(name))
     monkeypatch.setattr(cs, "may_manage", lambda sid, uid, role: role == "admin" and board["president"])
 
@@ -191,12 +191,12 @@ def test_the_tab_shows_the_forms_only_when_may_manage(board, monkeypatch):
         for n in nodes:
             walk(n)
         return out
-    assert {"appoint_form", "end_form"} <= ids(cp.committee_tab("admin", 1))
+    assert {"appoint_form", "end_form", "grievance_form"} <= ids(cp.committee_tab("admin", 1))
     owner = cp.committee_tab("apartment", 1)
-    assert not {"appoint_form", "end_form"} & ids(owner) and "Admin Portal" in str(owner)
+    assert not {"appoint_form", "end_form", "grievance_form"} & ids(owner) and "Admin Portal" in str(owner)
     board["president"] = False
     other = cp.committee_tab("admin", 1)
-    assert not {"appoint_form", "end_form"} & ids(other) and "Only the President" in str(other)
+    assert not {"appoint_form", "end_form", "grievance_form"} & ids(other) and "Only the President" in str(other)
 
 
 # ── the Dash action behind the chooser and the header click ─────────────────────────────────────────────────
