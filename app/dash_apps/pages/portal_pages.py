@@ -1532,15 +1532,12 @@ def owner_portal_page(active_tab: str = "dashboard", sid=None, apt_id=None) -> h
             dbc.Modal([
                 dbc.ModalHeader(dbc.ModalTitle("Visitor Gate Pass", style={"fontSize": "15px", "fontWeight": "700"})),
                 dbc.ModalBody([
-                    html.Div(id="vp-qr-details"),
-                    html.Hr(),
-                    html.Div(id="vp-qr-image-container", style={"textAlign": "center", "marginTop": "10px"}),
+                    html.Div(id="vp-qr-image-container", style={"textAlign": "center"}),
+                    html.Div(id="vp-qr-details", className="mt-3"),
                 ]),
                 dbc.ModalFooter([
                     dbc.Button("Close", id="vp-qr-close", color="secondary", className="me-2",
                                style={"borderRadius": "6px"}),
-                    dbc.Button([html.I(className="fas fa-print me-1"), "Print Pass"],
-                               id="vp-print-pass", color="primary", style={"borderRadius": "6px"}),
                 ]),
             ], id="vp-qr-modal", size="md", is_open=False, centered=True),
         ], className="portal-page")

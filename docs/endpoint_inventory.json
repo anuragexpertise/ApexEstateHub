@@ -6892,7 +6892,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/visitor_pass_callbacks.py",
     "function": "cancel_visitor_pass",
-    "line": 433,
+    "line": 507,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -6916,7 +6916,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/visitor_pass_callbacks.py",
     "function": "clear_visitor_form",
-    "line": 352,
+    "line": 427,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -6937,7 +6937,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/visitor_pass_callbacks.py",
     "function": "create_visitor_pass",
-    "line": 285,
+    "line": 347,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -6957,11 +6957,32 @@
     "public": false
   },
   {
+    "id": "callback:visitor_pass_callbacks.py::open_pass_list",
+    "kind": "dash-callback",
+    "file": "app/dash_apps/callbacks/visitor_pass_callbacks.py",
+    "function": "open_pass_list",
+    "line": 548,
+    "route": "/dashboard/_dash-update-component",
+    "methods": [
+      "POST"
+    ],
+    "outputs": [
+      "vp-tiles",
+      "vp-list",
+      "vp-filter"
+    ],
+    "guards": [
+      "require_session"
+    ],
+    "actions": [],
+    "public": false
+  },
+  {
     "id": "callback:visitor_pass_callbacks.py::render_visitor_pass_page",
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/visitor_pass_callbacks.py",
     "function": "render_visitor_pass_page",
-    "line": 260,
+    "line": 322,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -6980,7 +7001,7 @@
     "kind": "dash-callback",
     "file": "app/dash_apps/callbacks/visitor_pass_callbacks.py",
     "function": "show_qr_pass",
-    "line": 368,
+    "line": 443,
     "route": "/dashboard/_dash-update-component",
     "methods": [
       "POST"
@@ -7329,7 +7350,7 @@
     "kind": "flask-route",
     "file": "app/routes/presumed_visitor.py",
     "function": "list_presumed_visitors",
-    "line": 103,
+    "line": 104,
     "route": "/api/owner/presumed-visitors",
     "methods": [
       "GET"

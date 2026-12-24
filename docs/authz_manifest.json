@@ -1424,6 +1424,10 @@
       ],
       "classification": "action"
     },
+    "callback:visitor_pass_callbacks.py::open_pass_list": {
+      "classification": "legacy-gated",
+      "reason": "Lists the signed-in owner's own visitor passes by KPI tile. Session-guarded (@require_session); society and apartment come from the server session."
+    },
     "callback:visitor_pass_callbacks.py::render_visitor_pass_page": {
       "classification": "legacy-gated",
       "reason": "Lists the signed-in owner's own visitor passes. Session-guarded (@require_session); the apartment comes from the server session (users.linked_id) and only the 'apartment' role is served, never from auth-store."

@@ -28,6 +28,7 @@ from app.security.guards import require_session
 from app.security.service_guard import require_action
 from app.services.alert_service import create_walk_in_visitor
 from app.services.qr_service import generate_qr_code
+from app.services.visitor_ticket import render_ticket
 from database.db_manager import db
 from app.utils import today_ist
 from app.utils.ux_toasts import success_toast
@@ -458,40 +459,38 @@ def register_visitor_pass_callbacks(app):
 
         society_id = get_current_society_id()
         row = db._execute(
-            """SELECT v.*, a.flat_number
-               FROM visitors v
-               LEFT JOIN apartments a ON a.id = v.apartment_id
-               WHERE v.id=%s AND v.society_id=%s""",
+            """SELECT v.id, v.apartment_id, v.name, v.status, v.qr_payload, v.vehicle_number,
+                      v.visit_date, v.visit_time_from, v.visit_time_to,
+                      a.flat_number, s.name AS society_name
+                 FROM visitors v
+                 JOIN societies s ON s.id = v.society_id
+                 LEFT JOIN apartments a ON a.id = v.apartment_id
+                WHERE v.id=%s AND v.society_id=%s""",
             (visitor_id, society_id), fetch_one=True,
         ) or {}
         # A pass QR admits whoever shows it at the gate: only the flat that issued it (or gate/admin staff) may see it.
         if get_current_user_role() not in ("admin", "security") and row.get("apartment_id") != _own_apartment_id():
             return True, "", html.P("This pass belongs to another flat.", className="text-muted")
-        qr_payload = row.get("qr_payload") or ""
-        if not qr_payload:
-            return True, "", html.P("QR code not available for this pass.", className="text-muted")
+        if row.get("status") not in ("pending", "approved", "entered") or not row.get("qr_payload"):
+            return True, "", html.P("No ticket for this pass. It was cancelled, used or has no QR code.",
+                                    className="text-muted")
+        try:
+            qr_img, _payload = generate_qr_code(int(society_id), "VST", int(visitor_id))
+            ticket = render_ticket(row, qr_img)
+        except Exception as e:  # noqa: BLE001
+            print(f"visitor ticket error: {e}")
+            return True, "", html.P("Could not create the ticket. Try again.", className="text-danger")
 
-        img_b64 = _qr_b64(society_id, visitor_id)
-        qr_img = html.Img(
-            src=img_b64,
-            style={"width": "180px", "height": "180px", "border": "1px solid #dee2e6",
-                   "borderRadius": "8px", "marginBottom": "10px"},
-        ) if img_b64 else html.P("QR image unavailable.", className="text-muted")
-
-        details = html.Div([
-            html.P(f"Visitor: {row.get('name', '—')}", style={"fontSize": "13px", "marginBottom": "4px"}),
-            html.P(f"Flat: {row.get('flat_number', '—')}", style={"fontSize": "13px", "marginBottom": "4px"}),
-            html.P(f"Purpose: {row.get('purpose', '—')}", style={"fontSize": "13px", "marginBottom": "4px"}),
-            html.P(f"Vehicle: {row.get('vehicle_number', '—')}", style={"fontSize": "13px", "marginBottom": "4px"}),
-            html.P(f"Date/Time: {row.get('visit_date') or '—'} "
-                   f"{(row.get('visit_time_from') or '')}-{(row.get('visit_time_to') or '')}".strip(),
-                   style={"fontSize": "13px", "marginBottom": "4px"}),
-            html.P(f"Status: {row.get('status', 'pending').title()}",
-                   style={"fontSize": "13px", "fontWeight": "600", "marginBottom": "8px"}),
-            html.Small("Show this QR at the gate for entry.", className="text-muted"),
-        ])
-
-        return True, qr_img, details
+        image = html.Img(src=ticket, alt=f"Gate pass for {row.get('name')}",
+                         style={"width": "100%", "maxWidth": "340px", "border": "1px solid #e2e8f0",
+                                "borderRadius": "12px"})
+        actions = html.Div([
+            html.A([html.I(className="fas fa-download me-2"), "Download ticket"],
+                   href=ticket, download=f"gate-pass-{row['id']}.png", className="btn btn-success"),
+            html.P("Send the image to your guest on WhatsApp or any app. They don’t need an account.",
+                   className="text-muted mt-2", style={"fontSize": "12px"}),
+        ], style={"textAlign": "center"})
+        return True, image, actions
 
     # ── 5. Cancel a pending pass ────────────────────────────────────────────
     @app.callback(
@@ -558,12 +557,3 @@ def register_visitor_pass_callbacks(app):
         return _tiles(rows, key), _list_area(rows, key), key
 
     print("  ✓ Visitor-pass callbacks registered")
-
-
-def _qr_b64(society_id: int, visitor_id: int) -> str | None:
-    """Regenerate QR base64 for display (caller already stored qr_payload)."""
-    try:
-        img_b64, _payload = generate_qr_code(society_id, "VST", visitor_id)
-        return img_b64
-    except Exception:  # noqa: BLE001
-        return None

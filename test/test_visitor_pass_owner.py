@@ -23,3 +23,20 @@ def test_tiles_filter_by_date_and_status():
             {"visit_date": "2999-01-01", "status": "approved"}]
     assert {k: len(vp._filtered(rows, k)) for k in vp._TILES} == {
         "today": 1, "upcoming": 1, "inside": 1, "all": 3}
+
+
+def test_ticket_is_a_png_built_from_the_pass():
+    import base64, io
+    import qrcode
+    from PIL import Image
+    from app.services.visitor_ticket import render_ticket
+
+    buf = io.BytesIO()
+    qrcode.make("1-VST-7").save(buf, format="PNG")
+    uri = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    out = render_ticket({"id": 7, "name": "Ravi Kumar", "society_name": "Green Park Residency",
+                         "flat_number": "A-101", "visit_date": "2026-12-24",
+                         "visit_time_from": "10:00:00", "vehicle_number": "UP80 AB 1234"}, uri)
+    png = base64.b64decode(out.split(",", 1)[1])
+    Image.open(io.BytesIO(png)).save("/tmp/ticket.png")
+    assert png.startswith(b"\x89PNG")
