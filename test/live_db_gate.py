@@ -17,6 +17,7 @@ Use the local, throwaway instance — not a shared or remote database.
 """
 
 import os
+from urllib.parse import urlsplit
 
 # Set this to run the tests marked as needing a real database.
 OPT_IN_ENV = "ESTATEHUB_LIVE_TESTS"
@@ -37,7 +38,24 @@ def live_db_enabled() -> bool:
     """
     if os.getenv(OPT_IN_ENV, "").strip().lower() not in ("1", "true", "yes"):
         return False
-    return bool(os.getenv("PGHOST"))
+    return bool(os.getenv("PGHOST")) and target_is_local()
+
+
+def target_is_local() -> bool:
+    """True only if the database the app would actually connect to is on this machine.
+
+    These tests commit rows, so a remote target is refused even with the opt-in. The check uses the same
+    resolution as the app: an incomplete PG* set falls back to DATABASE_URL, which may be the live database.
+    """
+    from database.db_config import connection_params, pg_vars_complete
+    if pg_vars_complete():
+        host = connection_params()["host"]
+    else:
+        url = os.getenv("DATABASE_URL", "").strip()
+        if not url:
+            return False
+        host = urlsplit(url).hostname or ""
+    return host in ("localhost", "127.0.0.1", "::1") or host.startswith("/")
 
 
 # Back-compat alias for callers that want a reason string.

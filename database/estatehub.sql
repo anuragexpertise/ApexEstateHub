@@ -46,6 +46,7 @@ $$;
 CREATE TABLE societies (
     id SERIAL PRIMARY KEY,
     name VARCHAR(100) NOT NULL UNIQUE,
+    login_hidden BOOLEAN NOT NULL DEFAULT FALSE,    -- not offered on the sign-in list (e.g. test data)
     PAN_number VARCHAR(10),
     TAN_number VARCHAR(10),
     logo VARCHAR(100),

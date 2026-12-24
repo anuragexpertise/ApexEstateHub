@@ -253,7 +253,7 @@ def check_auth():
 def get_societies_list():
     try:
         societies = db._execute(
-            'SELECT id, name, address, logo FROM societies ORDER BY name',
+            "SELECT id, name, address, logo FROM societies s WHERE NOT COALESCE((to_jsonb(s)->>'login_hidden')::boolean, FALSE) ORDER BY name",
             fetch_all=True,
         )
         return jsonify({'societies': societies or []})

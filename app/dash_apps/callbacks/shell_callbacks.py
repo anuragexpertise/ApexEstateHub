@@ -687,7 +687,7 @@ def register_shell_callbacks(app):
 
         try:
             rows = _db()._execute(
-                "SELECT id, name FROM societies ORDER BY name",
+                "SELECT id, name FROM societies s WHERE NOT COALESCE((to_jsonb(s)->>'login_hidden')::boolean, FALSE) ORDER BY name",
                 None, fetch_all=True,
             ) or []
         except Exception as exc:  # noqa: BLE001
