@@ -181,8 +181,10 @@ def register_poll_callbacks(app):
         _user_id, society_id, auth_error = _require_auth(auth_data, required_role="admin")
         if auth_error:
             return auth_error
-        if not n_clicks or not title:
+        if not n_clicks:
             return no_update
+        if not title:
+            return html.Div("Enter a poll title.", className="alert alert-warning")
         choice_count = choice_count or 2
         choices = [c1 or '', c2 or '', c3 or '', c4 or '', c5 or '']
         is_edit = bool(poll_id)

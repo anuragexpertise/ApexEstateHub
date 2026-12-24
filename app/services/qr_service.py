@@ -968,11 +968,11 @@ def validate_noc_qr(noc_id: int, society_id: int, security_user_id: int | None =
         if not noc:
             return {"status": "FAIL", "reason": "NOC not found", "gate_action": "deny"}
 
-        from datetime import date as _date
+        from app.utils import today_ist
         stored_status = noc.get("status")
         if stored_status == "revoked":
             effective_status = "revoked"
-        elif noc.get("valid_until") and noc["valid_until"] < _date.today():  # noqa: DTZ011
+        elif noc.get("valid_until") and noc["valid_until"] < today_ist():
             effective_status = "expired"
         else:
             effective_status = "valid"
