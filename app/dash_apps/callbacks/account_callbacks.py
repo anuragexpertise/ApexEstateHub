@@ -231,6 +231,8 @@ def register_account_callbacks(app):
             raise PreventUpdate
         print("\n🚪 Logout from Account Settings")
         sid = (auth or {}).get("society_id")
+        from app.services.session_end import end_credentials
+        end_credentials(auth)
         try:
             from app.services import device_service
             device_service.sign_out_this_device()

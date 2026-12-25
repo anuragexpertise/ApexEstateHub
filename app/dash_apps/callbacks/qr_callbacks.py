@@ -193,16 +193,6 @@ function qrCameraController(
                 }
                 return r.json();
             })
-            .catch(function(err){
-                // Offline or network failure: queue the scan for later sync.
-                if (window.EstateHubOffline) {
-                    window.EstateHubOffline.queueScan(dataUrl);
-                    S.scanning = false;
-                    status('Offline — scan queued, will sync when you reconnect.');
-                    stopCamera();
-                }
-                throw err;
-            })
         .then(function(d){
             S.scanning = false;
             if (d.status === 'success' && d.qr_data) {

@@ -49,7 +49,6 @@ def _language_switcher(lang: str) -> html.Div:
              html.Span(LANGUAGES[other], id="lang-switcher-label")],
             id="lang-toggle-btn", n_clicks=0,
             title=_L("lang.label", lang),
-            **{"aria-label": _L("lang.label", lang)},
             style={
                 "border": "1px solid #d8e1ec", "color": "#526579",
                 "fontSize": "12px", "padding": "6px 10px", "borderRadius": "8px",
@@ -72,7 +71,6 @@ def _a11y_toggle() -> html.Div:
          html.Span("A11y", id="a11y-toggle-label")],
         id="a11y-toggle-btn", n_clicks=0,
         title="Accessibility: large text & high contrast",
-        **{"aria-label": "Accessibility: large text & high contrast"},
         style={
             "border": "1px solid #d8e1ec", "color": "#526579",
             "fontSize": "12px", "padding": "6px 10px", "borderRadius": "8px",
@@ -88,7 +86,6 @@ def _glossary_toggle(lang: str = DEFAULT_LANG) -> html.Div:
          html.Span("Plain", id="glossary-toggle-label")],
         id="glossary-toggle-btn", n_clicks=0,
         title=_L("plain.toggle", lang),
-        **{"aria-label": _L("plain.toggle", lang)},
         style={
             "border": "1px solid #d8e1ec", "color": "#526579",
             "fontSize": "12px", "padding": "6px 10px", "borderRadius": "8px",
@@ -173,7 +170,6 @@ ROLE_CONFIG = {
             {"label": "Concerns",    "href": "/dashboard/owner-concerns",   "icon": "fa-hand-point-up"},
             {"label": "Polls",       "href": "/dashboard/owner-polls",     "icon": "fa-poll"},
             {"label": "Visitor Pass","href": "/dashboard/owner-visitor-pass","icon": "fa-qrcode"},
-            {"label": "Committee Digest", "href": "/dashboard/committee-digest", "icon": "fa-clipboard-list"},
             {"label": "Settings",    "href": "/dashboard/owner-settings",   "icon": "fa-cog"},
         ],
     },
@@ -1391,87 +1387,7 @@ def shell_layout(lang: str = DEFAULT_LANG) -> html.Div:
             # lang-store: memory — chosen UI language (eh_lang cookie is the
             # source of truth on reload; this store is set by the toggle).
             dcc.Store(id="lang-store",               storage_type="memory", data=lang),
-            # Accessibility: apply large-text / high-contrast from localStorage
-            # on every load so the choice survives refreshes.
-            html.Script(
-                """
-                (function(){
-                    try {
-                        var mode = localStorage.getItem('eh-a11y') || 'none';
-                        var doc = document.documentElement;
-                        doc.classList.remove('large-text','high-contrast');
-                        if (mode === 'large' || mode === 'both') doc.classList.add('large-text');
-                        if (mode === 'contrast' || mode === 'both') doc.classList.add('high-contrast');
-                    } catch (e) {}
-                })();
-                """,
-            ),
-            # Online/offline banner for the gate (security) portal — shows when
-            # the connection drops so a guard knows scans are being queued.
-            html.Script(
-                """
-                (function(){
-                    var banner = null;
-                    function show(msg, kind) {
-                        if (!banner) {
-                            banner = document.createElement('div');
-                            banner.id = 'offline-banner';
-                            banner.style.cssText =
-                                'position:fixed;top:0;left:0;right:0;z-index:21000;padding:8px 12px;'+
-                                'font-size:13px;font-family:sans-serif;display:flex;'+
-                                'align-items:center;justify-content:center;gap:8px;'+
-                                'box-shadow:0 2px 8px rgba(0,0,0,.15);';
-                            document.body.insertBefore(banner, document.body.firstChild);
-                        }
-                        banner.textContent = '';
-                        var dot = document.createElement('span');
-                        dot.style.cssText = 'width:8px;height:8px;border-radius:50%;'+
-                            (kind==='offline'?'background:#de5c52;':'background:#17976e;');
-                        banner.appendChild(dot);
-                        banner.appendChild(document.createTextNode(msg));
-                        banner.style.background = kind==='offline'?'#fdecea':'#e7f7ef';
-                        banner.style.color = kind==='offline'?'#b00000':'#17673e';
-                        banner.style.display = 'flex';
-                    }
-                    function hide() {
-                        if (banner) banner.style.display = 'none';
-                    }
-                    function setOnline(online) {
-                        show(online ? 'You are back online — queued scans will sync.' : 'Offline — scans are queued and will sync when you reconnect.', online ? 'online' : 'offline');
-                        if (online) setTimeout(hide, 4000);
-                    }
-                    // SW messages.
-                    if (navigator.serviceWorker) {
-                        navigator.serviceWorker.addEventListener('message', function (e) {
-                            if (!e.data || !e.data.type) return;
-                            if (e.data.type === 'OFFLINE') setOnline(false);
-                            if (e.data.type === 'ONLINE') setOnline(true);
-                            if (e.data.type === 'SCAN_SYNCED') {
-                                console.log('Scan synced', e.data.scanId, e.data.result);
-                            }
-                        });
-                    }
-                    // Fallback to navigator.onLine.
-                    window.addEventListener('online', function () { setOnline(true); });
-                    window.addEventListener('offline', function () { setOnline(false); });
-                    if (!navigator.onLine) setOnline(false);
-                    // Expose for the QR scanner to queue scans while offline.
-                    window.EstateHubOffline = {
-                        queueScan: function (imageData) {
-                            if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-                                var mc = new MessageChannel();
-                                mc.port1.onmessage = function (e) {
-                                    if (e.data && e.data.queuedId) console.log('Scan queued', e.data.queuedId);
-                                };
-                                navigator.serviceWorker.controller.postMessage(
-                                    { type: 'QUEUE_SCAN', imageData: imageData }, [mc.port2]);
-                            }
-                        },
-                        isOnline: function () { return navigator.onLine; },
-                    };
-                })();
-                """,
-            ),
+            dcc.Store(id="a11y-store",               storage_type="memory"),
             # ephemeral stores — memory (JS variable, reset on mount)
             dcc.Store(id="toast-store",             storage_type="memory", data=None),
             # Bumped when a compulsory first-login password change succeeds;

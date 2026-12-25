@@ -1620,7 +1620,13 @@ def _build_list_sql(entity: str, filters: dict, page: int = 1,
         """
         if where_clauses:
             base_query += " WHERE " + " AND ".join(where_clauses)
-        base_query += " GROUP BY s.id ORDER BY s.id DESC LIMIT %s OFFSET %s"
+        base_query += " GROUP BY s.id"
+        # Flat-count bands, counted as the KPI cards count them (active flats only).
+        band = {"1-50": (1, 50), "51-100": (51, 100), "101-150": (101, 150), "150+": (151, 2147483647)}.get(filters.get("size"))
+        if band:
+            base_query += " HAVING COUNT(a.id) FILTER (WHERE a.active) BETWEEN %s AND %s"
+            params.extend(band)
+        base_query += " ORDER BY s.id DESC LIMIT %s OFFSET %s"
         params.extend([page_size, offset])
         return (base_query, tuple(params))
 

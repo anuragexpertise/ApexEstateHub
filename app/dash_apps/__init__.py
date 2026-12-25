@@ -20,6 +20,7 @@ def create_dash_app(flask_app):
     external_scripts = [
         "https://unpkg.com/dash.nprogress@0.1.2/dist/dash.nprogress.js",
         "/static/js/push.js",
+        "/static/js/a11y-offline.js",
         # Global fallback for callback failures (dropped DB/network mid-
         # navigation) — see error-monitor.js docstring. Dash's pinned
         # version (<2.15.0) predates the official on_error/set_props API,

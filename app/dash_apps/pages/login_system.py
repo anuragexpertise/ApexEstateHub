@@ -293,8 +293,6 @@ def _pattern_tab(email: str) -> dbc.Tab:
     )
 
 
-def _otp_tab(email: str) -> dbc.Tab:
-
 def _login_layout_body(society_name: str = "Society", device: dict | None = None) -> list:
     """``device`` is device_service.trusted_user(): set only when THIS browser holds a usable device token for an account
     of this society. PIN / pattern tabs exist only then (the server refuses them anywhere else regardless); a new device
@@ -302,7 +300,6 @@ def _login_layout_body(society_name: str = "Society", device: dict | None = None
     device = device or {}
     email = device.get("email") or ""
     tabs = [_password_tab(email)]
-    tabs.append(_otp_tab(email))                 # OTP is always offered (needs SMTP; falls back to server log)
     active = "tab-password"
     if device.get("has_pin"):
         tabs.append(_pin_tab(email))

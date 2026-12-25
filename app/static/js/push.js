@@ -72,11 +72,9 @@ async function initializePushNotifications() {
         const subscription = await swRegistration.pushManager.getSubscription();
         isSubscribed = !(subscription === null);
 
-        if (!isSubscribed) {
-            await subscribeUser();
-        } else {
-            console.log('Already subscribed to push notifications');
-        }
+        // Always (re)register with the server: the signed-in user may differ from the one who first subscribed
+        // this browser, and sign-out removes the server row.
+        await subscribeUser();
     } catch (error) {
         showPushError('Push notifications unavailable: ' + error.message);
     }
@@ -97,10 +95,14 @@ async function subscribeUser() {
 
     try {
         const applicationServerKey = urlBase64ToUint8Array(applicationServerPublicKey);
-        const subscription = await swRegistration.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: applicationServerKey
-        });
+        const subscription = await swRegistration.pushManager.getSubscription()
+            || await swRegistration.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: applicationServerKey
+            });
+        // Lets sign-out on the server know which subscription belongs to this browser.
+        document.cookie = 'eh_push_endpoint=' + encodeURIComponent(subscription.endpoint)
+            + '; path=/; max-age=31536000; SameSite=Strict' + (location.protocol === 'https:' ? '; Secure' : '');
         
         console.log('User is subscribed: [REDACTED]');
         

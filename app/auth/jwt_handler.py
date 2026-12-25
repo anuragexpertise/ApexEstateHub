@@ -170,6 +170,18 @@ def authenticate_bearer(token, expected_type='access'):
     return user, None
 
 
+def revoke_token(token, reason='logout'):
+    """Blacklist one of our own access or refresh tokens. Returns its user_id, or None if there was nothing to revoke."""
+    if not token:
+        return None
+    payload = verify_token(token)
+    if payload.get('error') or not payload.get('jti') or not payload.get('user_id'):
+        return None
+    blacklist_token(payload['jti'], payload['user_id'], payload.get('type') or 'access',
+                    _exp_to_tstz(payload.get('exp')), reason=reason)
+    return payload['user_id']
+
+
 def refresh_access_token(refresh_token):
     """Generate new access token using refresh token.
 

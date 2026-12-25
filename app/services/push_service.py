@@ -63,6 +63,8 @@ def save_push_subscription(user_id, subscription_info):
             user_agent = subscription_info.get("user_agent", "")
         if not endpoint:
             return False
+        # One browser, one recipient: whoever subscribes here now takes it over from the previous account.
+        db._execute("DELETE FROM push_subscriptions WHERE endpoint = %s AND user_id <> %s", (endpoint, user_id))
         db._execute(
             """INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, user_agent)
                VALUES (%s, %s, %s, %s, %s)
@@ -225,7 +227,7 @@ def get_notification_targets(society_id, roles=None, exclude_user_id=None):
     """
     try:
         from database.db_manager import db
-        query = "SELECT id FROM users WHERE society_id = :sid"
+        query = "SELECT id FROM users WHERE society_id = :sid AND COALESCE(active, TRUE)"
         params = {"sid": society_id}
         if roles:
             query += " AND role = ANY(:roles)"

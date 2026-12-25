@@ -134,7 +134,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "portal.vendor": {"en": "Vendor Portal", "hi": "विक्रेता पोर्टल"},
     "portal.security": {"en": "Security Portal", "hi": "सुरक्षा पोर्टल"},
     "portal.accountant": {"en": "Accountant Portal", "hi": "लेखाकार पोर्टल"},
-    "portal.supervisor": {"en": "Supervisor Portal", "hi": "एलएफ पोर्टल"},
+    "portal.supervisor": {"en": "Supervisor Portal", "hi": "पर्यवेक्षक पोर्टल"},
     "portal.staff": {"en": "Staff Portal", "hi": "कर्मचारी पोर्टल"},
     "portal.auditor": {"en": "Auditor Portal", "hi": "लेखा परीक्षक पोर्टल"},
     "portal.master": {"en": "Master Admin", "hi": "मास्टर एडमिन"},
@@ -245,8 +245,7 @@ def detect_language() -> str:
     if cookie in LANGUAGES:
         return cookie
     # 3. Accept-Language header
-    accept = request.accept_languages or []
-    best = accept.best_match(list(LANGUAGES.keys()))
+    best = request.accept_languages.best_match(list(LANGUAGES.keys()))
     if best:
         return best
     return DEFAULT_LANG

@@ -1,5 +1,7 @@
+import ipaddress
 import logging
 import os
+from urllib.parse import urlsplit
 
 from flask import Blueprint, jsonify, request
 
@@ -13,6 +15,21 @@ logger = logging.getLogger(__name__)
 push_bp = Blueprint('push', __name__)
 
 VAPID_PUBLIC_KEY = os.getenv('VAPID_PUBLIC') or os.getenv('VAPID_PUBLIC_KEY')
+
+
+def _is_public_https(url):
+    """The server POSTs to whatever endpoint is stored, so refuse plain HTTP and local or private addresses."""
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or '').rstrip('.')
+    except (TypeError, ValueError, AttributeError):
+        return False
+    if parts.scheme != 'https' or '.' not in host and ':' not in host:
+        return False
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        return not host.endswith(('.localhost', '.local', '.internal'))
 
 
 def _bearer_user_id():
@@ -40,7 +57,7 @@ def subscribe():
     try:
         data = request.get_json()
         
-        if not data or not data.get('endpoint'):
+        if not data or not _is_public_https(data.get('endpoint')):
             return jsonify({'error': 'Invalid subscription data'}), 400
         
         user_id, _auth_err = _bearer_user_id()
@@ -66,7 +83,7 @@ def delete_subscription():
         user_id, _auth_err = _bearer_user_id()
         if _auth_err:
             return _auth_err
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         endpoint = data.get('endpoint')
         if endpoint:
             remove_push_subscription(user_id, endpoint)

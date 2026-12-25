@@ -573,7 +573,8 @@ def _portal_content(role, society_id, pathname, auth=None):
         )
         if tab == "committee-digest":
             from app.dash_apps.pages.committee_digest_page import render_committee_digest
-            return render_committee_digest(society_id, lang="en")
+            from app.utils.i18n import detect_language
+            return render_committee_digest(society_id, lang=detect_language())
         return admin_portal_page(tab, sid=society_id)
     if role == "apartment":
         apt_id = (auth or {}).get("apartment_id") or (auth or {}).get("linked_id")
@@ -588,13 +589,9 @@ def _portal_content(role, society_id, pathname, auth=None):
             "concerns" if "/owner-concerns" in p or "/concerns" in p else
             "polls"    if "/owner-polls"    in p else
             "visitor_pass" if "/owner-visitor-pass" in p else
-            "committee-digest" if "/committee-digest" in p else
             "settings" if "/owner-settings" in p or "/settings" in p else
             "dashboard"
         )
-        if tab == "committee-digest":
-            from app.dash_apps.pages.committee_digest_page import render_committee_digest
-            return render_committee_digest(society_id, lang="en")
         return owner_portal_page(tab, sid=society_id, apt_id=apt_id)
     if role == "vendor":
         tab = (
@@ -931,12 +928,15 @@ def register_shell_callbacks(app):
         Output("login-modal",  "is_open", allow_duplicate=True),
         Input("sb-logout-btn",       "n_clicks"),
         Input("qr-modal-logout-btn", "n_clicks"),
+        State("auth-store",          "data"),
         prevent_initial_call=True,
     )
-    def logout(n_sb, n_qr):
+    def logout(n_sb, n_qr, auth):
         if not (n_sb or n_qr):
             raise PreventUpdate
         print("\n🚪 Logout")
+        from app.services.session_end import end_credentials
+        end_credentials(auth)
         try:
             # Manual sign-out: this browser stops being a trusted device (server row + cookie). Other devices keep theirs.
             from app.services import device_service
@@ -1677,9 +1677,6 @@ def register_shell_callbacks(app):
             if (!n_clicks) return window.dash_clientside.no_update;
             var next = (current_lang === 'en') ? 'hi' : 'en';
             try {
-                fetch('/i18n/set-language?lang=' + next, {method: 'POST', credentials: 'same-origin'});
-            } catch (e) {}
-            try {
                 document.cookie = 'eh_lang=' + next + '; path=/; max-age=31536000';
             } catch (e) {}
             window.location.reload();
@@ -1714,102 +1711,18 @@ def register_shell_callbacks(app):
             return window.dash_clientside.no_update;
         }
         """,
-        Output("lang-store", "data"),   # dummy output; real work is DOM + localStorage
+        Output("a11y-store", "data"),   # dummy output; real work is DOM + localStorage
         Input("a11y-toggle-btn", "n_clicks"),
         prevent_initial_call=True,
     )
 
     # ── PLAIN-LANGUAGE GLOSSARY ─────────────────────────────────────────────
-    @app.callback(
+    app.clientside_callback(
+        "function(o, c, isOpen) { return !isOpen; }",
         Output("glossary-modal", "is_open"),
         Input("glossary-toggle-btn", "n_clicks"),
         Input("close-glossary-modal", "n_clicks"),
         State("glossary-modal", "is_open"),
-        prevent_initial_call=True,
-    )
-    def _toggle_glossary(open_click, close_click, is_open):
-        return not (is_open or False)
-
-    # ── OTP LOGIN (clientside) ──────────────────────────────────────────────
-    app.clientside_callback(
-        """
-        function(n, email, cookie) {
-            if (!n) return window.dash_clientside.no_update;
-            var sid = null;
-            try {
-                var c = cookie || {};
-                // cookie-store holds { society: {id: ...} } or similar; be tolerant.
-                if (c && c.society && c.society.id) sid = c.society.id;
-                else if (c && c.society_id) sid = c.society_id;
-            } catch (e) {}
-            var statusEl = document.getElementById('otp-send-status');
-            fetch('/auth/otp-request', {
-                method: 'POST', headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({ email: email || '', society_id: sid })
-            })
-            .then(function(r){ return r.json(); })
-            .then(function(d){
-                if (statusEl) {
-                    statusEl.textContent = d.message || (d.success ? 'Code sent.' : 'Failed.');
-                    statusEl.style.color = d.success ? '#17976e' : '#de5c52';
-                    statusEl.style.display = 'block';
-                }
-            })
-            .catch(function(){
-                if (statusEl) {
-                    statusEl.textContent = 'Could not reach the server.';
-                    statusEl.style.color = '#de5c52';
-                    statusEl.style.display = 'block';
-                }
-            });
-            return window.dash_clientside.no_update;
-        }
-        """,
-        Output("otp-send-status", "children", allow_duplicate=True),
-        Input("otp-send-btn", "n_clicks"),
-        State("otp-email", "value"),
-        State("cookie-store", "data"),
-        prevent_initial_call=True,
-    )
-
-    app.clientside_callback(
-        """
-        function(n, email, code, cookie) {
-            if (!n) return window.dash_clientside.no_update;
-            var sid = null;
-            try {
-                var c = cookie || {};
-                if (c && c.society && c.society.id) sid = c.society.id;
-                else if (c && c.society_id) sid = c.society_id;
-            } catch (e) {}
-            var statusEl = document.getElementById('otp-verify-status');
-            fetch('/auth/otp-verify', {
-                method: 'POST', headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({ email: email || '', otp: code || '', society_id: sid, portal: null })
-            })
-            .then(function(r){ return r.json(); })
-            .then(function(d){
-                if (d.success) {
-                    // Persist the session like the password login does, then reload.
-                    try { localStorage.setItem('auth-store', JSON.stringify({ access_token: d.access_token, refresh_token: d.refresh_token, user: d.user || {}, portal: d.portal, portals: d.portals || [] })); } catch (e) {}
-                    window.location.reload();
-                } else {
-                    statusEl.textContent = d.message || 'Invalid code.';
-                    statusEl.style.display = 'block';
-                }
-            })
-            .catch(function(){
-                statusEl.textContent = 'Could not reach the server.';
-                statusEl.style.display = 'block';
-            });
-            return window.dash_clientside.no_update;
-        }
-        """,
-        Output("otp-verify-status", "children", allow_duplicate=True),
-        Input("otp-verify-btn", "n_clicks"),
-        State("otp-email", "value"),
-        State("otp-code", "value"),
-        State("cookie-store", "data"),
         prevent_initial_call=True,
     )
 
