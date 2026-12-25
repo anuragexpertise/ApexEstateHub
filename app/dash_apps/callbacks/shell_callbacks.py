@@ -387,6 +387,7 @@ _PATH_LABELS = {
     "receipts":          "Receipts",
     "owner-receivables": "Bills Due",
     "owner-receipts":    "Bills Paid",
+    "committee-digest":  "Committee Digest",
     "vendor-receipts":   "Bills Paid",
     "vendor-passes":     "Passes",
     "expenses":          "Expenses",
@@ -565,10 +566,14 @@ def _portal_content(role, society_id, pathname, auth=None):
             "assets"        if "/assets"        in p else
             "channels"      if "/channels"      in p else
             "evaluate_pass" if "/evaluate-pass" in p else
+            "committee-digest" if "/committee-digest" in p else
             "customize"     if "/customize"     in p else
             "settings"      if "/settings"      in p else
             "dashboard"
         )
+        if tab == "committee-digest":
+            from app.dash_apps.pages.committee_digest_page import render_committee_digest
+            return render_committee_digest(society_id, lang="en")
         return admin_portal_page(tab, sid=society_id)
     if role == "apartment":
         apt_id = (auth or {}).get("apartment_id") or (auth or {}).get("linked_id")
@@ -583,9 +588,13 @@ def _portal_content(role, society_id, pathname, auth=None):
             "concerns" if "/owner-concerns" in p or "/concerns" in p else
             "polls"    if "/owner-polls"    in p else
             "visitor_pass" if "/owner-visitor-pass" in p else
+            "committee-digest" if "/committee-digest" in p else
             "settings" if "/owner-settings" in p or "/settings" in p else
             "dashboard"
         )
+        if tab == "committee-digest":
+            from app.dash_apps.pages.committee_digest_page import render_committee_digest
+            return render_committee_digest(society_id, lang="en")
         return owner_portal_page(tab, sid=society_id, apt_id=apt_id)
     if role == "vendor":
         tab = (
@@ -1657,5 +1666,151 @@ def register_shell_callbacks(app):
             raise PreventUpdate
         from app.dash_apps.drilldown import state as nav_state
         return nav_state.initial_state(get_current_user_role(), get_current_society_id())
+
+    # ── LANGUAGE SWITCHER ───────────────────────────────────────────────────
+    # Clicking the globe toggle POSTs to /i18n/set-language (sets the eh_lang
+    # cookie), remembers the choice in lang-store, and reloads so the shell
+    # re-renders in the chosen language.
+    app.clientside_callback(
+        """
+        function(n_clicks, current_lang) {
+            if (!n_clicks) return window.dash_clientside.no_update;
+            var next = (current_lang === 'en') ? 'hi' : 'en';
+            try {
+                fetch('/i18n/set-language?lang=' + next, {method: 'POST', credentials: 'same-origin'});
+            } catch (e) {}
+            try {
+                document.cookie = 'eh_lang=' + next + '; path=/; max-age=31536000';
+            } catch (e) {}
+            window.location.reload();
+            return window.dash_clientside.no_update;
+        }
+        """,
+        Output("lang-store", "data"),
+        Input("lang-toggle-btn", "n_clicks"),
+        State("lang-store", "data"),
+        prevent_initial_call=True,
+    )
+
+    # ── ACCESSIBILITY TOGGLE ────────────────────────────────────────────────
+    # Clicking the A11y button cycles none → large → contrast → both → none,
+    # persists to localStorage (eh-a11y) and applies the html class. The inline
+    # script in shell_layout re-applies the class on every load, so a refresh
+    # keeps the user's choice. No server round-trip is needed.
+    app.clientside_callback(
+        """
+        function(n_clicks) {
+            if (!n_clicks) return window.dash_clientside.no_update;
+            var modes = ['none','large','contrast','both'];
+            var cur = localStorage.getItem('eh-a11y') || 'none';
+            var idx = modes.indexOf(cur);
+            if (idx < 0) idx = 0;
+            var next = modes[(idx + 1) % modes.length];
+            localStorage.setItem('eh-a11y', next);
+            var doc = document.documentElement;
+            doc.classList.remove('large-text','high-contrast');
+            if (next === 'large' || next === 'both') doc.classList.add('large-text');
+            if (next === 'contrast' || next === 'both') doc.classList.add('high-contrast');
+            return window.dash_clientside.no_update;
+        }
+        """,
+        Output("lang-store", "data"),   # dummy output; real work is DOM + localStorage
+        Input("a11y-toggle-btn", "n_clicks"),
+        prevent_initial_call=True,
+    )
+
+    # ── PLAIN-LANGUAGE GLOSSARY ─────────────────────────────────────────────
+    @app.callback(
+        Output("glossary-modal", "is_open"),
+        Input("glossary-toggle-btn", "n_clicks"),
+        Input("close-glossary-modal", "n_clicks"),
+        State("glossary-modal", "is_open"),
+        prevent_initial_call=True,
+    )
+    def _toggle_glossary(open_click, close_click, is_open):
+        return not (is_open or False)
+
+    # ── OTP LOGIN (clientside) ──────────────────────────────────────────────
+    app.clientside_callback(
+        """
+        function(n, email, cookie) {
+            if (!n) return window.dash_clientside.no_update;
+            var sid = null;
+            try {
+                var c = cookie || {};
+                // cookie-store holds { society: {id: ...} } or similar; be tolerant.
+                if (c && c.society && c.society.id) sid = c.society.id;
+                else if (c && c.society_id) sid = c.society_id;
+            } catch (e) {}
+            var statusEl = document.getElementById('otp-send-status');
+            fetch('/auth/otp-request', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ email: email || '', society_id: sid })
+            })
+            .then(function(r){ return r.json(); })
+            .then(function(d){
+                if (statusEl) {
+                    statusEl.textContent = d.message || (d.success ? 'Code sent.' : 'Failed.');
+                    statusEl.style.color = d.success ? '#17976e' : '#de5c52';
+                    statusEl.style.display = 'block';
+                }
+            })
+            .catch(function(){
+                if (statusEl) {
+                    statusEl.textContent = 'Could not reach the server.';
+                    statusEl.style.color = '#de5c52';
+                    statusEl.style.display = 'block';
+                }
+            });
+            return window.dash_clientside.no_update;
+        }
+        """,
+        Output("otp-send-status", "children", allow_duplicate=True),
+        Input("otp-send-btn", "n_clicks"),
+        State("otp-email", "value"),
+        State("cookie-store", "data"),
+        prevent_initial_call=True,
+    )
+
+    app.clientside_callback(
+        """
+        function(n, email, code, cookie) {
+            if (!n) return window.dash_clientside.no_update;
+            var sid = null;
+            try {
+                var c = cookie || {};
+                if (c && c.society && c.society.id) sid = c.society.id;
+                else if (c && c.society_id) sid = c.society_id;
+            } catch (e) {}
+            var statusEl = document.getElementById('otp-verify-status');
+            fetch('/auth/otp-verify', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ email: email || '', otp: code || '', society_id: sid, portal: null })
+            })
+            .then(function(r){ return r.json(); })
+            .then(function(d){
+                if (d.success) {
+                    // Persist the session like the password login does, then reload.
+                    try { localStorage.setItem('auth-store', JSON.stringify({ access_token: d.access_token, refresh_token: d.refresh_token, user: d.user || {}, portal: d.portal, portals: d.portals || [] })); } catch (e) {}
+                    window.location.reload();
+                } else {
+                    statusEl.textContent = d.message || 'Invalid code.';
+                    statusEl.style.display = 'block';
+                }
+            })
+            .catch(function(){
+                statusEl.textContent = 'Could not reach the server.';
+                statusEl.style.display = 'block';
+            });
+            return window.dash_clientside.no_update;
+        }
+        """,
+        Output("otp-verify-status", "children", allow_duplicate=True),
+        Input("otp-verify-btn", "n_clicks"),
+        State("otp-email", "value"),
+        State("otp-code", "value"),
+        State("cookie-store", "data"),
+        prevent_initial_call=True,
+    )
 
     print("  ✓ Shell callbacks registered")

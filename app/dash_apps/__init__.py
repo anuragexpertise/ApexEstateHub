@@ -51,8 +51,8 @@ def create_dash_app(flask_app):
 
     # Layout
     try:
-        from app.dash_apps.app_shell import shell_layout
-        dash_app.layout = shell_layout()
+        from app.dash_apps.layout import serve_layout
+        dash_app.layout = serve_layout
         log.info("Dash layout loaded ✓")
     except Exception as exc:
         log.exception("Dash layout error")

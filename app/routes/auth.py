@@ -1,6 +1,11 @@
 # app/routes/auth.py
 
 import logging
+import os
+import secrets
+import smtplib
+import time
+from email.message import EmailMessage
 
 import jwt
 from flask import Blueprint, jsonify, request, session
@@ -26,12 +31,21 @@ from app.auth.jwt_handler import (
 from app.models.user import User
 from app.security import portals as portal_choice
 from app.security.roles import portal_home
+from app.services.auth_service import _fetch_user
+from app.utils import as_ist, now_ist
 from app.utils.rate_limit import rate_ok
 from database.db_manager import db
 
 log = logging.getLogger(__name__)
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
+
+# ── OTP-by-email login (simplified first-time sign-in) ───────────────────────
+# In-memory store: email -> {"otp": str, "expires": float, "society_id": int|None}.
+# For production this should move to Redis/DB with proper rotation. OTPs are 6
+# digits and expire after OTP_TTL seconds.
+_OTP_TTL = 10 * 60
+_otp_store: dict[str, dict] = {}
 
 
 def _redirect_url(role, society_id):
@@ -140,6 +154,131 @@ def login():
     if issued_device_token:
         body['device_token'] = issued_device_token     # for clients that cannot keep the cookie; shown once
     return jsonify(body)
+
+
+# ── OTP-by-email login ───────────────────────────────────────────────────────
+
+def _send_otp_email(email: str, otp: str) -> bool:
+    """Send the OTP by email if SMTP is configured. Returns True on success."""
+    host = os.getenv('SMTP_HOST', '').strip()
+    port = int(os.getenv('SMTP_PORT', '587') or 587)
+    user = os.getenv('SMTP_USER', '').strip()
+    pwd = os.getenv('SMTP_PASS', '').strip()
+    from_ = os.getenv('SMTP_FROM', 'noreply@estatehub.com').strip()
+    if not host or not user or not pwd:
+        # Dev mode: write the OTP to the server log so it can still be tested.
+        log.info("SMTP not configured — OTP for %s is %s (dev only)", email, otp)
+        return True
+    try:
+        msg = EmailMessage()
+        msg["Subject"] = "Your EstateHub sign-in code"
+        msg["From"] = from_
+        msg["To"] = email
+        msg.set_content(
+            "Your EstateHub sign-in code is: %s\n"
+            "It expires in 10 minutes. If you did not request this, ignore this email.\n\n"
+            "— EstateHub" % otp
+        )
+        with smtplib.SMTP(host, port, timeout=10) as s:
+            s.starttls()
+            s.login(user, pwd)
+            s.send_message(msg)
+        return True
+    except Exception:  # noqa: BLE001
+        log.exception("OTP email send failed for %s", email)
+        return False
+
+
+@auth_bp.route('/otp-request', methods=['POST'])
+def otp_request():
+    """Ask for a 6-digit sign-in code to be sent to your email.
+
+    Body: { "email": "...", "society_id": <int> }
+    """
+    data = request.json or {}
+    email = (data.get('email') or '').strip().lower()
+    society_id = data.get('society_id')
+    if not email:
+        return jsonify({'success': False, 'message': 'Email address required'}), 400
+    # Rate limit: 3 OTP requests per minute per email.
+    _ip = request.remote_addr or "unknown"
+    if not rate_ok(f"otp:{email}", 3, 60.0):
+        return jsonify({'success': False, 'message': 'Too many OTP requests. Try again later.'}), 429
+    otp = f"{secrets.randbelow(1_000_000):06d}"
+    _otp_store[email] = {"otp": otp, "expires": time.time() + _OTP_TTL, "society_id": society_id}
+    sent = _send_otp_email(email, otp)
+    if not sent:
+        return jsonify({'success': False, 'message': 'Unable to send the code right now. Try again shortly.'}), 503
+    return jsonify({'success': True, 'message': 'A sign-in code has been sent to your email.'})
+
+
+@auth_bp.route('/otp-verify', methods=['POST'])
+def otp_verify():
+    """Verify the OTP and log the user in (no password needed)."""
+    data = request.json or {}
+    email = (data.get('email') or '').strip().lower()
+    otp = (data.get('otp') or '').strip()
+    society_id = data.get('society_id')
+    wanted_portal = data.get('portal')
+    if not email or not otp:
+        return jsonify({'success': False, 'message': 'Email and code are required'}), 400
+    record = _otp_store.get(email)
+    if not record or record['otp'] != otp:
+        return jsonify({'success': False, 'message': 'Invalid or expired code'}), 401
+    if time.time() > record['expires']:
+        _otp_store.pop(email, None)
+        return jsonify({'success': False, 'message': 'Code has expired. Request a new one.'}), 401
+    society_id = society_id or record.get('society_id')
+    _otp_store.pop(email, None)  # one-time use
+
+    try:
+        # OTP authenticates without a password: fetch the user row directly.
+        row = _fetch_user(email, society_id)
+    except Exception:
+        log.exception("OTP verify DB error")
+        return jsonify({'success': False, 'message': 'Service temporarily unavailable — please try again shortly'}), 503
+    if not row:
+        return jsonify({'success': False, 'message': 'No account found for this email'}), 401
+
+    locked_until = row.get("locked_until")
+    if locked_until and as_ist(locked_until) > now_ist():
+        return jsonify({'success': False, 'message': 'Account is locked. Please contact your administrator.'}), 403
+
+    if row.get('role') != 'master':
+        from app.security.plan_guard import PLAN_EXPIRED_MESSAGE, society_plan_expired
+        if society_plan_expired(row.get('society_id')):
+            return jsonify({'success': False, 'message': PLAN_EXPIRED_MESSAGE}), 403
+
+    portals = row.get('portals') or []
+    portal = portal_choice.resolve_portal(
+        portals, wanted_portal,
+        portal_choice.preferred_portal(row.get('society_id'), row['id'], portals))
+    role = portal_choice.role_for_portal(portal) if portal else row['role']
+    if portal:
+        portal_choice.remember_portal(portal)
+    else:
+        portal_choice.forget_portal()
+
+    user_obj = User(
+        user_id=row['id'],
+        email=row['email'],
+        role=role,
+        society_id=row.get('society_id'),
+        linked_id=row.get('linked_id'),
+        portal=portal,
+        portals=portals,
+    )
+    login_user(user_obj, remember=True)
+    access_token, refresh_token, _ajti, _rjti = generate_tokens(user_obj)
+    return jsonify({
+        'success': True,
+        'access_token': access_token,
+        'refresh_token': refresh_token,
+        'user': user_obj.to_dict(),
+        'redirect': portal_home(role) if role else '/dashboard/',
+        'portal': portal,
+        'portals': portals,
+    })
 
 
 # ── Token refresh ─────────────────────────────────────────────

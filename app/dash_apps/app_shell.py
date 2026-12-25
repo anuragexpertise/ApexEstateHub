@@ -9,6 +9,16 @@ import dash_bootstrap_components as dbc
 from dash import dcc, html
 
 from app.dash_apps.page_anchors import with_anchors
+from app.utils.i18n import LANGUAGES, DEFAULT_LANG, t
+
+# ═════════════════════════════════════════════════════════════════════════════════
+# i18n helper — every shell string is translated through _L(key)
+# ═════════════════════════════════════════════════════════════════════════════════
+
+
+def _L(key: str, lang: str = DEFAULT_LANG) -> str:
+    return t(key, lang)
+
 
 # ── Login modal body base style ────────────────────────────────────────────
 # Shared with shell_callbacks.py's inject_stage2/back_to_stage1, which swap
@@ -20,6 +30,109 @@ LOGIN_MODAL_BODY_BASE_STYLE = {
     "backgroundPosition": "center",
     "minHeight": "400px",
 }
+
+
+# ── Language switcher (renders in the header) ─────────────────────────────────
+
+
+def _language_switcher(lang: str) -> html.Div:
+    """Toggle button letting the user switch between English and हिन्दी.
+
+    Clicking POSTs to /i18n/set-language (sets the eh_lang cookie), stores the
+    choice in lang-store, and reloads the page so the shell re-renders in the
+    chosen language.
+    """
+    other = "hi" if lang == "en" else "en"
+    return html.Div([
+        dbc.Button(
+            [html.I(className="fas fa-globe me-1"),
+             html.Span(LANGUAGES[other], id="lang-switcher-label")],
+            id="lang-toggle-btn", n_clicks=0,
+            title=_L("lang.label", lang),
+            **{"aria-label": _L("lang.label", lang)},
+            style={
+                "border": "1px solid #d8e1ec", "color": "#526579",
+                "fontSize": "12px", "padding": "6px 10px", "borderRadius": "8px",
+                "background": "rgba(255,255,255,0.8)",
+            },
+        ),
+    ])
+
+
+def _a11y_toggle() -> html.Div:
+    """Accessibility toggle: large text + high contrast.
+
+    Clicking cycles through the four combinations (off / large / contrast /
+    both), persists the choice in localStorage, applies an html class, and
+    reloads so CSS takes effect. A clientside callback in shell_callbacks.py
+    drives the toggle without a server round-trip.
+    """
+    return dbc.Button(
+        [html.I(className="fas fa-universal-access me-1"),
+         html.Span("A11y", id="a11y-toggle-label")],
+        id="a11y-toggle-btn", n_clicks=0,
+        title="Accessibility: large text & high contrast",
+        **{"aria-label": "Accessibility: large text & high contrast"},
+        style={
+            "border": "1px solid #d8e1ec", "color": "#526579",
+            "fontSize": "12px", "padding": "6px 10px", "borderRadius": "8px",
+            "background": "rgba(255,255,255,0.8)",
+        },
+    )
+
+
+def _glossary_toggle(lang: str = DEFAULT_LANG) -> html.Div:
+    """Plain-language toggle: opens a glossary of financial terms in plain words."""
+    return dbc.Button(
+        [html.I(className="fas fa-comment-dots me-1"),
+         html.Span("Plain", id="glossary-toggle-label")],
+        id="glossary-toggle-btn", n_clicks=0,
+        title=_L("plain.toggle", lang),
+        **{"aria-label": _L("plain.toggle", lang)},
+        style={
+            "border": "1px solid #d8e1ec", "color": "#526579",
+            "fontSize": "12px", "padding": "6px 10px", "borderRadius": "8px",
+            "background": "rgba(255,255,255,0.8)",
+        },
+    )
+
+
+def _glossary_modal(lang: str = DEFAULT_LANG) -> dbc.Modal:
+    """Plain-language glossary of the financial terms used across the app."""
+    terms = [
+        ("kpi.sundry_debtors", "plain.sundry_debtors"),
+        ("kpi.sundry_creditors", "plain.sundry_creditors"),
+        ("kpi.rcm", "plain.rcm"),
+        ("kpi.tds", "plain.tds"),
+        ("kpi.undivided_interest", "plain.undivided_interest"),
+        ("kpi.fy_lock", "plain.fy_lock"),
+        ("kpi.correcting_journal", "plain.correcting_journal"),
+    ]
+    items = []
+    for title_key, def_key in terms:
+        items.append(html.Div([
+            html.Strong(_L(title_key, lang), style={"fontSize": "13px", "color": "#15304f"}),
+            html.Div(_L(def_key, lang), style={"fontSize": "12px", "color": "#5f728a", "marginTop": "2px"}),
+        ], className="mb-3", style={"borderBottom": "1px solid rgba(120,148,181,0.14)", "paddingBottom": "8px"}))
+    return dbc.Modal(
+        [
+            dbc.ModalHeader(dbc.ModalTitle("Plain-language guide"), close_button=True),
+            dbc.ModalBody(
+                html.Div([
+                    html.P(
+                        "Accounting screens use terms that may be unfamiliar. Here they are in plain words.",
+                        className="text-muted", style={"fontSize": "13px", "marginBottom": "14px"}
+                    ),
+                    html.Div(items),
+                ])
+            ),
+            dbc.ModalFooter(
+                dbc.Button(_L("common.close", lang), id="close-glossary-modal", n_clicks=0, color="secondary"),
+            ),
+        ],
+        id="glossary-modal", size="lg", is_open=False, centered=True,
+        style={"zIndex": "20060"},
+    )
 
 
 # ── Role configuration ────────────────────────────────────────────────────────
@@ -41,6 +154,7 @@ ROLE_CONFIG = {
             {"label": "Enrolled",      "href": "/dashboard/enrolled",         "icon": "fa-user-plus"},
             {"label": "Team Logins",   "href": "/dashboard/team-logins",      "icon": "fa-id-badge"},
             {"label": "Registers",     "href": "/dashboard/registers",        "icon": "fa-book-open"},
+            {"label": "Committee Digest", "href": "/dashboard/committee-digest", "icon": "fa-clipboard-list"},
             {"label": "Customize",     "href": "/dashboard/customize",      "icon": "fa-edit"},
             {"label": "Settings",      "href": "/dashboard/settings",       "icon": "fa-cog"},
         ],
@@ -59,6 +173,7 @@ ROLE_CONFIG = {
             {"label": "Concerns",    "href": "/dashboard/owner-concerns",   "icon": "fa-hand-point-up"},
             {"label": "Polls",       "href": "/dashboard/owner-polls",     "icon": "fa-poll"},
             {"label": "Visitor Pass","href": "/dashboard/owner-visitor-pass","icon": "fa-qrcode"},
+            {"label": "Committee Digest", "href": "/dashboard/committee-digest", "icon": "fa-clipboard-list"},
             {"label": "Settings",    "href": "/dashboard/owner-settings",   "icon": "fa-cog"},
         ],
     },
@@ -367,7 +482,7 @@ def _portal_choice_modal() -> dbc.Modal:
     )
 
 
-def _header() -> html.Header:
+def _header(lang: str = DEFAULT_LANG) -> html.Header:
     return html.Header(
         [
             html.Button(
@@ -386,7 +501,7 @@ def _header() -> html.Header:
                     ),
                     html.Div(
                         id="hdr-society-name",
-                        children="EstateHub",
+                        children=_L("app.name", lang),
                         style={"fontWeight": "700", "fontSize": "14px", "marginLeft": "10px"},
                     ),
                 ],
@@ -407,8 +522,8 @@ def _header() -> html.Header:
                         [html.I(className="fas fa-search"), html.Span("Search", className="header-search-label")],
                         id="global-card-search-btn",
                         n_clicks=0,
-                        title="Search dashboard cards",
-                        **{"aria-label": "Search dashboard cards"},
+                        title=_L("header.search", lang),
+                        **{"aria-label": _L("header.search", lang)},
                         className="header-search-btn",
                         style={
                             "background": "none", "border": "1px solid #d8e1ec", "color": "#526579",
@@ -421,7 +536,7 @@ def _header() -> html.Header:
                         html.I(className="fas fa-rotate", id="hdr-refresh-kpi-icon"),
                         id="hdr-refresh-kpi-btn",
                         n_clicks=0,
-                        title="Refresh KPIs on this tab",
+                        title=_L("header.refresh_kpi", lang),
                         className="kpi-refresh-btn",
                         style={
                             "background": "none", "border": "none", "color": "#000",
@@ -468,6 +583,9 @@ def _header() -> html.Header:
                             },
                         ),
                     ], style={"position": "relative", "marginRight": "8px"}),
+                    _language_switcher(lang),
+                    _a11y_toggle(),
+                    _glossary_toggle(lang),
                     html.Div(
                         id="hdr-avatar", children="?", n_clicks=0,
                         title="Show my QR code", role="button",
@@ -1152,10 +1270,10 @@ def _account_settings_modal() -> dbc.Modal:
 
 # ── QR modal ──────────────────────────────────────────────────────────────────
 
-def _qr_modal() -> dbc.Modal:
+def _qr_modal(lang: str = DEFAULT_LANG) -> dbc.Modal:
     return dbc.Modal(
         [
-            dbc.ModalHeader(dbc.ModalTitle("Gate Pass QR Code"), close_button=True),
+            dbc.ModalHeader(dbc.ModalTitle(_L("header.qr_title", lang)), close_button=True),
             dbc.ModalBody(
                 html.Div([
                     html.Img(id="qr-modal-img", src="",
@@ -1166,7 +1284,7 @@ def _qr_modal() -> dbc.Modal:
                     html.Div(id="qr-modal-validity", className="mt-2 text-center"),
                     html.Hr(),
                     dbc.Button(
-                        [html.I(className="fas fa-wifi me-2"), "Write to NFC Tag"],
+                        [html.I(className="fas fa-wifi me-2"), _L("header.qr_write_nfc", lang)],
                         id="qr-modal-write-nfc-btn", n_clicks=0,
                         color="primary", size="lg",
                         style={"width": "100%", "marginBottom": "10px"},
@@ -1199,11 +1317,11 @@ def _qr_modal() -> dbc.Modal:
                                    color="link", style={"color": "#e74c3c", "fontSize": "18px"}),
                         dbc.Button([html.I(className="fas fa-microchip me-2"), "Program NFC"],
                                    id="program-nfc-btn", n_clicks=0, color="warning", size="sm", style={"display": "none"}),
-                        dbc.Button([html.I(className="fas fa-download me-2"), "Save PNG"],
+                        dbc.Button([html.I(className="fas fa-download me-2"), _L("header.qr_save_png", lang)],
                                    id="save-qr-png-btn", n_clicks=0, color="success", size="sm"),
-                        dbc.Button([html.I(className="fas fa-print me-2"), "Print"],
+                        dbc.Button([html.I(className="fas fa-print me-2"), _L("header.qr_print", lang)],
                                    id="print-qr-png-btn", n_clicks=0, color="info", size="sm"),
-                        dbc.Button("Close", id="close-qr-modal", n_clicks=0, color="secondary"),
+                        dbc.Button(_L("common.close", lang), id="close-qr-modal", n_clicks=0, color="secondary"),
                         dcc.Download(id="qr-download"),
                     ],
                     style={"display": "flex", "alignItems": "center",
@@ -1257,7 +1375,7 @@ def _global_card_search_modal() -> dbc.Modal:
 
 # ── Full shell layout ─────────────────────────────────────────────────────────
 
-def shell_layout() -> html.Div:
+def shell_layout(lang: str = DEFAULT_LANG) -> html.Div:
     return html.Div(
         [
             # ── Routing ────────────────────────────────────────────────────────
@@ -1270,6 +1388,90 @@ def shell_layout() -> html.Div:
             dcc.Store(id="auth-store",             storage_type="local", data=None),
             # cookie-store: localStorage — society selection cookie
             dcc.Store(id="cookie-store",            storage_type="local", data={}),
+            # lang-store: memory — chosen UI language (eh_lang cookie is the
+            # source of truth on reload; this store is set by the toggle).
+            dcc.Store(id="lang-store",               storage_type="memory", data=lang),
+            # Accessibility: apply large-text / high-contrast from localStorage
+            # on every load so the choice survives refreshes.
+            html.Script(
+                """
+                (function(){
+                    try {
+                        var mode = localStorage.getItem('eh-a11y') || 'none';
+                        var doc = document.documentElement;
+                        doc.classList.remove('large-text','high-contrast');
+                        if (mode === 'large' || mode === 'both') doc.classList.add('large-text');
+                        if (mode === 'contrast' || mode === 'both') doc.classList.add('high-contrast');
+                    } catch (e) {}
+                })();
+                """,
+            ),
+            # Online/offline banner for the gate (security) portal — shows when
+            # the connection drops so a guard knows scans are being queued.
+            html.Script(
+                """
+                (function(){
+                    var banner = null;
+                    function show(msg, kind) {
+                        if (!banner) {
+                            banner = document.createElement('div');
+                            banner.id = 'offline-banner';
+                            banner.style.cssText =
+                                'position:fixed;top:0;left:0;right:0;z-index:21000;padding:8px 12px;'+
+                                'font-size:13px;font-family:sans-serif;display:flex;'+
+                                'align-items:center;justify-content:center;gap:8px;'+
+                                'box-shadow:0 2px 8px rgba(0,0,0,.15);';
+                            document.body.insertBefore(banner, document.body.firstChild);
+                        }
+                        banner.textContent = '';
+                        var dot = document.createElement('span');
+                        dot.style.cssText = 'width:8px;height:8px;border-radius:50%;'+
+                            (kind==='offline'?'background:#de5c52;':'background:#17976e;');
+                        banner.appendChild(dot);
+                        banner.appendChild(document.createTextNode(msg));
+                        banner.style.background = kind==='offline'?'#fdecea':'#e7f7ef';
+                        banner.style.color = kind==='offline'?'#b00000':'#17673e';
+                        banner.style.display = 'flex';
+                    }
+                    function hide() {
+                        if (banner) banner.style.display = 'none';
+                    }
+                    function setOnline(online) {
+                        show(online ? 'You are back online — queued scans will sync.' : 'Offline — scans are queued and will sync when you reconnect.', online ? 'online' : 'offline');
+                        if (online) setTimeout(hide, 4000);
+                    }
+                    // SW messages.
+                    if (navigator.serviceWorker) {
+                        navigator.serviceWorker.addEventListener('message', function (e) {
+                            if (!e.data || !e.data.type) return;
+                            if (e.data.type === 'OFFLINE') setOnline(false);
+                            if (e.data.type === 'ONLINE') setOnline(true);
+                            if (e.data.type === 'SCAN_SYNCED') {
+                                console.log('Scan synced', e.data.scanId, e.data.result);
+                            }
+                        });
+                    }
+                    // Fallback to navigator.onLine.
+                    window.addEventListener('online', function () { setOnline(true); });
+                    window.addEventListener('offline', function () { setOnline(false); });
+                    if (!navigator.onLine) setOnline(false);
+                    // Expose for the QR scanner to queue scans while offline.
+                    window.EstateHubOffline = {
+                        queueScan: function (imageData) {
+                            if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+                                var mc = new MessageChannel();
+                                mc.port1.onmessage = function (e) {
+                                    if (e.data && e.data.queuedId) console.log('Scan queued', e.data.queuedId);
+                                };
+                                navigator.serviceWorker.controller.postMessage(
+                                    { type: 'QUEUE_SCAN', imageData: imageData }, [mc.port2]);
+                            }
+                        },
+                        isOnline: function () { return navigator.onLine; },
+                    };
+                })();
+                """,
+            ),
             # ephemeral stores — memory (JS variable, reset on mount)
             dcc.Store(id="toast-store",             storage_type="memory", data=None),
             # Bumped when a compulsory first-login password change succeeds;
@@ -1359,11 +1561,11 @@ def shell_layout() -> html.Div:
                              className="sidebar-overlay", style={"display": "none"}),
                     html.Div(
                         [
-                            _header(),
+                            _header(lang),
                             html.Main(
                                 [
                                     dbc.Button(
-                                        [html.I(className="fas fa-arrow-left me-2"), "Back"],
+                                        [html.I(className="fas fa-arrow-left me-2"), _L("common.back", lang)],
                                         id="drill-back-btn", n_clicks=0,
                                         color="secondary", size="sm", outline=True,
                                         className="mb-3", style={"display": "none"},
@@ -1461,7 +1663,9 @@ def shell_layout() -> html.Div:
             _account_settings_modal(),
 
             # ── QR modal ───────────────────────────────────────────────────────
-            _qr_modal(),
+            _qr_modal(lang),
+            # ── Plain-language glossary modal ──────────────────────────────────
+            _glossary_modal(lang),
 
             # ── Bulk Enroll modal ────────────────────────────────────────────────
             _bulk_enroll_modal(),

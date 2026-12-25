@@ -1481,3 +1481,148 @@ button:focus-visible,
         margin-right: 0 !important;
     }
 }
+
+/* ═════════════════════════════════════════════════════════════════════
+   ACCESSIBILITY — large-text & high-contrast modes (UX review)
+   Toggled via the header accessibility button; state lives in localStorage
+   (eh-large-text / eh-high-contrast) and is reapplied by clientside JS.
+   ═════════════════════════════════════════════════════════════════════ */
+
+html.large-text,
+body.large-text {
+    --font-scale: 1.25;
+    font-size: calc(var(--font-scale) * 1rem) !important;
+}
+html.large-text .snav-link,
+html.large-text .snav-link i,
+html.large-text .kpi-card .card-body,
+html.large-text .portal-page h2,
+html.large-text .btn,
+html.large-text .form-control,
+html.large-text .form-select,
+html.large-text .table th,
+html.large-text .table td,
+html.large-text .modal-body,
+html.large-text .modal-title,
+html.large-text .breadcrumb-item,
+html.large-text .bc-item,
+html.large-text .field-error,
+html.large-text .form-banner,
+html.large-text .field-tooltip-icon {
+    font-size: calc(var(--font-scale) * 1rem) !important;
+}
+html.large-text .kpi-card {
+    height: 110px !important;
+}
+html.large-text .portal-page .card-header,
+html.large-text .portal-page .card-body,
+html.large-text .modal-body {
+    padding: 16px 20px !important;
+}
+html.large-text .btn {
+    min-height: 48px !important;
+    padding: 10px 16px !important;
+    font-size: calc(var(--font-scale) * 1rem) !important;
+}
+html.large-text input,
+html.large-text select,
+html.large-text textarea {
+    font-size: calc(var(--font-scale) * 1rem) !important;
+    min-height: 44px !important;
+}
+
+/* High contrast: strong dark-on-light, doubled borders, no reliance on color alone. */
+html.high-contrast,
+body.high-contrast {
+    --text-main: #000000;
+    --text-soft: #1a1a1a;
+    --line-soft: rgba(0,0,0,0.5);
+    background: #ffffff !important;
+    color: #000000 !important;
+}
+html.high-contrast .app-sidebar,
+html.high-contrast .glass-sidebar {
+    background: #000000 !important;
+    color: #ffffff !important;
+    border-right: 2px solid #ffffff !important;
+}
+html.high-contrast .snav-link {
+    color: #ffffff !important;
+    border: 1px solid #ffffff !important;
+    background: #000000 !important;
+}
+html.high-contrast .snav-link--active {
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: inset 0 0 0 2px #000000 !important;
+}
+html.high-contrast .glass-header {
+    background: #ffffff !important;
+    border: 2px solid #000000 !important;
+    color: #000000 !important;
+}
+html.high-contrast .portal-page .card,
+html.high-contrast .dnd-card>.card,
+html.high-contrast .kpi-card .card {
+    border: 2px solid #000000 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+}
+html.high-contrast .portal-page .card-header,
+html.high-contrast .dnd-card .card-header {
+    background: #f0f0f0 !important;
+    border-bottom: 2px solid #000000 !important;
+    color: #000000 !important;
+}
+html.high-contrast .table thead th {
+    background: #d9d9d9 !important;
+    color: #000000 !important;
+    border-bottom: 2px solid #000000 !important;
+}
+html.high-contrast .table tbody td {
+    border-color: #000000 !important;
+    color: #000000 !important;
+}
+html.high-contrast .btn {
+    border: 2px solid #000000 !important;
+    color: #000000 !important;
+    background: #ffffff !important;
+}
+html.high-contrast .btn-primary,
+html.high-contrast .btn-success,
+html.high-contrast .btn-danger,
+html.high-contrast .btn-warning,
+html.high-contrast .btn-info {
+    border: 2px solid #000000 !important;
+}
+html.high-contrast .field-error {
+    color: #b00000 !important;
+    border: 2px solid #b00000 !important;
+}
+html.high-contrast ::-webkit-scrollbar-thumb {
+    background: #000000 !important;
+}
+
+/* Accessibility button group styling */
+#a11y-toggle-btn {
+    border: 1px solid #d8e1ec !important;
+    color: #526579 !important;
+    fontSize: 12px;
+    padding: 6px 10px;
+    borderRadius: 8px;
+    background: rgba(255,255,255,0.8);
+}
+
+/* Respect OS-level forced colors / high contrast */
+@media (forced-colors: active) {
+    html { border: 2px solid CanvasText; }
+}
+
+/* Respect OS-level reduced motion already handled above; keep. */
+
+/* Ensure focus rings remain visible under high contrast. */
+html.high-contrast :focus-visible {
+    outline: 3px solid #000000 !important;
+    outline-offset: 2px !important;
+}
+
