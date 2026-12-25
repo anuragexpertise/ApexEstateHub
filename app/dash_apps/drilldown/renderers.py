@@ -1460,6 +1460,13 @@ def render_list_card(card_id: str, title: str, icon: str,
         # receipts/expenses. Same single-global-modal pattern as Bulk
         # Enroll above (see bank_reconcile_callbacks.py).
         if entity in ("receipts", "expenses"):
+            header_right.append(html.Div(
+                html.Small(
+                    [html.I(className="fas fa-info-circle me-1"), "Tip: click “Bulk Reconcile” to upload a bank statement, or “Reconcile” on a row to match a single line."],
+                    style={"color": "#7d8ea3", "fontSize": "11px", "marginBottom": "2px", "display": "block"},
+                ),
+                style={"marginRight": "6px", "display": "flex", "alignItems": "center"},
+            ))
             header_right.append(dbc.Button(
                 [html.I(className="fas fa-file-invoice-dollar me-1"), "Bulk Reconcile"],
                 id={"type": "btn-bulk-reconcile", "entity": entity},

@@ -134,7 +134,7 @@ KPI_CARDS = {
         "query": """
             SELECT COUNT(*) AS v
             FROM receipts
-            WHERE society_id=%s AND status='pending'
+            WHERE society_id=%s AND status='pending' AND reconciled_at IS NULL
         """,
         "params": 1, "format": "number",
         "icon": "fa-hourglass-half", "color": "#e59620",

@@ -23661,7 +23661,8 @@ BEGIN
           LEFT JOIN vendors        v  ON v.id  = r.entity_id AND r.role = 'vendor'
           LEFT JOIN security_staff s  ON s.id  = r.entity_id AND r.role = 'security'
          WHERE r.society_id = p_society_id AND r.status = 'pending'
-           AND fn_receipt_verifier_error(r.society_id, p_user_id, r.created_by, r.verifier_policy, NULL) IS NULL;
+            AND r.reconciled_at IS NULL
+            AND fn_receipt_verifier_error(r.society_id, p_user_id, r.created_by, r.verifier_policy, NULL) IS NULL;
     END IF;
 
     IF v_finance THEN

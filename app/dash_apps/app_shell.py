@@ -801,11 +801,19 @@ def _bank_reconcile_picker_modal() -> dbc.Modal:
         [
             dbc.ModalHeader(dbc.ModalTitle("Reconcile Against Bank Statement"), close_button=True),
             dbc.ModalBody(
-                dcc.Loading(
-                    html.Div(id="bank-reconcile-picker-list",
-                             style={"maxHeight": "420px", "overflowY": "auto"}),
-                    type="circle", color="#17976e",
-                )
+                html.Div([
+                    html.Small(
+                        "Pick a same-amount bank line uploaded earlier (within ±7 days), or click "
+                        "“No matching line — mark reconciled manually” if none exists. "
+                        "Manual marking sets reconciled_at without a bank line.",
+                        style={"color": "#7d8ea3", "fontSize": "12px", "marginBottom": "8px", "display": "block"},
+                    ),
+                    dcc.Loading(
+                        html.Div(id="bank-reconcile-picker-list",
+                                 style={"maxHeight": "420px", "overflowY": "auto"}),
+                        type="circle", color="#17976e",
+                    ),
+                ])
             ),
             dbc.ModalFooter([
                 dbc.Button("Cancel", id="close-bank-reconcile-picker-modal", color="secondary", size="sm"),

@@ -338,29 +338,37 @@ def _instructions_for(entity: str) -> html.Div:
     label = _ENTITY_LABELS.get(entity, entity.title())
     return html.Div([
         html.P(
-            "Pick the bank account the statement was drawn from first — lines "
-            "are only matched against receipts/expenses whose money actually "
-            "landed in that account, so a second account's statement can't be "
-            "reconciled against the primary account's rows.",
-            className="mb-1",
-            style={"fontSize": "12px", "color": "#7d8ea3"},
-        ),
-        html.P(
-            f"Upload a bank statement (Excel) to reconcile against {label.lower()}.",
-            className="mb-1",
+            f"Reconcile {label.lower()} against a bank statement — choose how:",
+            className="mb-2",
             style={"fontWeight": "600", "fontSize": "13px"},
         ),
         html.P(
-            "Required columns: txn_date, description, and at least one of debit/credit.",
+            "A) Bulk upload: pick the bank account this statement was drawn from, download "
+            "the template, fill it with your statement rows (txn_date, description, "
+            "credit for money-in), and upload it. Rows with a matching reference (UTR / "
+            "cheque no) within ±3 days are reconciled automatically.",
             className="mb-1",
-            style={"fontSize": "12px", "color": "#de5c52"},
+            style={"fontSize": "12px", "color": "#7d8ea3"},
         ),
         html.P(
-            "reference_no (cheque no / UTR / UPI ref) is optional but strongly "
-            "recommended — only rows with a matching reference are reconciled "
-            "automatically. Everything else is left for you to confirm below.",
+            "B) Per row: click “Reconcile” on an individual receipt row to pick a matching "
+            "already-uploaded bank line, or “mark reconciled manually” when no bank line "
+            "exists yet.",
+            className="mb-1",
+            style={"fontSize": "12px", "color": "#7d8ea3"},
+        ),
+        html.P(
+            "Only unreconciled receipts are offered, and only for accounts whose money "
+            "actually landed in the chosen bank account.",
             className="mb-2",
             style={"fontSize": "12px", "color": "#7d8ea3"},
+        ),
+        html.P(
+            "Required columns: txn_date, description, and at least one of debit/credit. "
+            "reference_no (cheque no / UTR / UPI ref) is optional but recommended — only "
+            "rows with a matching reference are reconciled automatically.",
+            className="mb-2",
+            style={"fontSize": "12px", "color": "#de5c52"},
         ),
         html.P(
             "Download the template below for the exact column names and a sample row.",
