@@ -448,10 +448,10 @@ PROFILE_ACTIONS: dict[str, list[dict]] = {
             "color": "primary",
             # 2026-08: opened from apartment-only to all portals — actual
             # eligibility for a given event is gated by that event's own
-            # open_to column (all/members_only/residents_only), enforced
+            # open_to column (all/resident_only/resident_and_staff), enforced
             # server-side in fn_sell_event_ticket. This role list only
             # controls whether the action button/card appears at all.
-            "roles": ["apartment", "vendor", "security"],
+            "roles": ["apartment", "staff", "supervisor", "accountant", "auditor", "ca", "adviser", "security"],
         },
     ],
 

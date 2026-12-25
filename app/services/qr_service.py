@@ -523,7 +523,7 @@ def validate_event_ticket_qr(ticket_item_id: int, society_id: int, security_user
     try:
         item = db._execute("""
             SELECT eti.*, et.booking_reference, et.event_id,
-                   e.title as event_title, e.event_date, e.venue,
+                   e.title as event_title, e.event_date, e.event_time, e.venue,
                    r.status as receipt_status
               FROM event_ticket_items eti
               JOIN event_tickets et ON et.id = eti.event_ticket_id
@@ -546,6 +546,23 @@ def validate_event_ticket_qr(ticket_item_id: int, society_id: int, security_user
         
         if item["status"] == "pending" or item.get("receipt_status") == "pending":
             return {"status": "FAIL", "reason": "Ticket payment is pending confirmation", "gate_action": "deny"}
+
+        # Event must not already be in the past (date + time).
+        from datetime import date as _date, datetime as _dt
+        _ev_date = item.get("event_date")
+        _ev_time = item.get("event_time")
+        if _ev_date is not None:
+            try:
+                ev_d = _ev_date if isinstance(_ev_date, _date) else _date.fromisoformat(str(_ev_date)[:10])
+                now = _dt.now()
+                if ev_d < now.date():
+                    return {"status": "FAIL", "reason": "Event has already passed", "gate_action": "deny"}
+                if ev_d == now.date() and _ev_time is not None:
+                    ev_t = _ev_time if hasattr(_ev_time, "hour") else _dt.strptime(str(_ev_time)[:5], "%H:%M").time()
+                    if ev_t < now.time():
+                        return {"status": "FAIL", "reason": "Event has already passed", "gate_action": "deny"}
+            except (ValueError, TypeError):
+                pass
 
         # Mark ticket item as USED
         db._execute("""

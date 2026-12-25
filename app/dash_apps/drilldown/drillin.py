@@ -247,7 +247,7 @@ DRILLIN_CONFIG: dict[tuple[str, str], dict] = {
     # show as cards is narrowed per-event at open time in
     # drillin_callbacks.py's drillin_navigate() (special-cased there,
     # keyed off this same (table, field) pair), scoped to that specific
-    # event's open_to ('all' / 'members_only' / 'residents_only') — not
+    # event's open_to ('all' / 'resident_only' / 'resident_and_staff') — not
     # something a static config entry can express on its own since the
     # same entry is shared by every event regardless of its own open_to.
     ("event_ticket_items", "entity_id"): {

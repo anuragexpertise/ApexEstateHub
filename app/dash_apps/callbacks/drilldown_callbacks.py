@@ -1049,7 +1049,8 @@ def register_drilldown_callbacks(app):
             entity = "accounts" if trig_type == "cb-account" else id_dict.get("entity")
             pk = id_dict.get("acc") if trig_type == "cb-account" else id_dict.get("pk")
             singular = to_singular(entity)
-            record = loaders.load_profile(singular, pk, sid)
+            _lp_user_id = get_current_user_id() if entity == "event_ticket_items" else None
+            record = loaders.load_profile(singular, pk, sid, user_id=_lp_user_id)
             if not record:
                 if entity == "todo_tasks":
                     # Done (or taken) by someone else since the list was drawn: refresh instead of a dead click.
@@ -1698,25 +1699,42 @@ def register_drilldown_callbacks(app):
                     content, bc, db_err = _render_current(store, auth)
                 return store, content, bc, kpi_style, toast
 
-            # ── Verify event ticket item (admin only, from event_ticket_items list) ────────
+            # ── Verify event ticket (admin only) ──────────────────────────────
+            # entity == "event_ticket"   → parent ticket: verify full purchase
+            #                             (receipt + all items → active)
+            # entity == "event_ticket_items" → single item: verify only that item
             elif action == "verify_event_ticket":
                 if not _require_admin(auth):
-                    toast = {"_toast": {"type": "error", "message": "Only society admin can verify"}}
+                    toast = {"_toast": {"type": "error", "message": "Admin only — cannot verify"}}
                     return store, content, bc, {"display": "none"}, toast
                 user_id = get_current_user_id()
-                # pk is event_ticket_items.id — verify only THIS item,
-                # not all items under the same event ticket.
-                et_row = db._execute(
-                    "SELECT status FROM event_ticket_items WHERE id = %s",
-                    (int(pk),), fetch_one=True,
-                )
-                if not et_row:
-                    toast = {"_toast": {"type": "error", "message": "Event ticket item not found"}}
-                    return store, content, bc, {"display": "none"}, toast
-                if et_row["status"] != "pending":
-                    toast = {"_toast": {"type": "error", "message": "Only pending items can be verified"}}
-                    return store, content, bc, {"display": "none"}, toast
-                ok, msg = loaders.verify_event_ticket_item(int(pk), user_id, sid)
+                entity = id_dict.get("entity")
+                if entity == "event_ticket_items":
+                    # pk is event_ticket_items.id — verify only THIS item.
+                    et_row = db._execute(
+                        "SELECT status FROM event_ticket_items WHERE id = %s",
+                        (int(pk),), fetch_one=True,
+                    )
+                    if not et_row:
+                        toast = {"_toast": {"type": "error", "message": "Ticket item not found"}}
+                        return store, content, bc, {"display": "none"}, toast
+                    if et_row["status"] != "pending":
+                        toast = {"_toast": {"type": "error", "message": "Only pending items verify"}}
+                        return store, content, bc, {"display": "none"}, toast
+                    ok, msg = loaders.verify_event_ticket_item(int(pk), user_id, sid)
+                else:
+                    # pk is event_tickets.id — verify the full purchase.
+                    et_row = db._execute(
+                        "SELECT status FROM event_tickets WHERE id = %s",
+                        (int(pk),), fetch_one=True,
+                    )
+                    if not et_row:
+                        toast = {"_toast": {"type": "error", "message": "Event ticket not found"}}
+                        return store, content, bc, {"display": "none"}, toast
+                    if et_row["status"] != "pending":
+                        toast = {"_toast": {"type": "error", "message": "Only pending tickets verify"}}
+                        return store, content, bc, {"display": "none"}, toast
+                    ok, msg = loaders.verify_event_ticket(int(pk), user_id, None)
                 store["refresh"] = True
                 toast = {"_toast": {"type": "success" if ok else "error", "message": msg}}
                 content, bc, db_err = _render_current(store, auth)
@@ -2305,7 +2323,7 @@ def register_drilldown_callbacks(app):
             "deposit_dispose": {"admin"}, "deposit_dispose_new": {"admin"},
             "disposal_reverse": {"admin"}, "disposal_reverse_new": {"admin"},
             "vendor_pass": {"admin", "vendor"}, "vendor_pass_new": {"admin", "vendor"},
-            "event_ticket": {"admin", "apartment"}, "event_ticket_new": {"admin", "apartment"},
+            "event_ticket": {"admin", "apartment", "vendor", "security", "staff", "supervisor", "accountant", "auditor", "ca", "adviser"}, "event_ticket_new": {"admin", "apartment", "vendor", "security", "staff", "supervisor", "accountant", "auditor", "ca", "adviser"},
             "master_society": {"master"},
         }
         _actor_role = get_current_user_role()
@@ -4049,7 +4067,7 @@ def _render_card(
                 # same self-buy shape as apartment above (own identity only,
                 # same merged[...] override at save time), just resolving a
                 # different profile table. Actual eligibility for THIS event
-                # (open_to='all'/'members_only'/'residents_only') is enforced
+                # (open_to) is enforced
                 # server-side in fn_sell_event_ticket, not here — this is
                 # display only.
                 apt_user_id = get_current_user_id()
@@ -4062,6 +4080,10 @@ def _render_card(
                     rec = loaders.load_profile("security", linked_id, sid_val) or {} \
                           if linked_id and sid_val else {}
                     buyer_label = rec.get("name") or "Security"
+            elif caller_role in ("staff", "supervisor", "accountant", "auditor", "ca", "adviser"):
+                # Staff roles can self-buy if the event open_to permits it.
+                apt_user_id = get_current_user_id()
+                buyer_label = caller_role.title()
             # else: admin — buyer is now picked via the entity_id/role
             # drill-in (Tweak 1, 2026-08) instead of a flat apartment-only
             # dropdown; drillin_navigate() in drillin_callbacks.py scopes
@@ -6414,7 +6436,16 @@ def _save_event(db, d, sid, is_edit, pk):
     except (TypeError, ValueError):
         _ticket_price2 = 0
 
-
+    if _ticket_price < 0 or _ticket_price2 < 0:
+        return False, "Ticket prices cannot be negative", None
+    if not is_edit:
+        _ev_date = d.get("event_date")
+        if _ev_date:
+            try:
+                if dt_date.fromisoformat(str(_ev_date)[:10]) < dt_date.today():
+                    return False, "Event date cannot be in the past", None
+            except (ValueError, TypeError):
+                return False, "Invalid event date", None
 
     _ticket_name = (d.get("ticket_name") or "Adult").strip()
     _ticket_name2 = (d.get("ticket_name2") or "Child").strip()
@@ -7584,6 +7615,8 @@ def _apply_portal_filters(filters: dict, auth: dict) -> dict:
             # at any lifecycle stage (invited/bid_submitted/assigned/
             # resolved), not just formally-assigned ones.
             f["vnd_assignee_id"] = vendor_linked_id
+        # Vendor's own bought tickets: event_tickets.user_id = users.id.
+        f["owner_user_id"] = get_current_user_id() or -1
     elif role == "security":
         # linked_id for security = security_staff.id, and fn_security_list
         # now returns security_staff.id as `id` too (previously returned
@@ -7593,6 +7626,8 @@ def _apply_portal_filters(filters: dict, auth: dict) -> dict:
         if sec_staff_id:
             f["security_id"] = sec_staff_id
         # user_id is used for receipts (created_by = users.id)
+        # Security's own bought tickets: event_tickets.user_id = users.id.
+        f["owner_user_id"] = get_current_user_id() or -1
         sec_user_id = get_current_user_id()
         if sec_user_id:
             f["user_id"] = sec_user_id

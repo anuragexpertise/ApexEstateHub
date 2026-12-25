@@ -3011,17 +3011,30 @@ def load_profile(entity_singular: str, pk, society_id=None, user_id=None) -> dic
         # pk = event_ticket_items.id (matches the -EVT-<id> QR payload).
         # Surfaces the parent event + booking so the scan profile has the
         # date / venue / ticket-type context a gate guard needs.
+        # Non-admin callers pass user_id to scope to their own bought tickets.
         if entity_singular == "event_ticket":
-            r = db._execute(
-                "SELECT eti.*, "
-                "  e.title AS event_title, e.event_date, e.event_time, e.venue, "
-                "  et.booking_reference, et.quantity_adult, et.quantity_child, et.amount AS booking_amount "
-                "FROM event_ticket_items eti "
-                "JOIN event_tickets et ON et.id=eti.event_ticket_id "
-                "JOIN events e ON e.id=et.event_id "
-                "WHERE eti.id=%s AND eti.society_id=%s",
-                (pk, society_id), fetch_one=True,
-            )
+            if user_id:
+                r = db._execute(
+                    "SELECT eti.*, "
+                    "  e.title AS event_title, e.event_date, e.event_time, e.venue, "
+                    "  et.booking_reference, et.quantity_adult, et.quantity_child, et.amount AS booking_amount "
+                    "FROM event_ticket_items eti "
+                    "JOIN event_tickets et ON et.id=eti.event_ticket_id "
+                    "JOIN events e ON e.id=et.event_id "
+                    "WHERE eti.id=%s AND eti.society_id=%s AND eti.user_id=%s",
+                    (pk, society_id, user_id), fetch_one=True,
+                )
+            else:
+                r = db._execute(
+                    "SELECT eti.*, "
+                    "  e.title AS event_title, e.event_date, e.event_time, e.venue, "
+                    "  et.booking_reference, et.quantity_adult, et.quantity_child, et.amount AS booking_amount "
+                    "FROM event_ticket_items eti "
+                    "JOIN event_tickets et ON et.id=eti.event_ticket_id "
+                    "JOIN events e ON e.id=et.event_id "
+                    "WHERE eti.id=%s AND eti.society_id=%s",
+                    (pk, society_id), fetch_one=True,
+                )
             return dict(r) if r else None
 
         # ── PATROL LOCATION ─────────────────────────────────────────────
@@ -3228,6 +3241,14 @@ def delete_entity(entity_plural: str, pk, society_id=None, reason: str | None = 
             return True, "Security staff deactivated"
 
         if entity_plural == "events":
+            # Block deletion if any tickets were sold for this event; cascade
+            # would orphan sale receipts and destroy audit history.
+            has_tickets = db._execute(
+                "SELECT COUNT(*) AS n FROM event_tickets WHERE event_id=%s AND society_id=%s",
+                (pk, society_id), fetch_one=True,
+            )
+            if (has_tickets or {}).get("n", 0) > 0:
+                return False, "Cannot delete an event that has sold tickets — cancel the event instead."
             db._execute("DELETE FROM events WHERE id=%s AND society_id=%s", (pk, society_id))
             return True, "Event deleted"
 

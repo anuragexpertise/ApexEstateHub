@@ -72,6 +72,24 @@ source code. Treat any value that appears in `git log -p` as compromised.
 **What an owner can now do, in one place:** see the passbook (opening arrears included), get a push when each bill is raised, open and print / save / e-mail an invoice, and see their own payments. The committee gets correcting journals (Treasurer prepares, President or Secretary approves) and a read-only journal register for the auditor.
 
 ---
+## Recent Changes — 25 Dec 2026: event & event-ticket workflow hardening
+
+| Change | Files | Description |
+|---|---|---|
+| **Events `open_to` aligned UI ↔ backend** | `database/estatehub.sql`, `app/dash_apps/drilldown/schema_introspect.py`, `app/dash_apps/drilldown/renderers.py` | The `events.open_to` column now carries a `CHECK (open_to IN ('all', 'resident_only', 'resident_and_staff'))`. Three tiers: `resident_only` (apartment owner/family/tenant, not visitor), `resident_and_staff` (above + staff, supervisor, accountant, auditor, CA, adviser, security), `all` (all above + visitor, no outsiders/vendors). The create/edit form offers exactly those three values and the profile caption matches each. |
+| **Event ticket buyer roles redefined** | `app/dash_apps/callbacks/drilldown_callbacks.py` (`_SPECIAL_ENTITY_ROLES`), `app/services/push_service.py` | `event_ticket`/`event_ticket_new` write permission now includes `apartment, staff, supervisor, accountant, auditor, ca, adviser, security` (vendor removed — vendors are "outsiders" under the new scheme). Staff roles gained self-buy capability. Vendors can no longer buy tickets. |
+| **Visitor logins blocked from buying** | `database/estatehub.sql` (`fn_sell_event_ticket`) | The function now rejects `user_type = 'visitor'` buyers, closing the gap where a visitor login (role=`apartment`, user_type=`visitor`) could pass the role check but has no purchasing entitlement. |
+| **Ticket profile renders every item's QR** | `app/dash_apps/drilldown/loaders.py`, `app/dash_apps/drilldown/renderers.py` | The post-save toast links to the parent `event_tickets.id`, but the profile previously rendered only one QR using that id as a ticket-item id (wrong ticket, or no ticket at all). It now discriminates parent vs item: parent profiles render a QR card per ticket item (Adult + Child), item profiles render the single item's QR, print and email flow use the item id. |
+| **Verify branches parent vs item** | `app/dash_apps/callbacks/drilldown_callbacks.py` (`verify_event_ticket`) | The Verify action always queried `event_ticket_items`, so verifying from a parent ticket profile verified a random/unrelated item. It now branches: parent `event_tickets.id` → `fn_verify_event_ticket` (receipt + all items → active); item `event_ticket_items.id` → `verify_event_ticket_item` (single item only). |
+| **Ticket list scoped to buyer for every resident role** | `app/dash_apps/callbacks/drilldown_callbacks.py` (`_apply_portal_filters`), `app/dash_apps/drilldown/loaders.py` | `list_event_ticket_items` was owner-scoped only; vendor/security now get `owner_user_id` too, so each resident sees only their own tickets (and `qr_payload` stays off the list). Item profiles are additionally scoped to the caller's `user_id` unless admin. |
+| **Free tickets confirm immediately** | `database/estatehub.sql` (`fn_sell_event_ticket`) | Zero-amount bookings now confirm to `active` straight away instead of sitting `pending` awaiting admin verification. Paid bookings by non-admin still await verification. |
+| **Booking reference persisted** | `database/estatehub.sql` (`fn_sell_event_ticket`) | `EVT-REF-<society>-<user>-<event>` is now written to `event_tickets.booking_reference` (was generated in-memory only and never stored). |
+| **Event create/edit validated** | `app/dash_apps/callbacks/drilldown_callbacks.py` (`_save_event`) | Negative ticket prices are refused; past event dates are refused on create. HTML escaping is applied once (was double-escaped via `event_service.create_event`, producing `&amp;amp;`-style corruption). |
+| **Ticket booking is transactional** | `app/services/event_service.py` (`book_event_tickets`) | The receipt + ticket + N item inserts + QR generation now run in one `db._conn()` transaction: any QR generation or DB failure rolls back the entire booking instead of leaving partial rows with `TEMP_QR` payloads. |
+| **Gate scan rejects past events** | `app/services/qr_service.py` (`validate_event_ticket_qr`) | A scanned ticket is denied when the event date (and time, when the same day) is in the past. |
+| **Events with tickets cannot be deleted** | `app/dash_apps/drilldown/loaders.py` (`delete_entity`) | `DELETE FROM events` now refuses when any `event_tickets` row references the event, preventing orphaned sale receipts and destroyed audit history. |
+
+---
 
 ## Recent Changes — 22 Dec 2026 (2): correcting journals
 
@@ -3428,7 +3446,7 @@ Status marks: ✅ built · 🟡 partly built or provisional · ⛔ exists in cod
 | **4.1 Master Admin** | Register a society ✅ · Sign the Agreement to activate a society ✅ · Manage societies and plans ✅ · Maintain statutory rule data ✅ · Inspect the platform (KPI/List/Form inspectors, Tests tab) ✅ · Custody of signing keys and scheduled jobs ✅ |
 | **4.2 Admin** | Complete society setup ✅ · Seat and change the Managing Committee ✅ · Enrol residents, vendors and guards ✅ · Issue team logins ✅ · Appoint advisers ✅ · Verify money (receipts/expenses, FIFO) ✅ · Record governance (meetings, resolutions, bye-laws, TDS/GST rates) ✅ · Run operations (concerns, polls, events, channels, assets, NOCs, gate passes) ✅ · Read statutory registers ✅ |
 | **4.3 Owner / Apartment** | See and pay dues ✅ · Vote in polls ✅ · Raise and follow concerns ✅ · Answer gate alerts ✅ · Pre-register expected visitor ✅ (QR pass) · Subscribe to alert channels ✅ · Manage the household ✅ · Buy event tickets and print receipts ✅ · Hold an office ✅ |
-| **4.4 Vendor** | Respond to concerns (bid/revise/resolve) ✅ · Buy gate pass ✅ · View own money and charge rules ✅ · Buy event tickets ✅ · Edit own profile ✅ |
+| **4.4 Vendor** | Respond to concerns (bid/revise/resolve) ✅ · Buy gate pass ✅ · View own money and charge rules ✅ · View events ✅ · Edit own profile ✅ |
 | **4.5 Security** | Gate duty (scan QR in/out) ✅ · Walk-in visitors and gate alerts ✅ · Patrol ✅ · Attendance clock in/out ✅ · Collect cash (pending receipts) ✅ · Resolve assigned concerns ✅ · Emergency ✅ |
 | **4.6 Accountant** | Prepare receipts ✅ · Prepare expenses ✅ · Cashbook entries ✅ · Read dues and reports ✅ · Confirm TDS/GST rates ✅ |
 | **4.7 Supervisor** | Set shift roster ✅ · Watch the gate and society ✅ · Assign a concern ✅ · Resolve own assigned concern ✅ · Clock in/out ✅ |

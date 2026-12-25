@@ -444,7 +444,7 @@ FIELD_CONFIG = {
             "editable": ADMIN_ONLY,
             "default": "all",
             "validation": {},
-            "tooltip": "Who can attend: all, members_only, or residents_only",
+            "tooltip": "Who can attend: all, resident_only, or resident_and_staff",
         },
         "account_id": {
             "visible": ADMIN_ONLY,

@@ -279,10 +279,9 @@ def register_drillin_callbacks(app):
             # one config entry is shared by every event regardless of its
             # own open_to). Mirrors the same open_to semantics enforced
             # server-side in fn_sell_event_ticket:
-            #   'all'            -> apartment, vendor, security
-            #   'members_only'   -> apartment only
-            #   'residents_only' -> apartment, security (vendors aren't
-            #                        residents of the society)
+            #   'resident_only'       -> apartment only (owner/family/tenant)
+            #   'resident_and_staff'  -> apartment + staff/supervisor/accountant/auditor/ca/adviser/security
+            #   'all'                 -> resident_only + resident_and_staff + visitor (no outsiders)
             if entity == "event_ticket" and field == "entity_id" and event_ticket_event_id:
                 try:
                     erow = db._execute(
@@ -293,12 +292,12 @@ def register_drillin_callbacks(app):
                 except Exception as e:  # noqa: BLE001
                     print(f"⚠️  event_ticket entity_id open_to lookup: {e}")
                     open_to = "all"
-                if open_to == "members_only":
+                if open_to == "resident_only":
                     allowed = {"apartment"}
-                elif open_to == "residents_only":
+                elif open_to == "resident_and_staff":
                     allowed = {"apartment", "security"}
-                else:
-                    allowed = {"apartment", "vendor", "security"}
+                else:  # 'all'
+                    allowed = {"apartment", "security"}
                 cfg = dict(cfg)
                 cfg["roles"] = {k: v for k, v in cfg["roles"].items() if k in allowed}
 

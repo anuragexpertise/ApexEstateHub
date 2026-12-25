@@ -1163,7 +1163,7 @@ CREATE TABLE events (
     event_date DATE NOT NULL,
     event_time TIME,
     venue VARCHAR(200),
-    open_to VARCHAR(20) DEFAULT 'all',
+    open_to VARCHAR(20) DEFAULT 'all' CHECK (open_to IN ('all', 'resident_only', 'resident_and_staff')),
     account_id INT,
     FOREIGN KEY (society_id, account_id) REFERENCES accounts (society_id, id), -- e.g. event income or event expense account
     ticket_name VARCHAR(20) DEFAULT 'Adult',
@@ -8088,10 +8088,9 @@ $$;
 -- 2026-08: generalized from apartment-only to apartment/vendor/security so
 -- "Buy Tickets" can be opened to every portal. Eligibility is now gated by
 -- the event's own open_to column instead of a hardcoded role restriction:
---   'all'            -> apartment, vendor, security
---   'members_only'   -> apartment (society members/owners) only
---   'residents_only' -> apartment + security (on-site residents; vendors
---                        are not residents of the society)
+--   'resident_only'       -> apartment (owner, family, tenant) only
+--   'resident_and_staff'  -> resident_only + staff/supervisor/accountant/auditor/ca/adviser/security
+--   'all'                 -> resident_only + resident_and_staff + visitor (any apartment), no outsiders (vendors)
 -- Also (Tweak 3): p_cheque_no/p_transaction_id added and written straight
 -- into receipts.cheque_no/receipts.transaction_id (columns that already
 -- existed) instead of the caller string-concatenating them into
@@ -8133,17 +8132,34 @@ BEGIN
     END IF;
 
     SELECT society_id, role, linked_id INTO v_society_id, v_role, v_entity_id
-    FROM users WHERE id = p_user_id AND role IN ('apartment', 'vendor', 'security');
+    FROM users WHERE id = p_user_id AND role IN ('apartment', 'vendor', 'security', 'staff', 'supervisor', 'accountant', 'auditor', 'ca', 'adviser');
     IF NOT FOUND THEN RAISE EXCEPTION 'Buyer not found or not eligible to buy tickets'; END IF;
+    IF COALESCE((SELECT user_type FROM users WHERE id = p_user_id), 'owner') = 'visitor' THEN
+        RAISE EXCEPTION 'Visitors cannot buy event tickets';
+    END IF;
 
     SELECT e.* INTO v_event FROM events e
     WHERE e.id = p_event_id AND e.society_id = v_society_id;
     IF NOT FOUND THEN RAISE EXCEPTION 'Event not found'; END IF;
 
-    IF v_event.open_to = 'members_only' AND v_role <> 'apartment' THEN
-        RAISE EXCEPTION 'This event is open to members only';
-    ELSIF v_event.open_to = 'residents_only' AND v_role NOT IN ('apartment', 'security') THEN
-        RAISE EXCEPTION 'This event is open to residents only';
+    IF v_event.open_to = 'resident_only' THEN
+        IF NOT (v_role = 'apartment' AND COALESCE((SELECT user_type FROM users WHERE id = p_user_id), 'owner') IN ('owner', 'family', 'tenant')) THEN
+            RAISE EXCEPTION 'This event is open to residents (owners, family, tenants) only';
+        END IF;
+    ELSIF v_event.open_to = 'resident_and_staff' THEN
+        IF NOT (
+            (v_role = 'apartment' AND COALESCE((SELECT user_type FROM users WHERE id = p_user_id), 'owner') IN ('owner', 'family', 'tenant'))
+            OR v_role IN ('staff', 'supervisor', 'accountant', 'auditor', 'ca', 'adviser', 'security')
+        ) THEN
+            RAISE EXCEPTION 'This event is open to residents and staff only';
+        END IF;
+    ELSIF v_event.open_to = 'all' THEN
+        IF NOT (
+            v_role = 'apartment'
+            OR v_role IN ('staff', 'supervisor', 'accountant', 'auditor', 'ca', 'adviser', 'security')
+        ) THEN
+            RAISE EXCEPTION 'This event is open to all society members';
+        END IF;
     END IF;
 
     IF v_event.event_date < CURRENT_DATE THEN
@@ -8186,6 +8202,10 @@ BEGIN
       FROM users WHERE id = p_created_by;
 
     IF v_is_admin THEN
+        v_status := 'confirmed';
+    ELSIF v_amount = 0 THEN
+        -- Free tickets need no payment: confirm immediately so the items
+        -- scan as valid without waiting for admin verification.
         v_status := 'confirmed';
     ELSE
         v_status := 'pending';
@@ -8232,15 +8252,17 @@ BEGIN
     END IF;
 
     INSERT INTO event_tickets(
-        society_id, event_id, user_id, quantity_adult, quantity_child, amount, receipt_id, issued_date, status, created_at
+        society_id, event_id, user_id, quantity_adult, quantity_child, amount, receipt_id,
+        booking_reference, issued_date, status, created_at
     ) VALUES (
-        v_society_id, p_event_id, p_user_id, COALESCE(p_quantity_adult, 0), COALESCE(p_quantity_child, 0), v_amount, v_receipt_id, p_issued_date, CASE WHEN v_status = 'confirmed' THEN 'active' ELSE 'pending' END, NOW()
+        v_society_id, p_event_id, p_user_id, COALESCE(p_quantity_adult, 0), COALESCE(p_quantity_child, 0),
+        v_amount, v_receipt_id, 'EVT-REF-' || v_society_id || '-' || p_user_id || '-' || p_event_id,
+        p_issued_date, CASE WHEN v_status = 'confirmed' THEN 'active' ELSE 'pending' END, NOW()
     ) RETURNING id INTO v_ticket_id;
 
     receipt_id := v_receipt_id;
     ticket_id := v_ticket_id;
     amount := v_amount;
-    journal_id := v_journal_id;
     status := v_status;
     RETURN NEXT;
 END;

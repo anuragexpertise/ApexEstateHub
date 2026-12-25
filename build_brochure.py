@@ -1216,7 +1216,7 @@ S += _portal_workflows("Vendor — service contractor", [
     ("Respond to concerns", "Invited → bid (revisable) or decline → assigned → resolve", "Can't bid after assigned"),
     ("Buy gate pass", "Passes → Buy Pass → versioned VND QR", "Admin can revoke/reissue"),
     ("View own money", "Receipts and charge rules", "Payments via expense approval + TDS"),
-    ("Buy event tickets", "Events → Buy Tickets; QR entry", "Ticket marked used on scan"),
+    ("View events", "Events → view only (no ticket purchase)", "Vendor is an outsider under the new event-eligibility tiers"),
     ("Edit own profile", "Settings → edit vendor profile", "vendor.self.update"),
 ])
 S += _portal_workflows("Security — gate staff", [
@@ -1243,6 +1243,7 @@ S += _portal_workflows("Supervisor — gate &amp; field oversight", [
 S += _portal_workflows("Staff — general society staff", [
     ("Daily read-only view", "Concerns, events, alert channels", "Empty capability set; no write path"),
     ("Resolve own concern", "Assigned by Supervisor/Admin → Resolved", "Own STF row only"),
+    ("Buy event tickets", "Events → Buy Tickets; QR entry", "Allowed when event open_to is 'resident_and_staff' or 'all'"),
 ])
 S += _portal_workflows("Auditor — statutory/internal auditor", [
     ("Run verification checks", "10 checks: ledger chain, journal balance, cash vouchers, receipt chains, anchors", "Each result stored with date"),

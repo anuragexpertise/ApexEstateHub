@@ -547,10 +547,9 @@ _EXPLICIT_SELECT_OPTIONS: dict[tuple[str, str], list[dict]] = {
         {"label": "Exit Only",    "value": "exit"},
     ],
     ("events", "open_to"): [
-        {"label": "Apartments", "value": "apartment"},
-        {"label": "Vendors",    "value": "vendor"},
-        {"label": "Security",   "value": "security"},
-        {"label": "ALL",        "value": "all"},
+        {"label": "All (incl. visitors)", "value": "all"},
+        {"label": "Resident only (owner/family/tenant)", "value": "resident_only"},
+        {"label": "Resident & Staff", "value": "resident_and_staff"},
     ],
     ("polls", "open_to"): [
         {"label": "GBM No Due (owners with no dues)", "value": "no_dues"},

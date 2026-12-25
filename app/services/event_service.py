@@ -26,10 +26,6 @@ def create_event(
     image: str | None = None,
 ):
     """Create an event in society."""
-    import html
-    title = html.escape(title) if title else title
-    description = html.escape(description) if description else description
-    venue = html.escape(venue) if venue else venue
     try:
         row = db._execute("""
             INSERT INTO events (
@@ -67,80 +63,93 @@ def book_event_tickets(
     """
     Book event tickets via fn_sell_event_ticket and generate N individual
     ticket item QRs (<society_id>-EVT-<ticket_item_id>).
+
+    Everything runs in ONE transaction: if any QR generation or DB write
+    fails, the whole booking (receipt + ticket + items) rolls back.
     """
+    from app.services.qr_service import generate_qr_code
+
     try:
-        r = db._execute(
-            "SELECT * FROM fn_sell_event_ticket(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-            (
-                int(user_id),
-                int(event_id),
-                int(quantity_adult),
-                int(quantity_child),
-                mode,
-                created_by,
-                issued_date or today_ist().isoformat(),
-                particulars,
-                cheque_no,
-                transaction_id,
-            ),
-            fetch_one=True,
-        )
-        ticket_id = (r or {}).get("ticket_id")
-        receipt_id = (r or {}).get("receipt_id")
-        if not ticket_id:
-            return None, "Failed to book tickets"
+        with db._conn() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT * FROM fn_sell_event_ticket(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (
+                    int(user_id),
+                    int(event_id),
+                    int(quantity_adult),
+                    int(quantity_child),
+                    mode,
+                    created_by,
+                    issued_date or today_ist().isoformat(),
+                    particulars,
+                    cheque_no,
+                    transaction_id,
+                ),
+            )
+            r = cur.fetchone()
+            r = dict(r) if r else None
+            ticket_id = (r or {}).get("ticket_id")
+            receipt_id = (r or {}).get("receipt_id")
+            if not ticket_id:
+                return None, "Failed to book tickets"
 
-        if acc_id and receipt_id:
-            db._execute("UPDATE receipts SET acc_id = %s WHERE id = %s", (acc_id, receipt_id))
+            if acc_id and receipt_id:
+                cur.execute(
+                    "UPDATE receipts SET acc_id = %s WHERE id = %s",
+                    (acc_id, receipt_id),
+                )
 
-        event_ticket_id = ticket_id
-        created_items = []
-        ticket_status = 'active' if (r or {}).get("status") == 'confirmed' else 'pending'
+            event_ticket_id = ticket_id
+            created_items = []
+            ticket_status = 'active' if (r or {}).get("status") == 'confirmed' else 'pending'
 
-        for i in range(quantity_adult):
-            item_row = db._execute("""
-                INSERT INTO event_ticket_items (event_ticket_id, society_id, ticket_type, qr_payload, status)
-                VALUES (%s, %s, 'ADULT', 'TEMP_QR', %s)
-                RETURNING id
-            """, (event_ticket_id, society_id, ticket_status), fetch_one=True)
+            for i in range(quantity_adult):
+                cur.execute("""
+                    INSERT INTO event_ticket_items (event_ticket_id, society_id, ticket_type, qr_payload, status)
+                    VALUES (%s, %s, 'ADULT', 'TEMP_QR', %s)
+                    RETURNING id
+                """, (event_ticket_id, society_id, ticket_status))
+                item_row = cur.fetchone()
+                item_id = item_row["id"]
 
-            item_id = item_row["id"]
-            qr_img, payload = generate_qr_code(society_id, "EVT", item_id)
+                qr_img, payload = generate_qr_code(society_id, "EVT", item_id)
 
-            db._execute("UPDATE event_ticket_items SET qr_payload = %s WHERE id = %s", (payload, item_id))
-            created_items.append({
-                "item_id": item_id,
-                "ticket_type": "ADULT",
-                "qr_payload": payload,
-                "qr_img": qr_img,
-            })
+                cur.execute("UPDATE event_ticket_items SET qr_payload = %s WHERE id = %s", (payload, item_id))
+                created_items.append({
+                    "item_id": item_id,
+                    "ticket_type": "ADULT",
+                    "qr_payload": payload,
+                    "qr_img": qr_img,
+                })
 
-        for i in range(quantity_child):
-            item_row = db._execute("""
-                INSERT INTO event_ticket_items (event_ticket_id, society_id, ticket_type, qr_payload, status)
-                VALUES (%s, %s, 'CHILD', 'TEMP_QR', %s)
-                RETURNING id
-            """, (event_ticket_id, society_id, ticket_status), fetch_one=True)
+            for i in range(quantity_child):
+                cur.execute("""
+                    INSERT INTO event_ticket_items (event_ticket_id, society_id, ticket_type, qr_payload, status)
+                    VALUES (%s, %s, 'CHILD', 'TEMP_QR', %s)
+                    RETURNING id
+                """, (event_ticket_id, society_id, ticket_status))
+                item_row = cur.fetchone()
+                item_id = item_row["id"]
 
-            item_id = item_row["id"]
-            qr_img, payload = generate_qr_code(society_id, "EVT", item_id)
+                qr_img, payload = generate_qr_code(society_id, "EVT", item_id)
 
-            db._execute("UPDATE event_ticket_items SET qr_payload = %s WHERE id = %s", (payload, item_id))
-            created_items.append({
-                "item_id": item_id,
-                "ticket_type": "CHILD",
-                "qr_payload": payload,
-                "qr_img": qr_img,
-            })
+                cur.execute("UPDATE event_ticket_items SET qr_payload = %s WHERE id = %s", (payload, item_id))
+                created_items.append({
+                    "item_id": item_id,
+                    "ticket_type": "CHILD",
+                    "qr_payload": payload,
+                    "qr_img": qr_img,
+                })
 
-        booking_ref = f"EVT-REF-{society_id}-{user_id}-{event_id}"
-        return {
-            "event_ticket_id": event_ticket_id,
-            "receipt_id": (r or {}).get("receipt_id"),
-            "booking_reference": booking_ref,
-            "total_amount": D((r or {}).get("amount") or 0),
-            "items": created_items,
-        }, "Tickets booked successfully"
+            booking_ref = f"EVT-REF-{society_id}-{user_id}-{event_id}"
+            return {
+                "event_ticket_id": event_ticket_id,
+                "receipt_id": (r or {}).get("receipt_id"),
+                "booking_reference": booking_ref,
+                "total_amount": D((r or {}).get("amount") or 0),
+                "items": created_items,
+            }, "Tickets booked successfully"
 
     except Exception as e:  # noqa: BLE001
         logger.error(f"Error booking event tickets: {e}")

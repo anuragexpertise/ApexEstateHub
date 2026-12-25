@@ -2008,14 +2008,34 @@ def _render_profile_card_inner(card_id: str, title: str, icon: str,
     # tickets previously had no print/download flow at all, only this
     # in-app QR view. Buttons reuse the same letterhead as receipts/NOCs
     # (print_letterhead.py); see document_actions.py.
+    #
+    # pk_val can be either a parent event_tickets.id (opened from the post-save
+    # toast) or an event_ticket_items.id (opened from the list / gate scan).
+    # Parent rows carry quantity_adult/quantity_child but no ticket_type/qr_payload;
+    # item rows carry ticket_type/qr_payload. For parents we render every item's
+    # QR; for items we render the single item's QR.
     event_ticket_qr_section = []
     if entity == "event_ticket" and pk_val:
         try:
             from app.services.qr_service import generate_qr_code
             qr_society_id = record_dict.get("society_id") or society_id
-            qr_img, qr_payload = generate_qr_code(qr_society_id, "EVT", pk_val)
-            if qr_img:
-                status = record_dict.get("status", "")
+            is_item = bool(record_dict.get("ticket_type"))
+            if is_item:
+                ticket_items = [record_dict]
+            else:
+                # Parent ticket: fetch all its items so the booking view shows
+                # every scannable QR (Adult + Child).
+                ticket_items = db._execute(
+                    "SELECT id, ticket_type, qr_payload, status FROM event_ticket_items "
+                    "WHERE event_ticket_id = %s AND society_id = %s ORDER BY id",
+                    (pk_val, qr_society_id), fetch_all=True,
+                ) or []
+            for ti in ticket_items:
+                ti_id = ti["id"]
+                qr_img, qr_payload = generate_qr_code(qr_society_id, "EVT", ti_id)
+                if not qr_img:
+                    continue
+                status = ti.get("status") or record_dict.get("status", "")
                 color = (
                     "#27ae60" if status == "used"
                     else "#e74c3c" if status == "cancelled"
@@ -2038,7 +2058,7 @@ def _render_profile_card_inner(card_id: str, title: str, icon: str,
                 from app.services import document_spec as ds
                 _t_title = record_dict.get("event_title", "Event")
                 _t_rows = [
-                    ("Ticket Type", record_dict.get("ticket_type", "")),
+                    ("Ticket Type", ti.get("ticket_type", "")),
                     ("Date & Time", f"{record_dict.get('event_date') or ''} {record_dict.get('event_time') or ''}".strip()),
                     ("Venue", record_dict.get("venue", "")),
                     ("Status", (status or "active").upper()),
@@ -2046,14 +2066,14 @@ def _render_profile_card_inner(card_id: str, title: str, icon: str,
                 doc_store, doc_buttons = document_actions(
                     "event-ticket",
                     ds.new_spec(
-                        kind="event-ticket", title=f"{_t_title} — Ticket", filename=f"Ticket_{pk_val}",
+                        kind="event-ticket", title=f"{_t_title} — Ticket", filename=f"Ticket_{ti_id}",
                         society_id=qr_society_id, letterhead=letterhead,
                         blocks=[ds.heading(_t_title),
                                 ds.note(f"Booking Ref: {record_dict.get('booking_reference', '')}"),
                                 *([ds.note("Provisional - Subject to realization of funds")] if is_provisional else []),
                                 ds.rows(_t_rows)],
                         qr_url=qr_img, qr_caption=QR_CAPTION, subject=f"Ticket - {_t_title}",
-                        stamp={"table": "event_ticket_items", "id": pk_val}),
+                        stamp={"table": "event_ticket_items", "id": ti_id}),
                     email_label="Email Ticket", size="sm", bordered=False, margin_top="10px")
 
                 event_ticket_qr_section.append(
@@ -7617,9 +7637,9 @@ def render_event_ticket_card(
                              "padding": "8px 14px", "marginBottom": "12px"})
 
     _OPEN_TO_CAPTIONS = {
-        "all": "Open to everyone",
-        "members_only": "Open to members (apartments) only",
-        "residents_only": "Open to residents (apartments + security) only",
+        "all": "Open to all society members (incl. visitors)",
+        "resident_only": "Open to residents only (owners, family, tenants)",
+        "resident_and_staff": "Open to residents and staff (accountant, auditor, CA, adviser, security)",
     }
 
     # -- Buyer field: admin drills in to any eligible apartment/vendor/

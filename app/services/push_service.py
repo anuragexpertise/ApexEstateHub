@@ -509,16 +509,16 @@ def notify_poll_closed(society_id, poll_title):
 def notify_event_created(society_id, event_title, open_to="all", event_date=None):
     """
     Push a new-event alert to everyone matching open_to.
-    open_to: 'apartment' | 'vendor' | 'security' | 'all'
+    open_to: 'all' | 'resident_only' | 'resident_and_staff'
     """
     notify_kpi_update(society_id, "events")
     role_map = {
-        "apartment": ["apartment"],
-        "vendor":    ["vendor"],
-        "security":  ["security"],
-        "all":       ["apartment", "vendor", "security"],
+        "resident_only": ["apartment"],
+        "resident_and_staff": ["apartment", "staff", "supervisor", "accountant", "auditor", "ca", "adviser", "security"],
+        "all": ["apartment", "vendor", "security", "staff", "supervisor", "accountant", "auditor", "ca", "adviser"],
     }
-    roles = role_map.get(open_to, ["apartment", "vendor", "security"])
+    roles = role_map.get(open_to, ["apartment"])
+    targets = get_notification_targets(society_id, roles=roles)
     targets = get_notification_targets(society_id, roles=roles)
     if not targets:
         return 0, 0
