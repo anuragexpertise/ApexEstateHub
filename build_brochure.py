@@ -1303,7 +1303,7 @@ S += [KeepTogether([P("How receipt numbers chain together", "H2x"), Spacer(1, 1 
 
 # ============================ 7. STATUTORY COMPLIANCE ============================
 S += sect("8", "Statutory Compliance — Built for UP AOAs",
-          "Six things the software will not let anyone do — enforced inside the database, so a screen, a bug "
+          "<b>Six things the software will not let anyone do</b> — enforced inside the database, so a screen, a bug "
           "or a hurried user cannot get round them.", "landmark", TEAL)
 compliance = [
     ("Quietly change the books", "Posted ledger lines are immutable; mistakes are corrected only by a visible reversal. A SHA-256 hash chain plus signed anchor certificates filed with the CA make any rewrite show.", TEAL, "lock"),
@@ -1531,12 +1531,13 @@ S += [StepFlow([("building", "WEEK 1", "Society details, logo and signing setup"
       quote("“From Day 30 onwards, EstateHub runs the back-office. The Secretary runs the society.”", accent=GREEN),
       PageBreak()]
 
-# ============================ 11. PLANS & CALL TO ACTION ============================
-S += sect("14", "Plans &amp; Call to Action", "Simple, society-sized pricing. Every plan includes role-scoped portals, "
-                                          "signed QR gate access and the full statutory engine.", "handshake", GOLD)
-S += grid([("STARTER", "<b>₹ TBD</b><br/>Smaller communities<br/><br/>Core administration<br/>Resident self-service", TEAL, "seedling"),
-           ("PROFESSIONAL", "<b>₹ TBD</b><br/>Growing societies<br/><br/>Financial workflows<br/>Gate + concerns + reports", BLUE, "building"),
-           ("ENTERPRISE", "<b>₹ TBD</b><br/>Portfolios / operators<br/><br/>Multi-society management<br/>Advanced controls", PURPLE, "building-columns")], 3)
+# ============================ 14. PLANS & CALL TO ACTION ============================
+S += sect("14", "Plans &amp; Call to Action", "Pricing by society size. Every plan includes role-scoped portals, "
+                                              "signed QR gate access and the full statutory engine.", "handshake", GOLD)
+S += grid([("SMALL COMMUNITIES", "<b>₹19,950/mo</b><br/>1–50 flats<br/>• ₹399 /flat/month<br/><br/>Core administration<br/>Resident self-service<br/>Financial workflows<br/>Gate + concerns + reports<br/>All 10 portals", TEAL, "seedling"),
+           ("MID-SIZED SOCIETIES", "<b>₹34,900/mo</b><br/>51–100 flats<br/>• ₹349 /flat/month<br/><br/>Core administration<br/>Resident self-service<br/>Financial workflows<br/>Gate + concerns + reports<br/>All 10 portals", BLUE, "building"),
+           ("GROWING SOCIETIES", "<b>₹44,850/mo</b><br/>101–150 flats<br/>• ₹299 /flat/month<br/><br/>Core administration<br/>Resident self-service<br/>Financial workflows<br/>Gate + concerns + reports<br/>All 10 portals", GOLD, "building-columns"),
+           ("LARGE SOCIETIES", "<b>₹58,000/mo</b><br/>150+ flats<br/>• ₹290 /flat/month<br/><br/>Core administration<br/>Resident self-service<br/>Financial workflows<br/>Gate + concerns + reports<br/>All 10 portals", PURPLE, "users")], 4)
 S += [Spacer(1, 5 * mm), P("Request a live demonstration", "H2x"),
       P("See the Admin dashboard, run a sample dues cycle, scan a gate QR, raise a concern and issue an NOC. "
         "The demonstration can follow your society's real operating workflow."),
@@ -1552,7 +1553,7 @@ S += [Spacer(1, 5 * mm), P("Request a live demonstration", "H2x"),
       quote("“Stop managing your society. Start leading it.”", accent=GOLD),
       PageBreak()]
 
-# ============================ 12. FAQ ============================
+# ============================ 15. FAQ ============================
 S += sect("15", "Frequently Asked Questions", "Straight answers for committees evaluating the platform.",
           "circle-question", INDIGO)
 faqs = [

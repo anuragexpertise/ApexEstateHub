@@ -380,30 +380,25 @@ DRILLDOWN_MAP: dict = {
     # it (see loaders.py), so these currently all show the same unfiltered
     # list, just with the extra column. Filtering by plan/status is a
     # separate follow-up.
-    "kpi_societies_9apts": {
+    "kpi_societies_1_50": {
         "target": "list_master_societies",
-        "label": "Paid Plan Societies",
-        "filter": {"plan": "9Apts"},
+        "label": "Small Communities (1-50)",
+        "filter": {"size": "1-50"},
     },
-    "kpi_societies_99apts": {
+    "kpi_societies_51_100": {
         "target": "list_master_societies",
-        "label": "Paid Plan Societies",
-        "filter": {"plan": "99Apts"},
+        "label": "Mid-sized Societies (51-100)",
+        "filter": {"size": "51-100"},
     },
-    "kpi_societies_999apts": {
+    "kpi_societies_101_150": {
         "target": "list_master_societies",
-        "label": "Paid Plan Societies",
-        "filter": {"plan": "999Apts"},
+        "label": "Growing Societies (101-150)",
+        "filter": {"size": "101-150"},
     },
-    "kpi_societies_unlimited": {
+    "kpi_societies_150_plus": {
         "target": "list_master_societies",
-        "label": "Unlimited Plans",
-        "filter": {"plan": "unlimited"},
-    },
-    "kpi_societies_free": {
-        "target": "list_master_societies",
-        "label": "Free Plan Societies",
-        "filter": {"plan": "Free"},
+        "label": "Large Societies (>150)",
+        "filter": {"size": "150+"},
     },
     "kpi_societies_expired": {
         "target": "list_master_societies",

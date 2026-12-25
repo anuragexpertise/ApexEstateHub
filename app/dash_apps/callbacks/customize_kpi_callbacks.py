@@ -111,11 +111,10 @@ _KPI_PORTAL_ENTRIES: list[tuple[str, str, str, str]] = [
     ("kpi_fy_closing_report", "admin", "financials", "Ledger"),
     # MASTER PORTAL - Dashboard
     ("kpi_societies_total", "master", "dashboard", "Master"),
-    ("kpi_societies_free", "master", "dashboard", "Master"),
-    ("kpi_societies_9apts", "master", "dashboard", "Master"),
-    ("kpi_societies_99apts", "master", "dashboard", "Master"),
-    ("kpi_societies_999apts", "master", "dashboard", "Master"),
-    ("kpi_societies_unlimited", "master", "dashboard", "Master"),
+    ("kpi_societies_1_50", "master", "dashboard", "Master"),
+    ("kpi_societies_51_100", "master", "dashboard", "Master"),
+    ("kpi_societies_101_150", "master", "dashboard", "Master"),
+    ("kpi_societies_150_plus", "master", "dashboard", "Master"),
     ("kpi_societies_expiring_soon", "master", "dashboard", "Master"),
     # APARTMENT PORTAL - Dashboard
     ("kpi_todo_tasks", "apartment", "dashboard", "Tasks"),

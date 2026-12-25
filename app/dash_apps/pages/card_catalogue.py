@@ -813,11 +813,10 @@ KPI_CARDS = {
     # ══════════════════════════════════════════════════════════════════════
 
     "kpi_societies_total":    {"query": "SELECT COUNT(*) AS v FROM societies",                  "params": 0, "format": "number",   "icon": "fa-building",            "color": "#c96a19", "title": "Total Societies",  "group": "Society Overview"},
-    "kpi_societies_free":     {"query": "SELECT COUNT(*) AS v FROM societies WHERE plan='Free'", "params": 0, "format": "number",   "icon": "fa-circle",              "color": "#7d8ea3", "title": "Free Plans",       "group": "Society Overview"},
-    "kpi_societies_9apts":    {"query": "SELECT COUNT(*) AS v FROM societies WHERE plan='9Apts' AND plan_validity>=CURRENT_DATE", "params": 0, "format": "number", "icon": "fa-star", "color": "#17976e", "title": "9Apts Plans", "group": "Society Overview"},
-    "kpi_societies_99apts":   {"query": "SELECT COUNT(*) AS v FROM societies WHERE plan='99Apts' AND plan_validity>=CURRENT_DATE", "params": 0, "format": "number", "icon": "fa-star", "color": "#17976e", "title": "99Apts Plans", "group": "Society Overview"},
-    "kpi_societies_999apts":  {"query": "SELECT COUNT(*) AS v FROM societies WHERE plan='999Apts' AND plan_validity>=CURRENT_DATE", "params": 0, "format": "number", "icon": "fa-star", "color": "#17976e", "title": "999Apts Plans", "group": "Society Overview"},
-    "kpi_societies_unlimited":{"query": "SELECT COUNT(*) AS v FROM societies WHERE plan='unlimited' AND plan_validity>=CURRENT_DATE", "params": 0, "format": "number", "icon": "fa-star", "color": "#17976e", "title": "Unlimited Plans", "group": "Society Overview"},
+    "kpi_societies_1_50":     {"query": "SELECT COUNT(*) AS v FROM (SELECT s.id FROM societies s JOIN apartments a ON a.society_id=s.id AND a.active=TRUE GROUP BY s.id HAVING COUNT(a.id) BETWEEN 1 AND 50) sub", "params": 0, "format": "number", "icon": "fa-star", "color": "#17976e", "title": "Small Communities (1-50) • ₹19,950/mo", "group": "Society Overview"},
+    "kpi_societies_51_100":   {"query": "SELECT COUNT(*) AS v FROM (SELECT s.id FROM societies s JOIN apartments a ON a.society_id=s.id AND a.active=TRUE GROUP BY s.id HAVING COUNT(a.id) BETWEEN 51 AND 100) sub", "params": 0, "format": "number", "icon": "fa-star", "color": "#17976e", "title": "Mid-sized Societies (51-100) • ₹34,900/mo", "group": "Society Overview"},
+    "kpi_societies_101_150":  {"query": "SELECT COUNT(*) AS v FROM (SELECT s.id FROM societies s JOIN apartments a ON a.society_id=s.id AND a.active=TRUE GROUP BY s.id HAVING COUNT(a.id) BETWEEN 101 AND 150) sub", "params": 0, "format": "number", "icon": "fa-star", "color": "#17976e", "title": "Growing Societies (101-150) • ₹44,850/mo", "group": "Society Overview"},
+    "kpi_societies_150_plus": {"query": "SELECT COUNT(*) AS v FROM (SELECT s.id FROM societies s JOIN apartments a ON a.society_id=s.id AND a.active=TRUE GROUP BY s.id HAVING COUNT(a.id) > 150) sub", "params": 0, "format": "number", "icon": "fa-star", "color": "#17976e", "title": "Large Societies (>150) • ₹58,000/mo", "group": "Society Overview"},
     "kpi_societies_expired":  {"query": "SELECT COUNT(*) AS v FROM societies WHERE plan_validity<CURRENT_DATE", "params": 0, "format": "number", "icon": "fa-exclamation-triangle", "color": "#de5c52", "title": "Expired Plans", "group": "Society Overview"},
     "kpi_societies_expiring_soon": {
         "query": """
@@ -1247,11 +1246,10 @@ DEFAULT_LAYOUTS = {
     "master": {
         "dashboard": [
             "kpi_societies_total",
-            "kpi_societies_free",
-            "kpi_societies_9apts",
-            "kpi_societies_99apts",
-            "kpi_societies_999apts",
-            "kpi_societies_unlimited",
+            "kpi_societies_1_50",
+            "kpi_societies_51_100",
+            "kpi_societies_101_150",
+            "kpi_societies_150_plus",
             "kpi_societies_expiring_soon",
         ],
         "master-settings": [
