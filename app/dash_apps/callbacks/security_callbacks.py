@@ -51,12 +51,11 @@ def render_gate_alerts_section(society_id=None):
                a.flat_number, a.mobile as owner_phone, a.owner_name as owner_name
           FROM alert_channels ac
      LEFT JOIN apartments a ON a.id = ac.apartment_id
-     LEFT JOIN users u ON u.linked_id = a.id AND u.role = 'apartment'
          WHERE ac.society_id = %s
            AND ac.active = TRUE
            AND ac.channel_type IN ('school_bus', 'taxi', 'visitor')
            AND ac.id NOT IN %s
-    """, (society_id, tuple(existing_channel_ids) if existing_channel_ids else (0,)))
+    """, (society_id, tuple(existing_channel_ids) if existing_channel_ids else (0,)), fetch_all=True)
 
     for uc in (untriggered_channels or []):
         channel_alerts.append({

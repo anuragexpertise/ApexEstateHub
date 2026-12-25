@@ -4,6 +4,8 @@ import io
 
 from PIL import Image, ImageDraw, ImageFont
 
+from app.services import visitor_flow as vf
+
 W, H = 720, 1180
 NAVY, GREY = "#15304f", "#64748b"
 
@@ -40,10 +42,11 @@ def render_ticket(row: dict, qr_data_uri: str) -> str:
     start, end = row.get("visit_time_from"), row.get("visit_time_to")
     if start or end:
         _text(d, 980, f"{str(start or '00:00')[:5]} to {str(end or '23:59')[:5]}", 32)
+    _text(d, 1025, vf.describe(row), 30)
     if row.get("vehicle_number"):
-        _text(d, 1030, f"Vehicle {row['vehicle_number']}", 30, GREY)
-    _text(d, 1090, "Show this QR code to security at the gate", 26, GREY)
-    _text(d, 1130, f"Pass no. {row.get('id')}", 24, GREY)
+        _text(d, 1062, f"Vehicle {row['vehicle_number']}", 30, GREY)
+    _text(d, 1105, "Show this QR code to security at the gate", 26, GREY)
+    _text(d, 1140, f"Pass no. {row.get('id')}", 24, GREY)
 
     buf = io.BytesIO()
     img.save(buf, format="PNG")

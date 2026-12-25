@@ -26,8 +26,9 @@ from app.security.audit_context import (
 from app.security.authorization import Cap
 from app.security.guards import require_session
 from app.security.service_guard import require_action
-from app.services.alert_service import create_walk_in_visitor
+from app.services import visitor_flow as vf
 from app.services.qr_service import generate_qr_code
+from app.services.visitor_pass_service import create_visitor_pass as issue_pass
 from app.services.visitor_ticket import render_ticket
 from database.db_manager import db
 from app.utils import today_ist
@@ -68,6 +69,18 @@ def _visitor_pass_form(society_id: int, apt_id: int) -> html.Div:
                     ),
                 ], width=3),
             ], className="g-2 mb-3"),
+            dbc.Row([
+                dbc.Col([
+                    dbc.Label("Pass validity", style={"fontSize": "12px", "fontWeight": "600"}),
+                    dbc.Select(id="vp-pass-type", value=vf.PASS_ONE_TIME,
+                               options=[{"label": v, "value": k} for k, v in vf.PASS_TYPES.items()],
+                               style={"fontSize": "13px"}),
+                ], md=8, xs=12),
+                dbc.Col([
+                    dbc.Label("Valid until (period only)", style={"fontSize": "12px", "fontWeight": "600"}),
+                    dbc.Input(id="vp-valid-until", type="date", style={"fontSize": "13px"}),
+                ], md=4, xs=12),
+            ], className="mb-2"),
             dbc.Row([
                 dbc.Col([
                     dbc.Label("Vehicle Number", style={"fontSize": "12px", "fontWeight": "600"}),
@@ -162,6 +175,8 @@ def _visitor_pass_list(rows: list[dict], title: str = "Your Visitor Passes") -> 
         vtt = r.get("visit_time_to") or ""
         vd = r.get("visit_date") or ""
         dt_str = f"{vd} {vt}-{vtt}".strip() or "—"
+        if vd and vf.is_reusable(r):
+            dt_str = f"{dt_str} · {vf.describe(r)}"
         qr_payload = r.get("qr_payload") or ""
         qr_btn = dbc.Button(
             [html.I(className="fas fa-qrcode me-1"), "Gate pass"],
@@ -180,11 +195,11 @@ def _visitor_pass_list(rows: list[dict], title: str = "Your Visitor Passes") -> 
             html.Td(qr_btn if status in ("pending", "approved", "entered") else "—"),
             html.Td(
                 dbc.Button(
-                    [html.I(className="fas fa-trash me-1"), "Cancel"],
+                    [html.I(className="fas fa-trash me-1"), "Stop" if status == "entered" else "Cancel"],
                     id={"type": "vp-cancel-btn", "visitor_id": vid},
                     color="danger", size="sm",
                     style={"borderRadius": "6px", "fontSize": "11px"},
-                ) if status in ("pending", "approved") else None,
+                ) if status in ("pending", "approved") or (status == "entered" and vf.is_reusable(r)) else None,
             ),
         ]))
 
@@ -203,7 +218,8 @@ def _visitor_pass_list(rows: list[dict], title: str = "Your Visitor Passes") -> 
 # key: (label, icon, colour, filter(row, today))
 _TILES = {
     "today": ("Today’s visitors", "fa-calendar-day", "#18794e",
-              lambda r, t: str(r.get("visit_date")) == t and r.get("status") != "denied"),
+              lambda r, t: str(r.get("visit_date")) <= t <= str(r.get("valid_until") or r.get("visit_date"))
+              and r.get("status") != "denied"),
     "upcoming": ("Upcoming", "fa-calendar-plus", "#1d74d8",
                  lambda r, t: str(r.get("visit_date")) > t and r.get("status") in ("pending", "approved")),
     "inside": ("Inside now", "fa-door-open", "#b45309",
@@ -215,7 +231,7 @@ _TILES = {
 def _pass_rows(society_id: int, apt_id: int) -> list[dict]:
     return db._execute(
         """SELECT id, name, mobile, purpose, vehicle_number, visit_date,
-                  visit_time_from, visit_time_to, status, qr_payload
+                  visit_time_from, visit_time_to, pass_type, valid_until, status, qr_payload
              FROM visitors
             WHERE society_id=%s AND apartment_id=%s AND source='owner'
             ORDER BY visit_date DESC, id DESC""",
@@ -339,20 +355,17 @@ def register_visitor_pass_callbacks(app):
         State("vp-visit-date", "value"),
         State("vp-time-from", "value"),
         State("vp-time-to", "value"),
+        State("vp-pass-type", "value"),
+        State("vp-valid-until", "value"),
         State("auth-store", "data"),
         prevent_initial_call=True,
     )
     @require_session
     @require_action(Cap.VISITOR_REGISTER, "visitor_pass", resolve=_resolve_own_unit, on_deny=_denied_create)
     def create_visitor_pass(n_clicks, name, mobile, purpose, vehicle_number,
-                            visit_date, time_from, time_to, auth):
+                            visit_date, time_from, time_to, pass_type, valid_until, auth):
         if not n_clicks:
             raise PreventUpdate
-
-        name = (name or "").strip()
-        if not name:
-            return dbc.Alert("Visitor name is required.", color="danger", dismissable=True,
-                             style={"fontSize": "12px"}), no_update, no_update
 
         society_id = get_current_society_id()
         apt_id = _own_apartment_id()
@@ -360,51 +373,20 @@ def register_visitor_pass_callbacks(app):
             return dbc.Alert("Owner profile incomplete.", color="danger", dismissable=True,
                              style={"fontSize": "12px"}), no_update, no_update
 
-        # A cleared date/time input sends "", which PostgreSQL rejects.
-        visit_date, time_from, time_to = visit_date or None, time_from or None, time_to or None
-        if visit_date and str(visit_date) < today_ist().isoformat():
-            return dbc.Alert("Visit date cannot be in the past.", color="danger", dismissable=True,
-                             style={"fontSize": "12px"}), no_update, no_update
-        visit_date = visit_date or today_ist().isoformat()
-
         try:
-            visitor_id, msg = create_walk_in_visitor(
-                society_id=int(society_id),
-                name=name,
-                mobile=(mobile or "").strip() or None,
-                purpose=(purpose or "").strip() or None,
-                apartment_id=int(apt_id),
-                vehicle_number=(vehicle_number or "").strip() or None,
-                security_user_id=None,
+            visitor_id, terms, msg = issue_pass(
+                int(society_id), int(apt_id), get_current_user_id(), name,
+                mobile=mobile, purpose=purpose, vehicle_number=vehicle_number,
+                pass_type=pass_type, visit_date=visit_date, valid_until=valid_until,
+                time_from=time_from, time_to=time_to,
             )
             if not visitor_id:
-                return dbc.Alert(msg or "Failed to create visitor pass.", color="danger",
-                                 dismissable=True, style={"fontSize": "12px"}), no_update, no_update
+                return dbc.Alert(msg, color="danger", dismissable=True,
+                                 style={"fontSize": "12px"}), no_update, no_update
 
-            # Save visit date/time
-            db._execute(
-                """UPDATE visitors SET source='owner', visit_date=%s, visit_time_from=%s,
-                   visit_time_to=%s, status='approved', approved_by=%s WHERE id=%s""",
-                (visit_date, time_from, time_to, get_current_user_id(), visitor_id),
-            )
-
-            # Generate QR code for the visitor
-            qr_img, qr_payload = generate_qr_code(int(society_id), "VST", int(visitor_id))
-            if not qr_img:  # on failure the second value is the error text, not a payload
-                return dbc.Alert("Pass saved, but the QR could not be generated. Cancel it and retry.",
-                                 color="warning", dismissable=True, style={"fontSize": "12px"}), \
-                    _render_visitor_pass_page(int(society_id), int(apt_id), "all"), no_update
-            db._execute(
-                "UPDATE visitors SET qr_payload=%s WHERE id=%s",
-                (qr_payload, visitor_id),
-            )
-
-            toast = success_toast(f"Visitor pass created for {name}.")
-            return dbc.Alert(f"Pass created for {name}. QR generated.", color="success",
-                             dismissable=True, style={"fontSize": "12px"}), \
-                _render_visitor_pass_page(
-                    int(society_id), int(apt_id),
-                    "today" if str(visit_date) == today_ist().isoformat() else "upcoming"), toast
+            tile = "today" if terms["visit_date"] == today_ist() else "upcoming"
+            return dbc.Alert(msg, color="success", dismissable=True, style={"fontSize": "12px"}), \
+                _render_visitor_pass_page(int(society_id), int(apt_id), tile), success_toast(msg)
 
         except Exception as e:  # noqa: BLE001
             return dbc.Alert(f"Failed: {e}", color="danger", dismissable=True,
@@ -419,6 +401,8 @@ def register_visitor_pass_callbacks(app):
         Output("vp-visit-date", "value", allow_duplicate=True),
         Output("vp-time-from", "value", allow_duplicate=True),
         Output("vp-time-to", "value", allow_duplicate=True),
+        Output("vp-pass-type", "value", allow_duplicate=True),
+        Output("vp-valid-until", "value", allow_duplicate=True),
         Output("vp-form-status", "children", allow_duplicate=True),
         Input("vp-clear-btn", "n_clicks"),
         prevent_initial_call=True,
@@ -427,7 +411,7 @@ def register_visitor_pass_callbacks(app):
     def clear_visitor_form(n_clicks):
         if not n_clicks:
             raise PreventUpdate
-        return ("", "", "", "", "", "", "", no_update)
+        return ("", "", "", "", "", "", "", vf.PASS_ONE_TIME, "", no_update)
 
     # ── 4. QR pass button → show QR image modal ────────────────────────────
     @app.callback(
@@ -460,7 +444,7 @@ def register_visitor_pass_callbacks(app):
         society_id = get_current_society_id()
         row = db._execute(
             """SELECT v.id, v.apartment_id, v.name, v.status, v.qr_payload, v.vehicle_number,
-                      v.visit_date, v.visit_time_from, v.visit_time_to,
+                      v.visit_date, v.visit_time_from, v.visit_time_to, v.pass_type, v.valid_until,
                       a.flat_number, s.name AS society_name
                  FROM visitors v
                  JOIN societies s ON s.id = v.society_id
@@ -521,6 +505,12 @@ def register_visitor_pass_callbacks(app):
                                         dismissable=True, style={"fontSize": "12px"}), no_update
 
         try:
+            # Stopping a day/period pass while the guest is inside: no more re-entry, the exit scan closes it.
+            db._execute(
+                "UPDATE visitors SET pass_type='one_time', valid_until=NULL "
+                "WHERE id=%s AND society_id=%s AND apartment_id=%s AND status='entered'",
+                (visitor_id, society_id, int(apt_id)),
+            )
             db._execute(
                 "UPDATE visitors SET status='denied' WHERE id=%s AND society_id=%s AND apartment_id=%s AND status IN ('pending','approved')",
                 (visitor_id, society_id, int(apt_id)),

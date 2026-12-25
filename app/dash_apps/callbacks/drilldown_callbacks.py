@@ -6662,6 +6662,19 @@ def _save_channel(db, d, sid, is_edit, pk):
         apartment_id = d.get("apartment_id") if ch_type in ("taxi", "visitor") else None
     if ch_type in ("taxi", "visitor") and not apartment_id:
         return False, "Target apartment is required for Taxi / Visitor channels.", None
+    if ch_type == "visitor":
+        # A presumed visitor needs only a QR pass. Only the flat's own resident can issue one: an admin doing it
+        # would pre-approve a guest into someone else's home.
+        if caller_role != "apartment":
+            return False, "Only the flat's resident can create a visitor pass.", None
+        from app.security.audit_context import get_current_user_id
+        from app.services.visitor_pass_service import create_visitor_pass
+        visitor_id, _terms, msg = create_visitor_pass(
+            sid, int(apartment_id), get_current_user_id(), ch_name, vehicle_number=identifier,
+            pass_type=d.get("pass_type"), visit_date=d.get("visit_date"), valid_until=d.get("valid_until"),
+            time_from=d.get("visit_time_from"), time_to=d.get("visit_time_to"),
+        )
+        return bool(visitor_id), msg, visitor_id
     ok, msg = create_alert_channel(
         society_id=sid,
         channel_type=ch_type,

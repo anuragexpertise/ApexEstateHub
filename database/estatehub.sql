@@ -3917,6 +3917,10 @@ CREATE TABLE visitors (
     visit_date DATE NOT NULL DEFAULT CURRENT_DATE,
     visit_time_from TIME,
     visit_time_to TIME,
+    -- one_time: one entry and one exit. day: any number of entries on visit_date.
+    -- period: any number of entries from visit_date to valid_until (visit_time_from/to apply to each day).
+    pass_type VARCHAR(10) NOT NULL DEFAULT 'one_time' CHECK (pass_type IN ('one_time', 'day', 'period')),
+    valid_until DATE CHECK (valid_until >= visit_date),
     qr_payload VARCHAR(255) UNIQUE,
     status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (
         status IN (

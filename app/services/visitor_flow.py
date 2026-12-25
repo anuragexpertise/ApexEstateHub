@@ -26,6 +26,14 @@ DEFAULT_GRACE_MINUTES = 15
 DEFAULT_DURATION_HOURS = 4
 DEFAULT_START = time(0, 0)
 
+PASS_ONE_TIME = "one_time"
+PASS_DAY = "day"
+PASS_PERIOD = "period"
+PASS_TYPES = {PASS_ONE_TIME: "One-time (one entry and exit)",
+              PASS_DAY: "Day pass (re-entry on the visit date)",
+              PASS_PERIOD: "Period pass (re-entry between two dates)"}
+MAX_PERIOD_DAYS = 90
+
 
 class ScanOutcome(str, Enum):
     ENTER_OK = "enter_ok"
@@ -83,6 +91,77 @@ def window_from_row(row) -> VisitorWindow | None:
     if isinstance(visit_date, datetime):
         visit_date = visit_date.date()
     return VisitorWindow(visit_date, row.get("visit_time_from"), row.get("visit_time_to"))
+
+
+def _as_date(v) -> date | None:
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, str):
+        return date.fromisoformat(v[:10])
+    return v
+
+
+def is_reusable(row) -> bool:
+    """A day or period pass lets the visitor leave and come back."""
+    return (row or {}).get("pass_type") in (PASS_DAY, PASS_PERIOD)
+
+
+def last_valid_date(row) -> date | None:
+    first = _as_date((row or {}).get("visit_date"))
+    if (row or {}).get("pass_type") == PASS_PERIOD:
+        return _as_date(row.get("valid_until")) or first
+    return first
+
+
+def active_window(row, now: datetime, grace_minutes: int = DEFAULT_GRACE_MINUTES) -> VisitorWindow | None:
+    """The window to judge a scan at `now` against, or None when the row has no visit_date.
+
+    A period pass has one window per day; yesterday's is tried too, for overnight hours."""
+    window = window_from_row(row)
+    if window is None or row.get("pass_type") != PASS_PERIOD:
+        return window
+    first, last = window.visit_date, last_valid_date(row)
+    for day in (now.date(), now.date() - timedelta(days=1)):
+        if first <= day <= last:
+            candidate = VisitorWindow(day, window.time_from, window.time_to)
+            start, expires = validity_window(candidate, grace_minutes)
+            if start <= now <= expires:
+                return candidate
+    return VisitorWindow(min(max(now.date(), first), last), window.time_from, window.time_to)
+
+
+def pass_terms(pass_type, visit_date, valid_until, time_from, time_to, today: date):
+    """Validate what an owner typed. Returns (terms dict, None) or (None, reason)."""
+    pass_type = pass_type or PASS_ONE_TIME
+    if pass_type not in PASS_TYPES:
+        return None, "Choose a pass type."
+    try:
+        first = _as_date(visit_date or None) or today
+        last = _as_date(valid_until or None)
+    except ValueError:
+        return None, "Enter the dates as YYYY-MM-DD."
+    if first < today:
+        return None, "Visit date cannot be in the past."
+    if pass_type != PASS_PERIOD:
+        last = None
+    elif last is None:
+        return None, "A period pass needs a 'valid until' date."
+    elif last < first:
+        return None, "'Valid until' cannot be before the visit date."
+    elif (last - first).days >= MAX_PERIOD_DAYS:
+        return None, f"A period pass can cover at most {MAX_PERIOD_DAYS} days. Renew it after that."
+    return {"pass_type": pass_type, "visit_date": first, "valid_until": last,
+            "visit_time_from": time_from or None, "visit_time_to": time_to or None}, None
+
+
+def describe(row) -> str:
+    """One line for the ticket and the pass list."""
+    pass_type = (row or {}).get("pass_type")
+    if pass_type == PASS_PERIOD:
+        return f"Daily entry until {last_valid_date(row):%d %b %Y}"
+    if pass_type == PASS_DAY:
+        return "Re-entry allowed on this day"
+    return "One-time entry"
 
 
 def scan_visitor(status: str, now: datetime, w: VisitorWindow,

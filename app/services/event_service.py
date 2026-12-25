@@ -158,13 +158,13 @@ def get_user_event_tickets(society_id: int, user_id: int):
               JOIN events e ON e.id = et.event_id
              WHERE et.society_id = %s AND et.user_id = %s
              ORDER BY et.created_at DESC
-        """, (society_id, user_id))
+        """, (society_id, user_id), fetch_all=True)
 
         results = []
         for b in (bookings or []):
             items = db._execute("""
                 SELECT * FROM event_ticket_items WHERE event_ticket_id = %s ORDER BY ticket_type, id
-            """, (b["id"],))
+            """, (b["id"],), fetch_all=True)
 
             item_list = []
             for it in (items or []):

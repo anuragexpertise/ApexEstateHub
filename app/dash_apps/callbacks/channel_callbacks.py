@@ -55,6 +55,15 @@ def register_channel_callbacks(app):
             return {"display": "block"}
         return {"display": "none"}
 
+    @app.callback(
+        Output("channel-visitor-fields", "style"),
+        Input({"type": "form-field", "entity": "channel", "field": "channel_type"}, "value"),
+        prevent_initial_call=False,
+    )
+    @require_session
+    def toggle_visitor_fields(ch_type):
+        return {"display": "block" if ch_type == "visitor" else "none"}
+
     # ── 1. Open Channel Subscribers modal ────────────────────────────────────
     @app.callback(
         Output("channel-subscribers-modal", "is_open", allow_duplicate=True),

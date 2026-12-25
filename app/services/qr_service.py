@@ -103,7 +103,9 @@ _QR_TEAM_ROLE_NAMES = frozenset(_QR_USER_ROLES.values())
 # ADT / ADV / MST (auditor, adviser, master) are deliberately NOT signable. They are platform/reviewer passes with
 # no society and no entity — "0-ADT-None" — and the gate always passes them (see _platform_pass). They carry no
 # qr_version because there is no row to version.
-_QR_SIGNABLE_ROLES = set(_QR_VERSIONED_ROLES) | {"ADM"} | set(_QR_USER_ROLES)
+# VST is signed too: visitor ids are sequential and an owner's pass admits without a second approval, so a typed
+# "<society>-VST-<id>" must not work. A visitor pass is revoked by cancelling it, so its version is fixed.
+_QR_SIGNABLE_ROLES = set(_QR_VERSIONED_ROLES) | {"ADM", "VST"} | set(_QR_USER_ROLES)
 
 
 def _qr_sign(secret: str, society_id: int, role_code: str, entity_id: int, qr_version: int) -> str:
@@ -178,6 +180,10 @@ def _current_qr_version(role_code: str, entity_id: int):
             return None
         apt_version = row.get("apt_qr_version")
         return apt_version if apt_version is not None else row.get("user_qr_version")
+
+    if role_code == "VST":
+        row = db._execute("SELECT 1 AS qr_version FROM visitors WHERE id=%s", (entity_id,), fetch_one=True)
+        return (row or {}).get("qr_version")
 
     if role_code in _QR_USER_ROLES:
         # The role is part of the lookup, so a users.id that belongs to a different kind of login has no version
@@ -596,6 +602,12 @@ VISITOR_SCAN_LIMIT = 60
 VISITOR_SCAN_WINDOW_SECONDS = 60.0
 
 
+def _audit_visit(action: str, visitor_id: int, society_id: int) -> None:
+    from app.security.service_guard import audit_event
+
+    audit_event(action, "visitor_pass", visitor_id, society_id=society_id)
+
+
 def validate_visitor_qr(visitor_id: int, society_id: int, security_user_id: int | None = None,
                         mode: str = "entry") -> dict:
     """Validate a scanned visitor QR.
@@ -634,7 +646,7 @@ def validate_visitor_qr(visitor_id: int, society_id: int, security_user_id: int 
                     "gate_action": "deny"}
 
         vis = db._execute("""
-            SELECT v.*, a.flat_number, a.name AS owner_name, a.mobile AS owner_phone
+            SELECT v.*, a.flat_number, a.owner_name, a.mobile AS owner_phone
               FROM visitors v
               LEFT JOIN apartments a ON a.id = v.apartment_id
               LEFT JOIN users u ON u.linked_id = a.id AND u.role = 'apartment'
@@ -662,12 +674,18 @@ def validate_visitor_qr(visitor_id: int, society_id: int, security_user_id: int 
             _state, err = vf.check_out(vf.VisitorState(vis["status"]), now_local)
             if err:
                 return {"status": "FAIL", "reason": err, "gate_action": "deny"}
+            # A day/period pass goes back to 'approved' so the same QR works on the way back in.
+            reusable = vf.is_reusable(vis)
+            last = vf.last_valid_date(vis)
+            next_status = "approved" if reusable and last and now_local.date() <= last else "exited"
             out = db._execute("""
                 UPDATE visitors
-                   SET status = 'exited', exited_at = NOW()
+                   SET status = %s, exited_at = NOW()
                 WHERE id = %s AND society_id = %s AND status = 'entered'
                 RETURNING id
-            """, (visitor_id, society_id), fetch_one=True)
+            """, (next_status, visitor_id, society_id), fetch_one=True)
+            if out and reusable:
+                _audit_visit("visitor.exit", visitor_id, society_id)
             return {
                 "status": "PASS",
                 "reason": "Visitor checked out" if out else "Visitor already checked out",
@@ -682,6 +700,11 @@ def validate_visitor_qr(visitor_id: int, society_id: int, security_user_id: int 
                     "gate_action": "deny"}
 
         if vis["status"] == "entered":
+            # A missed exit scan must not turn an expired pass into a permanent one.
+            window = vf.active_window(vis, now_local) if vis.get("approved_by") else None
+            if window is not None and now_local > vf.validity_window(window)[1]:
+                return {"status": "FAIL", "gate_action": "deny",
+                        "reason": "Pass has expired and the visitor is still marked inside. Scan at Exit first."}
             return {
                 "status": "PASS",
                 "reason": "Visitor already admitted",
@@ -691,7 +714,7 @@ def validate_visitor_qr(visitor_id: int, society_id: int, security_user_id: int 
 
         # Pre-approved pass outside its visit window: deny, write nothing.
         if vis["status"] == "approved" and vis.get("approved_by"):
-            window = vf.window_from_row(vis)
+            window = vf.active_window(vis, now_local)
             if window is not None:
                 outcome = vf.scan_visitor(vf.STATUS_APPROVED, now_local, window)
                 if outcome is vf.ScanOutcome.NOT_YET:
@@ -712,7 +735,7 @@ def validate_visitor_qr(visitor_id: int, society_id: int, security_user_id: int 
         if vis["status"] == "approved" and vis.get("approved_by"):
             won = db._execute("""
                 UPDATE visitors
-                   SET status = 'entered', entered_at = NOW(), security_user_id = %s
+                   SET status = 'entered', entered_at = NOW(), exited_at = NULL, security_user_id = %s
                 WHERE id = %s AND status = 'approved'
                 RETURNING id
             """, (security_user_id, visitor_id), fetch_one=True)
@@ -732,6 +755,8 @@ def validate_visitor_qr(visitor_id: int, society_id: int, security_user_id: int 
                     "user": _visitor_user(vis, society_id) if vis else None,
                 }
 
+            if vf.is_reusable(vis):  # the row keeps only the latest visit; the audit log keeps every one
+                _audit_visit("visitor.entry", visitor_id, society_id)
             return {
                 "status": "PASS",
                 "message": f"Visitor Admitted: {vis['name']}",
@@ -1300,7 +1325,7 @@ def validate_qr_code(qr_data: str, society_id: int | None = None, security_user_
                     or not hmac.compare_digest(sig, expected_sig)
                 ):
                     return {"status": "FAIL", "reason": "Invalid or revoked QR code", "gate_action": "deny"}
-            elif role_code in _QR_USER_ROLES:
+            elif role_code in _QR_USER_ROLES or role_code == "VST":
                 # Accountant / supervisor / staff passes are new: no unsigned ones were ever printed, so there is
                 # no transition window to honour. Without this a typed "<society>-ACC-<id>" would skip signing
                 # altogether and only need a guessable users.id.

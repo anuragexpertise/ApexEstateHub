@@ -8861,6 +8861,36 @@ def render_form_master_society_new() -> html.Div:
         ], className="p-2"),
     ])
 
+def _channel_visitor_fields():
+    """Shown for channel type Visitor. Channel Name is the visitor's name, Identifier the vehicle number."""
+    import dash_bootstrap_components as dbc
+    from dash import html
+
+    from app.services import visitor_flow as vf
+
+    def fid(field):
+        return {"type": "form-field", "entity": "channel", "field": field}
+
+    def col(label, control, width):
+        return dbc.Col([dbc.Label(label), control], md=width, xs=12)
+
+    return [
+        dbc.Alert("Creates a gate-pass QR for your guest. Channel Name is the guest's name and Identifier is the "
+                  "vehicle number. No channel or login is created; the recurring switch is ignored.",
+                  color="light", style={"fontSize": "12px"}),
+        dbc.Row([
+            col("Pass validity", dbc.Select(id=fid("pass_type"), value=vf.PASS_ONE_TIME,
+                options=[{"label": v, "value": k} for k, v in vf.PASS_TYPES.items()]), 6),
+            col("Visit date", dbc.Input(id=fid("visit_date"), type="date"), 3),
+            col("Valid until (period)", dbc.Input(id=fid("valid_until"), type="date"), 3),
+        ], className="mb-2"),
+        dbc.Row([
+            col("From time", dbc.Input(id=fid("visit_time_from"), type="time"), 3),
+            col("To time", dbc.Input(id=fid("visit_time_to"), type="time"), 3),
+        ], className="mb-3"),
+    ]
+
+
 def render_form_channel_new(society_id: int | None = None, apartment_options: list | None = None, caller_apartment_id: int | None = None) -> html.Div:
     """
     Dedicated New Channel form for the drilldown system.
@@ -8892,8 +8922,7 @@ def render_form_channel_new(society_id: int | None = None, apartment_options: li
                         options=[
                             {"label": "School Bus", "value": "school_bus"},
                             {"label": "Taxi", "value": "taxi"},
-                            {"label": "Visitor", "value": "visitor"},
-                        ],
+                        ] + ([{"label": "Visitor (QR pass only)", "value": "visitor"}] if is_locked_apartment else []),
                         value="school_bus",
                         clearable=False,
                         style={"fontSize": "13px"},
@@ -8932,6 +8961,7 @@ def render_form_channel_new(society_id: int | None = None, apartment_options: li
                     ),
                 ], width=12),
             ], className="mb-3"),
+            html.Div(_channel_visitor_fields(), id="channel-visitor-fields", style={"display": "none"}),
             dbc.Row([
                 dbc.Col([
                     dbc.Switch(

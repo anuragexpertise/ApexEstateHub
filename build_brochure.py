@@ -1187,8 +1187,7 @@ def _portal_workflows(title, rows):
     for name, what, guard in rows:
         trows.append([P(f"<b>{name}</b>", "TB"), P(what, "TB"), P(guard, "TB")])
     flow.append(Table(trows, colWidths=[30 * mm, 98 * mm, 50 * mm], style=table_style()))
-    flow.append(Spacer(1, 4 * mm))
-    return flow
+    return [KeepTogether(flow), Spacer(1, 4 * mm)]
 
 S += _portal_workflows("Master Admin — platform operator", [
     ("Register a society", "Create society, its admin login and registration evidence; state moves to registered (stage 1 of 7)", "Platform operator; no society-data access"),
@@ -1210,6 +1209,7 @@ S += _portal_workflows("Owner / Apartment — resident self-service", [
     ("Vote in polls", "One vote per apartment, secret ballot, weighted by undivided interest", "Quorum 30 %, majority 51 %; admins can't vote"),
     ("Raise and follow concerns", "New → track; invite/assign/close only own concerns", "Close only after every assignee resolves"),
     ("Answer gate alerts", "Approve or deny walk-in and visitor alerts", "Only a login linked to that flat"),
+    ("Expect a visitor", "Visitor Pass tab, or Create Channel → Visitor → QR only", "One-time, day or period pass"),
     ("Manage household", "Add family, tenant, visitor logins", "Visitor can't add users"),
 ])
 S += _portal_workflows("Vendor — service contractor", [
@@ -1491,15 +1491,33 @@ res = [
     ("Raise a concern", "Submit and track complaints in real time; invite vendors or be assigned directly.", CORAL, "comments"),
     ("Join events", "Buy tickets and use QR-based venue entry; tickets marked used on scan to prevent double-scan.", GOLD, "ticket"),
     ("Vote in polls", "One vote per apartment, secret ballot, weighted by undivided interest; quorum 30%, majority 51%.", BLUE, "check-to-slot"),
-    ("Carry your pass", "Download your personal gate-pass QR; visitor pre-registration and gate alerts.", GREEN, "qrcode"),
-    ("Control alerts", "Subscribe or unsubscribe from school bus, taxi and visitor broadcast channels.", TEAL, "bell"),
+    ("Carry your pass", "Download your personal gate-pass QR; create QR passes for expected visitors.", GREEN, "qrcode"),
+    ("Control alerts", "Subscribe or unsubscribe from school bus and taxi broadcast channels.", TEAL, "bell"),
 ]
 S += grid(res, 3)
-S += [Spacer(1, 6 * mm),
+S += [Spacer(1, 4 * mm),
+      KeepTogether([
+          P("Expected visitors: QR only", "H2x"),
+          P("A resident choosing Visitor under Create Channel gets just a QR pass, with no channel or login. "
+            "The Visitor Pass tab offers the same choices."),
+          Spacer(1, 2 * mm),
+          Table([[P("PASS", "TH"), P("SUGGESTED FOR", "TH"), P("RULE", "TH")],
+                 [P("<b>One-time</b> (default)", "TB"), P("Delivery, courier, a single guest", "TB"),
+                  P("One entry and one exit", "TB")],
+                 [P("<b>Day</b>", "TB"), P("Painter, movers, house party guest", "TB"),
+                  P("Re-entry on that date, within the set hours", "TB")],
+                 [P("<b>Period</b>", "TB"), P("Maid, tutor, nurse, house guest", "TB"),
+                  P("Daily re-entry between two dates, up to 90 days", "TB")]],
+                colWidths=[38 * mm, 62 * mm, 78 * mm], style=table_style()),
+          Spacer(1, 2 * mm),
+          P("The 90-day limit is an EstateHub setting, not a legal requirement. For unexpected visitors, the guard "
+            "registers them and the resident approves.", "S"),
+      ])]
+S += [Spacer(1, 3 * mm),
       quote("“Earlier I had to call the secretary to find out my maintenance balance. Now I open the app and it's "
             "there — to the paisa, with every payment history.”",
             "— Priya Sharma, Flat A-203, Sunrise Residency (illustrative)"),
-      Spacer(1, 10 * mm)]
+      Spacer(1, 4 * mm)]
 
 # ============================ 10. ADOPTION ROADMAP ============================
 S += sect("13", "Adoption Roadmap", "From paper to platform in 30 days.", "rocket", GREEN)
@@ -1509,7 +1527,7 @@ S += [StepFlow([("building", "WEEK 1", "Society details, logo and signing setup"
                 ("calculator", "WEEK 4", "Generate receivables; verify cashbook; issue NOC", "Financial engine • NOC"),
                 ("arrows-rotate", "ONGOING", "Reconcile statements; export AGM reports", "Bank reconcile • Reports")],
                GREEN, per_row=5, gap=7 * mm),
-      Spacer(1, 8 * mm),
+      Spacer(1, 3 * mm),
       quote("“From Day 30 onwards, EstateHub runs the back-office. The Secretary runs the society.”", accent=GREEN),
       PageBreak()]
 

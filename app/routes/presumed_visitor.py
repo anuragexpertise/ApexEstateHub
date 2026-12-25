@@ -3,9 +3,7 @@
 Owner-initiated pre-registration of visitors (presumed visitors).
 
 Owner fills expected visitor details → inserts a visitors row with
-status='pending' and source='owner'. Security's existing
-get_presumed_visitors() query already surfaces these, so no new reader
-is needed there.
+status='approved' and source='owner' and a QR pass (see visitor_pass_service).
 """
 
 import logging
@@ -13,8 +11,9 @@ import logging
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
-from app.services.alert_service import create_walk_in_visitor, get_presumed_visitors
+from app.services.alert_service import get_presumed_visitors
 from app.services.redis_broker import broker
+from app.services.visitor_pass_service import create_visitor_pass
 
 logger = logging.getLogger(__name__)
 presumed_bp = Blueprint('presumed_visitor', __name__)
@@ -34,6 +33,8 @@ def create_presumed_visitor():
         visit_date: str (YYYY-MM-DD, optional, defaults today),
         visit_time_from: str (HH:MM, optional),
         visit_time_to: str (HH:MM, optional),
+        pass_type: 'one_time' (default) | 'day' | 'period',
+        valid_until: str (YYYY-MM-DD, required for 'period'),
     }
     """
     try:
@@ -60,25 +61,14 @@ def create_presumed_visitor():
         visit_time_from = data.get('visit_time_from') or None
         visit_time_to = data.get('visit_time_to') or None
 
-        visitor_id, msg = create_walk_in_visitor(
-            society_id=society_id,
-            name=name,
-            mobile=mobile,
-            purpose=purpose,
-            apartment_id=apartment_id,
-            vehicle_number=vehicle_number,
-            security_user_id=None,
+        visitor_id, _terms, msg = create_visitor_pass(
+            society_id, apartment_id, user_id, name,
+            mobile=mobile, purpose=purpose, vehicle_number=vehicle_number,
+            pass_type=data.get('pass_type'), visit_date=visit_date,
+            valid_until=data.get('valid_until'), time_from=visit_time_from, time_to=visit_time_to,
         )
         if not visitor_id:
-            return jsonify({'success': False, 'message': msg}), 500
-
-        from database.db_manager import db
-        db._execute(
-            """UPDATE visitors SET source = 'owner', visit_date = COALESCE(%s, CURRENT_DATE),
-               visit_time_from = %s, visit_time_to = %s,
-               status = 'approved', approved_by = %s WHERE id = %s""",
-            (visit_date, visit_time_from, visit_time_to, user_id, visitor_id),
-        )
+            return jsonify({'success': False, 'message': msg}), 400
 
         broker.publish({
             "type": "presumed_visitor_created",

@@ -165,7 +165,7 @@ def list_channels(society_id: int, apartment_id: int | None = None, is_admin: bo
               LEFT JOIN alert_subscriptions sub ON sub.channel_id = ac.id AND sub.apartment_id = %s
              WHERE {where_clause}
              ORDER BY ac.active DESC, ac.created_at DESC
-        """, (apt_id_param, society_id))
+        """, (apt_id_param, society_id), fetch_all=True)
         return rows or []
     except Exception as e:  # noqa: BLE001
         logger.error(f"Error listing alert channels: {e}")
@@ -206,8 +206,9 @@ def trigger_channel_alert(channel_id: int, triggered_by_user_id: int, society_id
             SELECT ac.*, a.flat_number, u.id as owner_user_id, a.mobile as owner_phone
               FROM alert_channels ac
               LEFT JOIN apartments a ON a.id = ac.apartment_id
-              LEFT JOIN users u ON u.linked_id = a.id AND u.role = 'apartment'
+              LEFT JOIN users u ON u.linked_id = a.id AND u.role = 'apartment' AND COALESCE(u.user_type, 'owner') <> 'visitor'
              WHERE ac.id = %s{society_clause}
+             ORDER BY (COALESCE(u.user_type, 'owner') = 'owner') DESC NULLS LAST
         """, tuple(params), fetch_one=True)
 
         if not channel:
@@ -283,7 +284,7 @@ def trigger_channel_alert(channel_id: int, triggered_by_user_id: int, society_id
                   FROM alert_subscriptions sub
                   JOIN users u ON u.linked_id = sub.apartment_id AND u.role = 'apartment'
                  WHERE sub.channel_id = %s
-            """, (channel_id,))
+            """, (channel_id,), fetch_all=True)
             title = f"🚌 School Bus Arrived: {name}"
             body = f"School Bus {name} ({identifier}) is at the gate."
             for u in (sub_users or []):
@@ -405,6 +406,7 @@ def respond_to_alert(alert_event_id: int, owner_user_id: int, action: str):
         caller = db._execute("""
             SELECT 1 AS ok FROM users
              WHERE id = %s AND role = 'apartment' AND linked_id = %s AND society_id = %s
+               AND COALESCE(user_type, 'owner') <> 'visitor'
         """, (owner_user_id, flat_id, event["society_id"]), fetch_one=True)
         if not caller:
             return False, "Only the apartment owner can respond to this alert"
@@ -508,8 +510,9 @@ def trigger_visitor_alert(visitor_id: int, triggered_by_user_id: int, channel_id
             SELECT v.*, a.flat_number, u.id as owner_user_id, a.mobile as owner_phone
               FROM visitors v
               LEFT JOIN apartments a ON a.id = v.apartment_id
-              LEFT JOIN users u ON u.linked_id = a.id AND u.role = 'apartment'
+              LEFT JOIN users u ON u.linked_id = a.id AND u.role = 'apartment' AND COALESCE(u.user_type, 'owner') <> 'visitor'
              WHERE v.id = %s{society_clause}
+             ORDER BY (COALESCE(u.user_type, 'owner') = 'owner') DESC NULLS LAST
         """, tuple(params), fetch_one=True)
 
         if not visitor:
@@ -693,10 +696,9 @@ def get_active_alerts(society_id: int):
               FROM alert_events ae
               JOIN alert_channels ac ON ac.id = ae.channel_id
               LEFT JOIN apartments a ON a.id = ac.apartment_id
-              LEFT JOIN users u ON u.linked_id = a.id AND u.role = 'apartment'
              WHERE ae.society_id = %s AND (ae.expires_at IS NULL OR ae.expires_at > NOW())
              ORDER BY ae.triggered_at DESC
-        """, (society_id,))
+        """, (society_id,), fetch_all=True)
 
         formatted = []
         for ca in (channel_alerts or []):
@@ -736,10 +738,10 @@ def get_active_alerts(society_id: int):
               FROM visitors v
               LEFT JOIN alert_events ae ON ae.visitor_id = v.id AND (ae.expires_at IS NULL OR ae.expires_at > NOW())
               LEFT JOIN apartments a ON a.id = v.apartment_id
-              LEFT JOIN users u ON u.linked_id = a.id AND u.role = 'apartment'
-             WHERE v.society_id = %s AND v.visit_date = CURRENT_DATE
+             WHERE v.society_id = %s
+               AND CURRENT_DATE BETWEEN v.visit_date AND COALESCE(v.valid_until, v.visit_date)
              ORDER BY v.created_at DESC
-        """, (society_id,))
+        """, (society_id,), fetch_all=True)
 
         for va in (visitor_alerts or []):
             status = va["visitor_status"]
@@ -796,7 +798,7 @@ def get_presumed_visitors(society_id: int):
                       AND (ae.expires_at IS NULL OR ae.expires_at > NOW())
                )
              ORDER BY v.created_at DESC
-        """, (society_id,))
+        """, (society_id,), fetch_all=True)
         return rows or []
     except Exception as e:  # noqa: BLE001
         logger.error(f"Error fetching presumed visitors: {e}")
@@ -821,7 +823,7 @@ def get_pending_owner_alerts(society_id: int, apartment_id: int):
                AND ae.state IN ('pending', 'calling')
                AND (ae.expires_at IS NULL OR ae.expires_at > NOW())
              ORDER BY ae.triggered_at DESC
-        """, (society_id, apartment_id))
+        """, (society_id, apartment_id), fetch_all=True)
 
         visitor_alerts = db._execute("""
             SELECT v.id as visitor_id, v.name as visitor_name, v.purpose,
@@ -833,7 +835,7 @@ def get_pending_owner_alerts(society_id: int, apartment_id: int):
                AND v.status = 'pending'
                AND v.visit_date = CURRENT_DATE
              ORDER BY v.created_at DESC
-        """, (society_id, apartment_id))
+        """, (society_id, apartment_id), fetch_all=True)
 
         return {
             "channel_alerts": alerts or [],
@@ -866,7 +868,7 @@ def get_channel_subscribers_with_profile(channel_id: int):
               )
              WHERE sub.channel_id = %s
              ORDER BY a.flat_number ASC
-        """, (channel_id,))
+        """, (channel_id,), fetch_all=True)
 
         subscribers = []
         for r in (rows or []):

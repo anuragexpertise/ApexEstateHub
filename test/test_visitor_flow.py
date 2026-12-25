@@ -218,8 +218,8 @@ class TestCheckOutAtTheExitGate:
         assert res["status"] == "PASS" and res["gate_action"] == "allow"
         assert res["reason"] == "Visitor checked out"
         sql, params = fake.wrote()[0]
-        assert "STATUS = 'EXITED'" in sql and "STATUS = 'ENTERED'" in sql
-        assert params == (50, 2)   # scoped to the society
+        assert "STATUS = 'ENTERED'" in sql
+        assert params == ("exited", 50, 2)   # one-time pass is used up; scoped to the society
 
     @pytest.mark.parametrize("status", ["approved", "pending"])
     def test_exit_scan_never_admits_a_visitor_who_has_not_entered(self, status):

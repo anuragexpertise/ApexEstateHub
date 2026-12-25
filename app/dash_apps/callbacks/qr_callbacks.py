@@ -746,7 +746,13 @@ def register_qr_callbacks(app):
             # security, and "0-<CODE>-None" for auditor / adviser / master. It used to be linked_id for everyone
             # but admin, which drew "1-ACC-None" for a team login and "1-ADT-None" for an auditor.
             from app.services.qr_service import generate_own_qr_code, parse_qr_payload
-            src, payload = generate_own_qr_code(server_role, server_user_id, server_linked_id, server_society_id)
+            from database.db_manager import db
+            member = db._execute("SELECT user_type FROM users WHERE id=%s", (server_user_id,), fetch_one=True) \
+                if server_role == "apartment" else None
+            if (member or {}).get("user_type") == "visitor":
+                src, payload = None, "Visitor logins have no gate pass. Ask your host to create a Visitor Pass."
+            else:
+                src, payload = generate_own_qr_code(server_role, server_user_id, server_linked_id, server_society_id)
             _parsed = parse_qr_payload(payload) if src else {}
             entity_store = {
                 'entity_id': _parsed.get('entity_id'),

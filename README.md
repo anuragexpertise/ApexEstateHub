@@ -523,7 +523,6 @@ Status marks: ✅ built, 🟡 partly built, ⬜ planned (Gold-Standard Plan v3, 
 | Delegation-of-powers ladder; irregular-item register; rule-application register; compliance certificate | Items the review recommends that need a policy decision or a new module | After advocate and CA input |
 | Many callbacks are *legacy-gated*, not yet capability-gated | `docs/authz_manifest.json` classifies every endpoint (`python scripts/inventory_endpoints.py --check` passes). *Legacy-gated* means logged-in plus a coarse role or ownership check, awaiting migration to `@require_action`. The login, token-refresh, society-list and VAPID-key routes are `exempt` (public by design); the society list is unauthenticated and returns society names, addresses and logos | Migrate legacy-gated callbacks area by area |
 | Full audit-log coverage of every write path and read access | Completeness of the trail | Ongoing |
-| **Visitor QR codes are unsigned** | `VST` is not in `_QR_SIGNABLE_ROLES`, so a visitor pass is the plain text `<society>-VST-<id>` with a small sequential id: it carries no proof that it was issued and cannot be revoked per pass. A scanner account could try ids one by one. The visitor lookup rate limit (60 per minute per scanner) slows that down but does not remove it. What stops a guessed id is that the pass must also be pre-approved, inside its visit window and not yet used, and it is only admitted for the scanner's own society | Sign `VST` passes with the society's `SIGNING_QR` key and a `qr_version` on `visitors`. This needs visitor passes to be reissued (existing printed or shared passes stop validating), so it is deferred until a cut-over date is agreed |
 | **Rate limits are per process, not global** | `app/utils/rate_limit.py` keeps its counters in each gunicorn worker's memory. With *N* workers the effective limit is up to *N* times the configured figure, and a restart clears the counts. This applies to every limiter that uses it: login (5 per minute per IP), password reset (3 per hour per IP), `/api/scan-qr` (30 per minute per user) and visitor lookups (60 per minute per scanner). They blunt abuse; they are not an exact quota | Move the counters to a shared store such as Redis if an exact global limit is needed, or run a single web worker per service |
 
 
@@ -870,7 +869,7 @@ Primary management console, scoped to `society_id`.
 ### 4.3 Apartment Portal (Owner / Family / Tenant / Visitor)
 Self-service for residents, scoped to `[society_id, apartment_id]`.
 
-**Tabs:** Dashboard · Members · Financials · Channels · Bills Paid · Events · Concerns · Polls · Settings
+**Tabs:** Dashboard · Members · Financials · Channels · Visitor Pass · Bills Paid · Events · Concerns · Polls · Settings
 
 - Own dues, charges, payment history and receipts; own gate-pass QR and visitor pre-registration.
 - A **My Payments** card on the Bills Paid tab; an owner can open only their own flat, bills and receipts.
@@ -889,6 +888,21 @@ Self-service for residents, scoped to `[society_id, apartment_id]`.
 | **family** | Yes | Yes | Yes | visitor only |
 | **tenant** | No | Yes | Yes | visitor only |
 | **visitor** | No | No | No | None |
+
+#### Expected visitors: QR only
+
+A resident choosing **Visitor** under Create Channel gets just a QR pass, with no channel or login. The **Visitor Pass** tab offers the same choices:
+
+| Pass | Suggested for | Rule |
+|---|---|---|
+| **One-time** (default) | Delivery, courier, a single guest | One entry and one exit |
+| **Day** | Painter, movers, house party guest | Re-entry on that date, within the set hours |
+| **Period** | Maid, tutor, nurse, house guest | Daily re-entry between two dates, up to 90 days |
+
+The 90-day cap is a product setting (`MAX_PERIOD_DAYS` in `app/services/visitor_flow.py`), not a legal rule.
+For unexpected visitors, the guard registers them and the resident approves.
+
+A login of type `visitor` cannot issue a pass, has no gate pass of its own and cannot answer gate alerts.
 
 ### 4.4 Vendor Portal
 For registered service vendors, scoped to `[society_id, vendor_id]`.
@@ -990,7 +1004,7 @@ A gate pass is the text `<society>-<CODE>-<entity>` (signed where the role has a
 - **Attendance:** that same `gate_access` row is the attendance record. `fn_employee_attendance(society, from, to)` (Python: `employee_attendance.attendance_register`) gives one line per person per day: first in, last out, minutes on duty, still-on-duty flag. Only closed sessions count towards minutes; a night shift is dated by the day it started.
 - **Going on duty:** an employee clocks themselves in and out from the **Attendance** tab of their own portal (security, accountant, supervisor and staff all have one; `employee_attendance.clock_in` / `clock_out`), or by scanning the society's attendance QR (`validate_attendance_qr`). A gate **exit** scan of a signed employee pass also clocks them out; an entry scan writes nothing, because a PASS already means they are clocked in. A deactivated employee cannot clock in but can always clock out.
 - **The header avatar** shows the user's own pass: `0-ADT-None` / `0-ADV-None` / `0-MST-None` for auditor, adviser and master, the login's `users.id` for admin and the three team roles, and the linked row (`apartments.id` / `vendors.id` / `security_staff.id`) for apartment, vendor and security (`qr_service.generate_own_qr_code`). A login with nothing to encode shows a message, never a code that names nobody.
-- **Visitor passes (`VST`):** `<society>-VST-<visitors.id>`. A pass is honoured only inside its visit window (`visit_date`, optional `visit_time_from` / `visit_time_to`, plus 15 minutes' grace; a date-only pass is valid all day, and `time_to` earlier than `time_from` is an overnight visit). **An expired or not-yet-valid pre-approved pass is denied** and nothing is written; it is not escalated to the owner. A *pending* visitor still goes to owner confirmation. The **exit gate is a check-out**: only a visitor who has entered can leave (the status moves to `exited` through a conditional update), and an `exited` pass cannot be used to enter again. Visitor lookups are rate-limited to 60 per minute per scanner. Logic is in `app/services/visitor_flow.py`, applied by `qr_service.validate_visitor_qr`; tests in `test/test_visitor_flow.py`.
+- **Visitor passes (`VST`):** `<society>-VST-<visitors.id>-<version>-<signature>`, signed with the society's `SIGNING_QR` key (unsigned codes are refused once a society has a key). A pass is honoured only inside its visit window (`visit_date`, optional `visit_time_from` / `visit_time_to`, plus 15 minutes' grace; a date-only pass is valid all day, and `time_to` earlier than `time_from` is an overnight visit). `pass_type` is `one_time`, `day` or `period` (to `valid_until`, with the same hours each day); day and period passes return to `approved` on exit, and each of their entries and exits is written to `audit_events`. **An expired or not-yet-valid pre-approved pass is denied**; it is not escalated to the owner. A *pending* visitor still goes to owner confirmation. The **exit gate is a check-out**: only a visitor who has entered can leave, and a used one-time pass cannot enter again. Visitor lookups are rate-limited to 60 per minute per scanner. Logic is in `app/services/visitor_flow.py`, applied by `qr_service.validate_visitor_qr`; passes are issued by `app/services/visitor_pass_service.py`; tests in `test/test_visitor_flow.py` and `test/test_visitor_pass_types.py`.
 
 ### 4.12 Concern Lifecycle (`concerns_assigns`)
 
@@ -2207,7 +2221,7 @@ performs a read against the source table and returns the current status
 ledger entry.
 
 ### Actionable Workflows
-- **Visitors (`VIS`)**: Scans enforce a strict Two-Actor security policy. Only pre-approved passes (`status='approved'`) are admitted instantly on scan. Pending passes resolve to `PENDING_CONFIRMATION` which triggers an app alert, forcing the guard to wait for explicit owner approval before entry is granted.
+- **Visitors (`VST`)**: Scans enforce a strict Two-Actor security policy. Only pre-approved passes (`status='approved'`) are admitted instantly on scan. Pending passes resolve to `PENDING_CONFIRMATION` which triggers an app alert, forcing the guard to wait for explicit owner approval before entry is granted.
 - **Event Tickets (`EVT`)**: Scans verify ticket validity and **immediately mark the ticket as used** (`UPDATE event_ticket_items SET used = true`) to prevent double-scanning at the venue door.
 - **Patrol Locations (`PTL`)**: Scans enforce strict anti-spoofing via GPS geo-fencing (guard must be within 50 meters) and time-speed checks against their last scan (travel speed > 25km/h is rejected). Valid scans mark the assigned patrol task as `COMPLETED`.
 - **Security Attendance (`ATD`)**: Security guards clock in/out using a dynamically generated, 60-second expiring epoch QR code (`attendance_entry`). This time-boxes the scan to prevent replay attacks.
@@ -3201,8 +3215,8 @@ The Secretary holds `roles.manage` and `enrollment.commit`, but the committee an
 | **Vote in polls** ✅ | Polls → open poll → vote | One vote per apartment, secret ballot, weighted by undivided interest when the poll says so; quorum 30 %, majority 51 % of eligible votes; admins cannot vote |
 | **Raise and follow concerns** ✅ | Concerns → New → track; invite, assign or close only your own (§4.6) | Close only after every assignee has resolved |
 | **Answer gate alerts** ✅ | Channels / gate-alerts panel → Approve or Deny | Only a login linked to that flat can answer; Security cannot (`respond_to_alert`) |
-| **Pre-register an expected visitor** ⛔ | API `/api/owner/presumed-visitors` | The API works; no screen calls it yet (§23.5, item 1) |
-| **Subscribe to alert channels** ✅ | Channels → profile → Subscribe | School bus, taxi and visitor channels |
+| **Pre-register an expected visitor** ✅ | Visitor Pass tab, or Channels → New → Visitor | QR pass only: one-time, day or period (§4.3) |
+| **Subscribe to alert channels** ✅ | Channels → profile → Subscribe | School bus and taxi channels (and visitor channels created earlier) |
 | **Manage the household** ✅ | Members → New → family, tenant or visitor login | `_save_apartment_user` |
 | **Buy event tickets, print own receipts** ✅ | Events → Buy Tickets; Bills Paid → Print | See §23.3 |
 | **Hold an office** ✅ | If the flat's owner login is seated, Settings shows the Society governance tabs and the signing panels | Tabs such as TDS & GST Rates appear only to those entitled |
@@ -3227,8 +3241,8 @@ The Secretary holds `roles.manage` and `enrollment.commit`, but the committee an
 |---|---|---|
 | **Visitor login** ✅ | Read-only portal: Financials, Concerns and Polls hidden; no member creation | Capability set is `resident.self.view` only |
 | **Walk-in at the gate** ✅ | Security → walk-in form (name, mobile, purpose, flat, vehicle) → visitor row `pending` and the gate notice is logged → push alert to the flat's owner → Approve (`entered`) or Deny (`denied`) | Two-actor rule: the guard cannot approve (`alert_service.py`) |
-| **QR visitor pass** ✅ | Security scans a `VIS` pass → pre-approved passes enter at once; pending passes wait for the owner | §11 |
-| **Presumed visitor** 🟡 | Security → Channels → presumed visitors → Notify owner / Call | Rows come from `visitors`; the owner-side creation route has no screen yet (§23.5, item 1) |
+| **QR visitor pass** ✅ | Security scans a `VIS` pass → pre-approved passes enter at once inside their validity; pending visitors wait for the owner | §11 |
+| **Presumed visitor** ✅ | Security → Channels → presumed visitors → Notify owner / Call | `pending` rows for today; a resident's own passes are already approved and are scanned at the gate |
 
 #### Vendors
 
@@ -3396,7 +3410,7 @@ The following tables map every user-reachable workflow in the application, organ
 
 ### 23.5 Mismatches found while mapping
 
-1. **Owner pre-registration of visitors has no screen.** The route `app/routes/presumed_visitor.py` imports `current_user`, is registered in `app/__init__.py`, and works as an API; but no screen calls it. It checks `role = apartment` only, although its message says owners only, so a family, tenant or visitor login can also pre-register. Decide whether that is intended. Security's presumed-visitor list reads existing `visitors` rows (it no longer repeats a visitor once per login of the flat).
+1. ~~Owner pre-registration of visitors has no screen.~~ The Visitor Pass tab and Channels → New → Visitor now issue QR passes. Owner, family and tenant logins can issue them; `visitor` logins cannot.
 2. **Family and bills.** The matrix in §4.3 says a family member can view bills. In the code, `finance.self.view` is held by owners and vendors only, while the sidebar and drill-down blank the money tabs for tenants and visitors only. Decide which is intended. The gate-alert callback checks `role = apartment`, and `respond_to_alert` then requires the caller to be an `apartment` login of that alert's flat and society (any resident type; Security cannot). An alert not linked to a flat is refused.
 3. **Supervisor.** ~~Held `gate.visitor.process`~~ removed (the gate is Security's job). Holds `concern.triage` (the Needs Triage queue), `concern.assign` and `staff.roster.manage`.
 4. **Secretary.** Holds `roles.manage` and `enrollment.commit`, while the committee and team-login services accept only the society Admin.
@@ -3413,7 +3427,7 @@ Status marks: ✅ built · 🟡 partly built or provisional · ⛔ exists in cod
 |---|---|
 | **4.1 Master Admin** | Register a society ✅ · Sign the Agreement to activate a society ✅ · Manage societies and plans ✅ · Maintain statutory rule data ✅ · Inspect the platform (KPI/List/Form inspectors, Tests tab) ✅ · Custody of signing keys and scheduled jobs ✅ |
 | **4.2 Admin** | Complete society setup ✅ · Seat and change the Managing Committee ✅ · Enrol residents, vendors and guards ✅ · Issue team logins ✅ · Appoint advisers ✅ · Verify money (receipts/expenses, FIFO) ✅ · Record governance (meetings, resolutions, bye-laws, TDS/GST rates) ✅ · Run operations (concerns, polls, events, channels, assets, NOCs, gate passes) ✅ · Read statutory registers ✅ |
-| **4.3 Owner / Apartment** | See and pay dues ✅ · Vote in polls ✅ · Raise and follow concerns ✅ · Answer gate alerts ✅ · Pre-register expected visitor ⛔ (API only, no screen) · Subscribe to alert channels ✅ · Manage the household ✅ · Buy event tickets and print receipts ✅ · Hold an office ✅ |
+| **4.3 Owner / Apartment** | See and pay dues ✅ · Vote in polls ✅ · Raise and follow concerns ✅ · Answer gate alerts ✅ · Pre-register expected visitor ✅ (QR pass) · Subscribe to alert channels ✅ · Manage the household ✅ · Buy event tickets and print receipts ✅ · Hold an office ✅ |
 | **4.4 Vendor** | Respond to concerns (bid/revise/resolve) ✅ · Buy gate pass ✅ · View own money and charge rules ✅ · Buy event tickets ✅ · Edit own profile ✅ |
 | **4.5 Security** | Gate duty (scan QR in/out) ✅ · Walk-in visitors and gate alerts ✅ · Patrol ✅ · Attendance clock in/out ✅ · Collect cash (pending receipts) ✅ · Resolve assigned concerns ✅ · Emergency ✅ |
 | **4.6 Accountant** | Prepare receipts ✅ · Prepare expenses ✅ · Cashbook entries ✅ · Read dues and reports ✅ · Confirm TDS/GST rates ✅ |

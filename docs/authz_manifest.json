@@ -202,6 +202,10 @@
       "classification": "exempt",
       "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
     },
+    "callback:channel_callbacks.py::toggle_visitor_fields": {
+      "classification": "exempt",
+      "reason": "Pure UI state (modal/visibility/selection reset); reads and writes no server data (reviewed RWA3 PR5)."
+    },
     "callback:channel_callbacks.py::toggle_channel_subscription": {
       "actions": [
         "channel.subscribe"
