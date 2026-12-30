@@ -126,6 +126,7 @@ function qrCameraController(
     function el(id) { return document.getElementById(id); }
     function show(id) { var e=el(id); if(e) e.style.display=''; }
     function hide(id) { var e=el(id); if(e) e.style.display='none'; }
+    function qi(k) { return (window.QR_I18N && window.QR_I18N[k]) || k; }
     function status(m) { var e=el('qr-scan-status'); if(e) e.textContent=m; }
 
     function setReact(inp, val) {
@@ -153,7 +154,7 @@ function qrCameraController(
         show('qr-entry-start-btn'); show('qr-exit-start-btn');
         show('qr-result');
         
-        status('Camera off');
+        status(qi('qr.camera_off'));
         S.active = false; S.mode = null; S.torch = false; S.scanning = false;
         S.retryCount = 0;  // Reset retry count on stop
         S.pausedUntil = 0;
@@ -191,12 +192,12 @@ function qrCameraController(
                 // Keep the camera on and resume when the server allows it.
                 var wait = parseInt(r.headers.get('Retry-After'), 10) || 10;
                 S.pausedUntil = Date.now() + wait * 1000;
-                status('Scanner busy — resuming in ' + wait + 's');
+                status(qi('qr.scanner_busy').replace('{wait}', wait));
                 return null;
             }
             if (r.status === 401) {
                 stopCamera();
-                status('Session expired — please log in again');
+                status(qi('qr.session_expired'));
                 return null;
             }
             if (!r.ok) {
@@ -213,14 +214,14 @@ function qrCameraController(
             if (!d) return;
             if (S.retryCount || S.pausedUntil) {
                 S.retryCount = 0; S.pausedUntil = 0;
-                status('Scanning for ' + (currentMode === 'entry' ? 'ENTRY IN' : 'EXIT OUT') + '...');
+                status(qi('qr.scanning_' + currentMode));
             }
             if (d.status === 'success' && d.qr_data) {
                 stopCamera(); 
-                status('QR detected — fetching location...');
+                status(qi('qr.qr_detecting_location'));
                 
                 var finalize = function(lat, lon) {
-                    status('QR detected — validating...');
+                    status(qi('qr.qr_validating'));
                     var modeInput = el('qr-scan-mode');
                     var dataInput = el('qr-scan-input');
                     
@@ -256,13 +257,13 @@ function qrCameraController(
             console.warn('scan-qr error:', err);
             // The 2 s interval is the retry; an extra timer would add requests.
             if (!navigator.onLine) {
-                status('No network connection — scan paused');
+                status(qi('qr.no_network'));
             } else if (S.retryCount < MAX_RETRIES) {
                 S.retryCount++;
-                status(err.message + ' — retrying (' + S.retryCount + '/' + MAX_RETRIES + ')');
+                status(qi('qr.retrying').replace('{error}', err.message).replace('{count}', S.retryCount).replace('{max}', MAX_RETRIES));
             } else {
                 stopCamera();
-                status('Scanner stopped — ' + err.message);
+                status(qi('qr.scanner_stopped').replace('{error}', err.message));
             }
         });
     }
@@ -273,15 +274,15 @@ function qrCameraController(
         if (!tracks || !tracks[0]) return;
         var track = tracks[0];
         if (typeof track.applyConstraints !== 'function') {
-            status('Torch not supported'); return;
+            status(qi('qr.torch_unsupported')); return;
         }
         S.torch = !S.torch;
         track.applyConstraints({ advanced: [{ torch: S.torch }] })
-             .catch(function(){ S.torch = !S.torch; status('Torch unavailable'); });
+             .catch(function(){ S.torch = !S.torch; status(qi('qr.torch_unavailable')); });
         var btn = el('qr-torch-btn');
         if (btn) btn.innerHTML = S.torch
-            ? '<i class="fas fa-lightbulb me-1"></i>ON'
-            : '<i class="fas fa-lightbulb me-1"></i>Light';
+            ? '<i class="fas fa-lightbulb me-1"></i>' + qi('qr.torch_on')
+            : '<i class="fas fa-lightbulb me-1"></i>' + qi('qr.light');
     }
 
     function startCamera(mode, facing) {
@@ -290,7 +291,7 @@ function qrCameraController(
         S.facing = facing || 'environment';
         S.active = true;
         S.retryCount = 0;  // Reset retry count on new camera session
-        status('Requesting camera...');
+        status(qi('qr.requesting_camera'));
         hide('qr-result');
 
         var constraints = {
@@ -325,7 +326,7 @@ function qrCameraController(
             }
             
             var modeLabel = mode === 'entry' ? 'ENTRY IN' : 'EXIT OUT';
-            status('Scanning for ' + modeLabel + '...');
+            status(qi('qr.scanning_' + mode));
 
             function beginInterval() {
                 if (!S.intervalId)
@@ -361,11 +362,11 @@ function qrCameraController(
                     if (S.mode === 'entry') show('qr-entry-stop-btn');
                     if (S.mode === 'exit')  show('qr-exit-stop-btn');
                     show('qr-switch-btn'); show('qr-scanline');
-                    status('Scanning...');
+                    status(qi('qr.scanning'));
                     S.intervalId = setInterval(captureAndSend, INTERVAL_MS);
                 })
                 .catch(function(){ 
-                    status('No camera found'); 
+                    status(qi('qr.no_camera')); 
                     show('qr-entry-start-btn'); 
                     show('qr-exit-start-btn'); 
                 });
@@ -376,7 +377,8 @@ function qrCameraController(
                 NotFoundError:    'No camera found',
                 NotReadableError: 'Camera busy'
             };
-            status(msgs[err.name] || ('Error: ' + err.name));
+            var errMap = { 'NotAllowedError': 'qr.camera_permission_denied', 'NotFoundError': 'qr.no_camera', 'NotReadableError': 'qr.camera_busy' };
+            status(qi(errMap[err.name]) || (qi('qr.error_prefix') + err.name));
             show('qr-entry-start-btn'); show('qr-exit-start-btn');
         });
     }
@@ -404,8 +406,8 @@ function qrCameraController(
         S.facing = nf; newStore.facing = nf;
         var sb = el('qr-switch-btn');
         if (sb) sb.innerHTML = nf === 'user'
-            ? '<i class="fas fa-sync-alt me-1"></i>Back'
-            : '<i class="fas fa-sync-alt me-1"></i>Front';
+            ? '<i class="fas fa-sync-alt me-1"></i>' + qi('qr.flip_back')
+            : '<i class="fas fa-sync-alt me-1"></i>' + qi('qr.flip_front');
         startCamera(S.mode, nf);
     }
     
@@ -420,6 +422,7 @@ def render_manual_qr_card(
     subtitle: str = "paste a QR payload if the camera isn't available",
     placeholder: str = "e.g. 1-CON-13",
     color: str = "#1859b8",
+    lang: str = DEFAULT_LANG,
 ) -> dbc.Card:
     """Modular manual QR-entry widget — extracted from the bespoke
     'Manual QR Entry' card that used to live only in _evaluate_pass_page()
@@ -432,19 +435,20 @@ def render_manual_qr_card(
     return dbc.Card([
         dbc.CardHeader(html.Div([
             html.I(className="fas fa-keyboard me-2", style={"color": color}),
-            html.Strong(title),
-            html.Small(f"  — {subtitle}", style={"color": "#999", "fontSize": "11px", "marginLeft": "6px"}),
+            html.Strong(t("qr.manual_entry", lang) if title == "Manual QR Entry" else title),
+            html.Small("  — " + t(subtitle, lang),
+                       style={"color": "#999", "fontSize": "11px", "marginLeft": "6px"}),
         ], style={"display": "flex", "alignItems": "center"}),
             style={"padding": "10px 14px"}),
         dbc.CardBody([
             html.Div([
                 dbc.Input(
                     id={"type": "manual-qr-input", "scope": scope},
-                    type="text", placeholder=placeholder,
+                    type="text", placeholder=t("qr.manual_placeholder", lang) if placeholder == "e.g. 1-CON-13" else placeholder,
                     style={"fontSize": "13px", "fontFamily": "monospace"},
                 ),
                 dbc.Button(
-                    [html.I(className="fas fa-check me-1"), "Look Up"],
+                    [html.I(className="fas fa-check me-1"), t("qr.look_up", lang)],
                     id={"type": "manual-qr-validate-btn", "scope": scope},
                     n_clicks=0, color="primary", size="sm",
                     style={"flexShrink": "0"},

@@ -19,6 +19,14 @@ from dash import dcc, html
 
 from app.dash_apps.pages.card_catalogue import DEFAULT_LAYOUTS
 from app.utils import today_ist
+from app.utils.i18n import (
+    DEFAULT_LANG,
+    detect_language,
+    kpi_group,
+    kpi_title,
+    qr_i18n,
+    t,
+)
 
 
 def _manual_qr_card(scope: str, **kwargs):
@@ -58,7 +66,7 @@ KPI_GRID_COLS = "repeat(auto-fit, minmax(143px, 161px))"  # 75% of 190px / 215px
 # ════════════════════════════════════════════════════════════════════════════
 
 def _kpi(card_id: str, icon: str, color: str, label: str, subtitle: str = "",
-         value: str = "—") -> html.Div:
+         value: str = "—", lang: str = DEFAULT_LANG) -> html.Div:
     return html.Div(
         html.Div(
             [
@@ -91,7 +99,7 @@ def _kpi(card_id: str, icon: str, color: str, label: str, subtitle: str = "",
             ],
             id={"type": "kpi-card-div", "card_id": card_id},
             n_clicks=0,
-            title=f"Click to drill into {label}",
+            title=t("kpi.drill", lang).format(label=label),
             style={
                 "position": "relative",
                 "background": (
@@ -148,7 +156,7 @@ def _kpi_row(*kpis, cols: str = KPI_GRID_COLS) -> html.Div:
     )
 
 
-def _kpi_from_id(card_id: str, value: str = "—") -> html.Div:
+def _kpi_from_id(card_id: str, value: str = "—", lang: str | None = None) -> html.Div:
     """
     Render a single _kpi() card purely from a card_id, pulling icon/color/
     title/group straight from KPI_CARDS metadata (card_catalogue.py) instead
@@ -158,14 +166,17 @@ def _kpi_from_id(card_id: str, value: str = "—") -> html.Div:
     without the caller having supplied its display metadata inline.
     """
     from app.dash_apps.pages.card_catalogue import KPI_CARDS
+
+    lang = lang or detect_language()
     cfg = KPI_CARDS.get(card_id, {})
     return _kpi(
         card_id,
         cfg.get("icon", "fa-chart-bar"),
         cfg.get("color", "#3498db"),
-        cfg.get("title", card_id),
-        cfg.get("group", ""),
+        kpi_title(card_id, lang),
+        kpi_group(card_id, lang),
         value=value,
+        lang=lang,
     )
 
 
@@ -176,7 +187,8 @@ _PORTAL_TO_ROLE = {
 
 
 def _kpi_row_dynamic(portal: str, tab: str, sid, *default_kpi_ids: str,
-                      cols: str = KPI_GRID_COLS, entity_id=None) -> html.Div:
+                      cols: str = KPI_GRID_COLS, entity_id=None,
+                      lang: str | None = None) -> html.Div:
     """
     THE FIX for "customization isn't working": the Customize tab's Save
     button (customize_callbacks.py's save_layout()) has always correctly
@@ -238,8 +250,10 @@ def _kpi_row_dynamic(portal: str, tab: str, sid, *default_kpi_ids: str,
         print(f"_kpi_row_dynamic KPI cache seed error ({portal}/{tab}): {e}")
         seeded = {}
 
+    lang = lang or detect_language()
     return _kpi_row(
-        *[_kpi_from_id(cid, value=seeded.get(cid) or "Loading…") for cid in ids],
+        *[_kpi_from_id(cid, value=seeded.get(cid) or t("common.loading", lang),
+                         lang=lang) for cid in ids],
         cols=cols,
     )
 
@@ -1673,11 +1687,11 @@ def _attendance_tab(color: str, sid) -> html.Div:
 # SECURITY PORTAL
 # ════════════════════════════════════════════════════════════════════════════
 
-def security_portal_page(active_tab: str = "pass_evaluation", sid=None) -> html.Div:
+def security_portal_page(active_tab: str = "pass_evaluation", sid=None, lang=DEFAULT_LANG) -> html.Div:
     c = _C["security"]
 
     if active_tab == "pass_evaluation":
-        return _evaluate_pass_page(sid=sid)
+        return _evaluate_pass_page(sid=sid, lang=lang)
 
     if active_tab == "attendance":
         return _attendance_tab(c, sid)
@@ -1774,13 +1788,19 @@ def security_portal_page(active_tab: str = "pass_evaluation", sid=None) -> html.
 # GATE PASS EVALUATION PAGE  (security portal, unchanged structure)
 # ════════════════════════════════════════════════════════════════════════════
 
-def _evaluate_pass_page(sid=None) -> html.Div:
+def _evaluate_pass_page(sid=None, lang=DEFAULT_LANG) -> html.Div:
     return html.Div([
-        _page_title("fa-qrcode", "#1859b8", "Gate Pass Evaluation",
-                    "Tap Entry IN or Exit OUT, then show the QR code to the camera"),
+        html.Script(
+            f"window.QR_I18N = {json.dumps(qr_i18n(lang), ensure_ascii=False)};",
+            type="text/javascript",
+        ),
+        _page_title("fa-qrcode", "#1859b8",
+                    t("page.gate_pass_eval.title", lang),
+                    t("page.gate_pass_eval.subtitle", lang)),
         _kpi_row_dynamic(
             "security", "pass_evaluation", sid,
             cols=KPI_GRID_COLS,
+            lang=lang,
         ),
         # The cards above drill down like on every other tab; hidden until one is opened (style.css).
         html.Div(_drill_panel(), className="gate-drill"),
@@ -1794,8 +1814,8 @@ def _evaluate_pass_page(sid=None) -> html.Div:
                 dbc.Card([
                     dbc.CardHeader(html.Div([
                         html.I(className="fas fa-camera me-2", style={"color": "#1859b8"}),
-                        html.Strong("QR Scanner"),
-                        dbc.Badge("LIVE", color="success", className="ms-2", style={"fontSize": "9px"}),
+                        html.Strong(t("qr.scanner", lang)),
+                        dbc.Badge(t("qr.live", lang), color="success", className="ms-2", style={"fontSize": "9px"}),
                     ], style={"display": "flex", "alignItems": "center"}),
                     style={"padding": "10px 14px"}),
                     dbc.CardBody([
@@ -1820,45 +1840,45 @@ def _evaluate_pass_page(sid=None) -> html.Div:
                                 html.Div(id="qr-corners", style={"display": "none"}),
                             ],
                         ),
-                        html.Small(id="qr-scan-status", children="Camera off",
+                        html.Small(id="qr-scan-status", children=t("qr.camera_off", lang),
                                    style={"color": "#aaa", "fontSize": "11px",
                                           "display": "block", "textAlign": "center",
                                           "marginBottom": "10px"}),
                         html.Div([
-                            dbc.Button([html.I(className="fas fa-sign-in-alt me-1"), "Entry IN"],
+                            dbc.Button([html.I(className="fas fa-sign-in-alt me-1"), t("qr.entry_in", lang)],
                                        id="qr-entry-start-btn", color="success", size="sm",
                                        style={"flex": "1"}, n_clicks=0),
-                            dbc.Button([html.I(className="fas fa-sign-out-alt me-1"), "Exit OUT"],
+                            dbc.Button([html.I(className="fas fa-sign-out-alt me-1"), t("qr.exit_out", lang)],
                                        id="qr-exit-start-btn", color="danger", size="sm",
                                        style={"flex": "1"}, n_clicks=0),
                         ], style={"display": "flex", "gap": "6px", "marginBottom": "6px"}),
                         html.Div([
-                            dbc.Button([html.I(className="fas fa-microchip me-1"), "Scan NFC (Patrol)"],
+                            dbc.Button([html.I(className="fas fa-microchip me-1"), t("qr.scan_nfc", lang)],
                                        id="scan-nfc-btn", color="primary", size="sm",
                                        style={"flex": "1"}, n_clicks=0),
                         ], style={"display": "flex", "gap": "6px", "marginBottom": "6px"}),
                         html.Div([
-                            dbc.Button([html.I(className="fas fa-stop me-1"), "Stop"],
+                            dbc.Button([html.I(className="fas fa-stop me-1"), t("qr.stop", lang)],
                                        id="qr-entry-stop-btn", color="secondary", size="sm",
                                        outline=True, style={"display": "none", "flex": "1"},
                                        n_clicks=0),
-                            dbc.Button([html.I(className="fas fa-stop me-1"), "Stop"],
+                            dbc.Button([html.I(className="fas fa-stop me-1"), t("qr.stop", lang)],
                                        id="qr-exit-stop-btn", color="secondary", size="sm",
                                        outline=True, style={"display": "none", "flex": "1"},
                                        n_clicks=0),
-                            dbc.Button([html.I(className="fas fa-sync-alt me-1"), "Flip"],
+                            dbc.Button([html.I(className="fas fa-sync-alt me-1"), t("qr.flip", lang)],
                                        id="qr-switch-btn", color="info", size="sm", outline=True,
                                        style={"display": "none"}, n_clicks=0),
-                            dbc.Button([html.I(className="fas fa-lightbulb me-1"), "Light"],
+                            dbc.Button([html.I(className="fas fa-lightbulb me-1"), t("qr.light", lang)],
                                        id="qr-torch-btn", color="warning", size="sm", outline=True,
                                        style={"display": "none"}, n_clicks=0),
                         ], style={"display": "flex", "gap": "6px", "flexWrap": "wrap"}),
                         html.Hr(style={"margin": "10px 0"}),
                         html.Div([
-                            dbc.Button([html.I(className="fas fa-exclamation-triangle me-1"), "EMERGENCY"],
+                            dbc.Button([html.I(className="fas fa-exclamation-triangle me-1"), t("qr.emergency", lang)],
                                        id="emergency-btn", color="danger", size="sm",
                                        style={"flex": "1", "fontWeight": "700"}, n_clicks=0),
-                            dbc.Button([html.I(className="fas fa-phone me-1"), "Call Admin"],
+                            dbc.Button([html.I(className="fas fa-phone me-1"), t("qr.call_admin", lang)],
                                        id="call-admin-btn", color="primary", size="sm",
                                        style={"flex": "0"}, n_clicks=0),
                         ], style={"display": "flex", "gap": "6px"}),
@@ -1871,14 +1891,14 @@ def _evaluate_pass_page(sid=None) -> html.Div:
                 dbc.Card([
                     dbc.CardHeader(html.Div([
                         html.I(className="fas fa-history me-2", style={"color": "#7d8ea3"}),
-                        html.Strong("Recent Scans"),
+                        html.Strong(t("qr.recent_scans", lang)),
                     ], style={"display": "flex", "alignItems": "center"}),
                     style={"padding": "10px 14px"}),
                     dbc.CardBody(
                         dbc.ListGroup(
                             id="qr-recent-scans",
                             children=[dbc.ListGroupItem(
-                                "No scans yet", className="text-muted text-center",
+                                t("qr.no_scans_yet", lang), className="text-muted text-center",
                                 style={"fontSize": "11px", "padding": "10px"},
                             )],
                             flush=True,
@@ -1897,14 +1917,16 @@ def _evaluate_pass_page(sid=None) -> html.Div:
         # (scope="vendor_concern_lookup") via the single pattern-matched
         # validate_manual_qr_scoped callback. scope="pass_evaluation" here
         # keeps ids distinct from that instance and any others.
-        _manual_qr_card("pass_evaluation", subtitle="paste a QR payload if the camera isn't available"),
+        _manual_qr_card("pass_evaluation",
+                        subtitle=t("qr.manual_subtitle", lang),
+                        lang=lang),
 
         # Call admin modal
         dbc.Modal([
-            dbc.ModalHeader(dbc.ModalTitle("Contact Admin"), close_button=True),
+            dbc.ModalHeader(dbc.ModalTitle(t("qr.contact_admin", lang)), close_button=True),
             dbc.ModalBody(html.Div(id="admin-phone-display", className="text-center")),
             dbc.ModalFooter(
-                dbc.Button("Close", id="close-call-modal", color="secondary", n_clicks=0)
+                dbc.Button(t("common.close", lang), id="close-call-modal", color="secondary", n_clicks=0)
             ),
         ], id="call-admin-modal", centered=True, size="sm"),
     ], className="portal-page")

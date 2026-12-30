@@ -156,6 +156,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "tab.settings": {"en": "Settings", "hi": "सेटिंग्स"},
     "tab.passes": {"en": "Passes", "hi": "पास"},
     "tab.pass_evaluation": {"en": "Pass Eval", "hi": "पास मूल्यांकन"},
+    "tab.evaluate_pass": {"en": "Evaluate Pass", "hi": "पास मूल्यांकन"},
     "tab.attendance": {"en": "Attendance", "hi": "उपस्थिति"},
     "tab.receipts": {"en": "Receipts", "hi": "रसीदें"},
     "tab.users": {"en": "Users", "hi": "उपयोगकर्ता"},
@@ -268,15 +269,247 @@ STRINGS: dict[str, dict[str, str]] = {
     "kpi.undivided_interest": {"en": "Undivided Interest", "hi": "अविभाजित हित"},
     "kpi.fy_lock": {"en": "Financial Year Lock", "hi": "वित्तीय वर्ष लॉक"},
     "kpi.correcting_journal": {"en": "Correcting Journal", "hi": "सुधार जर्नल"},
+    "kpi.drill": {"en": "Click to drill into {label}", "hi": "{label} पर ड्रिल करें"},
 
     # ── Offline / gate ──
     "gate.offline": {"en": "Offline — scans are queued and will sync when you reconnect.", "hi": "ऑफलाइन — स्कैन कतारबद्ध हैं और पुनः कनेक्ट होने पर सिंक हो जाएंगे।"},
     "gate.online": {"en": "Online", "hi": "ऑनलाइन"},
     "gate.pass_list": {"en": "Gate Pass List", "hi": "गेट पास सूची"},
     "gate.scan": {"en": "Scan", "hi": "स्कैन करें"},
+
+    # ── Gate pass evaluation / QR scanner ──
+    "page.gate_pass_eval.title": {"en": "Gate Pass Evaluation", "hi": "गेट पास मूल्यांकन"},
+    "page.gate_pass_eval.subtitle": {"en": "Tap Entry IN or Exit OUT, then show the QR code to the camera", "hi": "Entry IN या Exit OUT टैप करें, फिर कैमरे के लिए QR कोड दिखाएं"},
+    "qr.scanner": {"en": "QR Scanner", "hi": "क्यूआर स्कैनर"},
+    "qr.live": {"en": "LIVE", "hi": "लाइव"},
+    "qr.entry_in": {"en": "Entry IN", "hi": "प्रविष्टि इन"},
+    "qr.exit_out": {"en": "Exit OUT", "hi": "निर्गत आउट"},
+    "qr.scan_nfc": {"en": "Scan NFC (Patrol)", "hi": "NFC स्कैन करें (पैट्रोल)"},
+    "qr.stop": {"en": "Stop", "hi": "रोकें"},
+    "qr.flip": {"en": "Flip", "hi": "फ्लिप"},
+    "qr.light": {"en": "Light", "hi": "लाइट"},
+    "qr.torch_on": {"en": "ON", "hi": "ON"},
+    "qr.emergency": {"en": "EMERGENCY", "hi": "आपातकाल"},
+    "qr.call_admin": {"en": "Call Admin", "hi": "एडमिन को कॉल करें"},
+    "qr.recent_scans": {"en": "Recent Scans", "hi": "हाल के स्कैन"},
+    "qr.no_scans_yet": {"en": "No scans yet", "hi": "अभी तक कोई स्कैन नहीं"},
+    "qr.manual_entry": {"en": "Manual QR Entry", "hi": "मैनुअल क्यूआर प्रविष्टि"},
+    "qr.manual_subtitle": {"en": "paste a QR payload if the camera isn't available", "hi": "यदि कैमरा उपलब्ध नहीं है तो क्यूआर पेलोड पेस्ट करें"},
+    "qr.manual_placeholder": {"en": "e.g. 1-CON-13", "hi": "जैसे 1-CON-13"},
+    "qr.look_up": {"en": "Look Up", "hi": "जांचें"},
+    "qr.contact_admin": {"en": "Contact Admin", "hi": "एडमिन से संपर्क करें"},
+    "qr.call_now": {"en": "Call Now", "hi": "अभी कॉल करें"},
+    "qr.camera_off": {"en": "Camera off", "hi": "कैमरा बंद"},
+    "qr.requesting_camera": {"en": "Requesting camera...", "hi": "कैमरा का अनुरोध कर रहा है..."},
+    "qr.scanning_entry": {"en": "Scanning for ENTRY IN...", "hi": "Entry IN के लिए स्कैन कर रहा है..."},
+    "qr.scanning_exit": {"en": "Scanning for EXIT OUT...", "hi": "Exit OUT के लिए स्कैन कर रहा है..."},
+    "qr.scanning": {"en": "Scanning...", "hi": "स्कैन कर रहा है..."},
+    "qr.qr_detecting_location": {"en": "QR detected — fetching location...", "hi": "QR मिला — स्थान प्राप्त कर रहा है..."},
+    "qr.qr_validating": {"en": "QR detected — validating...", "hi": "QR मिला — सत्यापित कर रहा है..."},
+    "qr.scanner_busy": {"en": "Scanner busy — resuming in {wait}s", "hi": "स्कैनर व्यस्त — {wait}s में फिर से शुरू हो रहा है"},
+    "qr.session_expired": {"en": "Session expired — please log in again", "hi": "सेशन समाप्त हो गया — कृपया दोबारा लॉगिन करें"},
+    "qr.no_network": {"en": "No network connection — scan paused", "hi": "नेटवर्क कनेक्शन नहीं — स्कैन रोक दिया गया"},
+    "qr.retrying": {"en": "{error} — retrying ({count}/{max})", "hi": "{error} — पुनः प्रयास हो रहा है ({count}/{max})"},
+    "qr.scanner_stopped": {"en": "Scanner stopped — {error}", "hi": "स्कैनर रुक गया — {error}"},
+    "qr.torch_unsupported": {"en": "Torch not supported", "hi": "टॉर्च समर्थित नहीं"},
+    "qr.torch_unavailable": {"en": "Torch unavailable", "hi": "टॉर्च उपलब्ध नहीं"},
+    "qr.no_camera": {"en": "No camera found", "hi": "कोई कैमरा नहीं मिला"},
+    "qr.camera_permission_denied": {"en": "Camera permission denied", "hi": "कैमरे की अनुमति मना की गई"},
+    "qr.camera_busy": {"en": "Camera busy", "hi": "कैमरा व्यस्त"},
+    "qr.error_prefix": {"en": "Error: ", "hi": "त्रुटि: "},
+    "qr.flip_back": {"en": "Back", "hi": "बैक"},
+    "qr.flip_front": {"en": "Front", "hi": "फ्रंट"},
+    "qr.valid": {"en": "Valid", "hi": "मान्य"},
+    "qr.not_found": {"en": "Not Found", "hi": "न मिला"},
+    "qr.pending_owner_approval": {"en": "Pending Owner Approval", "hi": "मालिक की अनुमति लंबित"},
+    "qr.admitted": {"en": "Admitted", "hi": "प्रवेश प्राप्त"},
+    "qr.concern_not_found": {"en": "Concern not found.", "hi": "शिकायत नहीं मिली।"},
+    "qr.not_authorized": {"en": "Not authorized.", "hi": "अधिकार नहीं है।"},
+    "qr.no_society_selected": {"en": "No society selected", "hi": "कोई सोसाइटी चुनी नहीं गई"},
+    "qr.no_admin_contact": {"en": "No admin contact found", "hi": "कोई एडमिन संपर्क नहीं मिला"},
+    "qr.admin_contact_error": {"en": "Unable to load the admin contact. Please try again.", "hi": "एडमिन संपर्क लोड नहीं कर सका। कृपया पुनः प्रयास करें।"},
+    "qr.found": {"en": "Found — {name}", "hi": "मिला — {name}"},
+    "qr.valid_toast": {"en": "Valid — {name}", "hi": "मान्य — {name}"},
+    "qr.owner_notified": {"en": "Owner notified — {msg}", "hi": "मालिक को सूचना दी गई — {msg}"},
+    "qr.emergency_sent": {"en": "🚨 EMERGENCY ALERT SENT TO ALL", "hi": "🚨 आपातकालीन अलर्ट सभी को भेज दिया गया"},
+    "qr.nfc_unsupported": {"en": "Web NFC is not supported. Please use the QR scanner instead.", "hi": "वेब NFC समर्थित नहीं है। कृपया क्यूआर स्कैनर का उपयोग करें।"},
+    "qr.nfc_read_error": {"en": "Error reading NFC tag.", "hi": "NFC टैग पढ़ने में त्रुटि।"},
+    "qr.nfc_start_error": {"en": "Error starting NFC scan: {error}", "hi": "NFC स्कैन शुरू करने में त्रुटि: {error}"},
+    "qr.nfc_unsupported_device": {"en": "Web NFC is not supported on this device/browser. Please use Chrome on Android.", "hi": "इस डिवाइस/ब्राउज़र पर वेब NFC समर्थित नहीं है। कृपया Android पर Chrome का उपयोग करें।"},
+    "qr.nfc_write_success": {"en": "✅ Successfully wrote patrol code to NFC tag!", "hi": "✅ पैट्रोल कोड NFC टैग पर सफलतापूर्वक लिख दिया गया!"},
+    "qr.nfc_write_error": {"en": "❌ Error writing NFC tag", "hi": "❌ NFC टैग पर लिखने में त्रुटि"},
 }
 
 DEFAULT_STRINGS = {k: v["en"] for k, v in STRINGS.items()}
+
+# ── KPI card labels ───────────────────────────────────────────────────────────
+# Keyed by the English title used in card_catalogue.KPI_CARDS (and in the
+# register-generated cards from drilldown.curated.REGISTERS). Dashboard
+# cards, the Customize palette and the global search all render through
+# kpi_title()/kpi_group() so the label stays in one translation table.
+KPI_TITLES: dict[str, dict[str, str]] = {
+    "Total Receivables": {"en": "Total Receivables", "hi": "कुल प्राप्त राशि"},
+    "PTL to Scan": {"en": "PTL to Scan", "hi": "स्कैन के लिए पीटीएल"},
+    "Alert Channels": {"en": "Alert Channels", "hi": "अलर्ट चैनल"},
+    "Active Channels": {"en": "Active Channels", "hi": "सक्रिय चैनल"},
+    "Pending Gate Approvals": {"en": "Pending Gate Approvals", "hi": "लंबित गेट अनुमोदन"},
+    "Overdue Dues": {"en": "Overdue Dues", "hi": "बकाया देय"},
+    "Advance Credits": {"en": "Advance Credits", "hi": "अग्रिम क्रेडिट"},
+    "To Do Tasks": {"en": "To Do Tasks", "hi": "कार्य सूची"},
+    "Receipts Pending Confirmation": {"en": "Receipts Pending Confirmation", "hi": "रसीदों की पुष्टि लंबित"},
+    "Apts With Dues": {"en": "Apts With Dues", "hi": "बकाया वाले फ्लैट"},
+    "Apts Dues Clear": {"en": "Apts Dues Clear", "hi": "फ्लैट बकाया साफ़"},
+    "Issued NOCs": {"en": "Issued NOCs", "hi": "जारी NOCs"},
+    "Total Payables": {"en": "Total Payables", "hi": "कुल देय राशि"},
+    "Security Salary Due": {"en": "Security Salary Due", "hi": "सुरक्षाकर्मी वेतन बकाया"},
+    "Security Salary Paid": {"en": "Security Salary Paid", "hi": "सुरक्षाकर्मी वेतन भुगतान"},
+    "Security Bonus Due": {"en": "Security Bonus Due", "hi": "सुरक्षा बोनस बकाया"},
+    "Receipts (Month)": {"en": "Receipts (Month)", "hi": "रसीदें (मासिक)"},
+    "Receipts (All)": {"en": "Receipts (All)", "hi": "रसीदें (सभी)"},
+    "Expenses (Month)": {"en": "Expenses (Month)", "hi": "खर्च (मासिक)"},
+    "Payables (This Month)": {"en": "Payables (This Month)", "hi": "देय (इस महीने)"},
+    "Receivables (This Month)": {"en": "Receivables (This Month)", "hi": "प्राप्त (इस महीने)"},
+    "Expenses (All-Time)": {"en": "Expenses (All-Time)", "hi": "खर्च (सभी समय)"},
+    "Current Balance": {"en": "Current Balance", "hi": "वर्तमान शेष"},
+    "Cash in Hand": {"en": "Cash in Hand", "hi": "हाथ में नकद"},
+    "Apartments": {"en": "Apartments", "hi": "फ्लैट"},
+    "Vendors": {"en": "Vendors", "hi": "विक्रेता"},
+    "Vendors w/ Pass": {"en": "Vendors w/ Pass", "hi": "पास के साथ विक्रेता"},
+    "Security Staff": {"en": "Security Staff", "hi": "सुरक्षाकर्मी"},
+    "Accountant": {"en": "Accountant", "hi": "लेखाकार"},
+    "Supervisors": {"en": "Supervisors", "hi": "पर्यवेक्षक"},
+    "Staff": {"en": "Staff", "hi": "कर्मचारी"},
+    "Auditors": {"en": "Auditors", "hi": "लेखा परीक्षक"},
+    "Committee Bearers": {"en": "Committee Bearers", "hi": "समिति सदस्य"},
+    "On Duty Now": {"en": "On Duty Now", "hi": "अभी ऑन ड्यूटी"},
+    "Off Duty": {"en": "Off Duty", "hi": "ऑफ ड्यूटी"},
+    "Shifts Unpaid": {"en": "Shifts Unpaid", "hi": "अदा न हुए शिफ्ट"},
+    "Upcoming Events": {"en": "Upcoming Events", "hi": "आने वाले कार्यक्रम"},
+    "Tickets Bought": {"en": "Tickets Bought", "hi": "खरीदे गए टिकट"},
+    "Open Concerns": {"en": "Open Concerns", "hi": "खुली शिकायतें"},
+    "Not Closed Concerns": {"en": "Not Closed Concerns", "hi": "बंद न हुई शिकायतें"},
+    "Total Concerns": {"en": "Total Concerns", "hi": "कुल शिकायतें"},
+    "Assigned To Me": {"en": "Assigned To Me", "hi": "मुझे असाइन किए गए"},
+    "Needs Triage": {"en": "Needs Triage", "hi": "ट्रेजी की आवश्यकता"},
+    "Invited": {"en": "Invited", "hi": "आमंत्रित"},
+    "Resolved": {"en": "Resolved", "hi": "सुलझा हुआ"},
+    "Total Polls": {"en": "Total Polls", "hi": "कुल मतदान"},
+    "Active Polls": {"en": "Active Polls", "hi": "सक्रिय मतदान"},
+    "Gate Logs Today": {"en": "Gate Logs Today", "hi": "आज के गेट लॉग"},
+    "Active Assets": {"en": "Active Assets", "hi": "सक्रिय संपत्तियां"},
+    "Assets at Cost": {"en": "Assets at Cost", "hi": "लागत मूल्य की संपत्तियां"},
+    "Calc Start Date": {"en": "Calc Start Date", "hi": "गणना प्रारंभ तिथि"},
+    "Plan Expires": {"en": "Plan Expires", "hi": "योजना समाप्ति"},
+    "Accounts": {"en": "Accounts", "hi": "खाते"},
+    "Open Ledger": {"en": "Open Ledger", "hi": "खुला लेजर"},
+    "Open Cashbook": {"en": "Open Cashbook", "hi": "खुली रोकड़ बही"},
+    "FY Closing Report": {"en": "FY Closing Report", "hi": "वित्तीय वर्ष समापन रिपोर्ट"},
+    "6 Statements": {"en": "6 Statements", "hi": "6 विवरण"},
+    "Fund Management": {"en": "Fund Management", "hi": "निधि प्रबंधन"},
+    "UP AOA Compliance": {"en": "UP AOA Compliance", "hi": "यूपी एओए अनुपालन"},
+    "Apt Charge Rules": {"en": "Apt Charge Rules", "hi": "फ्लैट चार्ज नियम"},
+    "Vendor Charge Rules": {"en": "Vendor Charge Rules", "hi": "विक्रेता चार्ज नियम"},
+    "Compliance Settings": {"en": "Compliance Settings", "hi": "अनुपालन सेटिंग्स"},
+    "Patrol Locations": {"en": "Patrol Locations", "hi": "पैट्रोल स्थान"},
+    "TDS Rates": {"en": "TDS Rates", "hi": "टीडीएस दरें"},
+    "Re-issue QR": {"en": "Re-issue QR", "hi": "पुनः जारी क्यूआर"},
+    "Total Societies": {"en": "Total Societies", "hi": "कुल सोसाइटियां"},
+    "Small Communities (1-50) • ₹19,950/mo": {"en": "Small Communities (1-50) • ₹19,950/mo", "hi": "छोटे समुदाय (1-50) • ₹19,950/माह"},
+    "Mid-sized Societies (51-100) • ₹34,900/mo": {"en": "Mid-sized Societies (51-100) • ₹34,900/mo", "hi": "मध्यम समुदाय (51-100) • ₹34,900/माह"},
+    "Growing Societies (101-150) • ₹44,850/mo": {"en": "Growing Societies (101-150) • ₹44,850/mo", "hi": "बढ़ती सोसाइटियां (101-150) • ₹44,850/माह"},
+    "Large Societies (>150) • ₹58,000/mo": {"en": "Large Societies (>150) • ₹58,000/mo", "hi": "बड़ी सोसाइटियां (>150) • ₹58,000/माह"},
+    "Expired Plans": {"en": "Expired Plans", "hi": "समाप्त योजनाएं"},
+    "Expiring Soon": {"en": "Expiring Soon", "hi": "जल्द समाप्त होने वाले"},
+    "My Pending Dues": {"en": "My Pending Dues", "hi": "मेरा लंबित बकाया"},
+    "Attendance QR": {"en": "Attendance QR", "hi": "उपस्थिति क्यूआर"},
+    "Member Since": {"en": "Member Since", "hi": "सदस्य से"},
+    "My Overdue Dues": {"en": "My Overdue Dues", "hi": "मेरा बकाया"},
+    "My Payments": {"en": "My Payments", "hi": "मेरे भुगतान"},
+    "Maintenance Rules": {"en": "Maintenance Rules", "hi": "रखरखाव नियम"},
+    "Apartment Members": {"en": "Apartment Members", "hi": "फ्लैट सदस्य"},
+    "My Transactions": {"en": "My Transactions", "hi": "मेरे लेन-देन"},
+    "Shifts Active": {"en": "Shifts Active", "hi": "सक्रिय शिफ्ट"},
+    "Receipts-in-hand": {"en": "Receipts-in-hand", "hi": "हाथ में रसीदें"},
+    "Joined": {"en": "Joined", "hi": "जुड़े हुए"},
+    "Salary per Shift": {"en": "Salary per Shift", "hi": "शिफ्ट प्रति वेतन"},
+    "Registered": {"en": "Registered", "hi": "पंजित"},
+    "Pass Expiry": {"en": "Pass Expiry", "hi": "पास समाप्ति"},
+    "Security Pending Pays": {"en": "Security Pending Pays", "hi": "सुरक्षा का लंबित भुगतान"},
+    "Shifts (Month)": {"en": "Shifts (Month)", "hi": "शिफ्ट (मासिक)"},
+    "Shifts Rostered (Upcoming)": {"en": "Shifts Rostered (Upcoming)", "hi": "शिफ्ट अंतिम (आने वाले)"},
+    "Maintenance Due": {"en": "Maintenance Due", "hi": "रखरखाव बकाया"},
+    "Late Fees Due": {"en": "Late Fees Due", "hi": "देरी से हुए शुल्क बकाया"},
+    "Vendor Payables": {"en": "Vendor Payables", "hi": "विक्रेता को देय"},
+    "AMC Expenses": {"en": "AMC Expenses", "hi": "AMC खर्च"},
+    "Interest Accrued": {"en": "Interest Accrued", "hi": "जमा हुआ ब्याज"},
+    "Apt Other Charges": {"en": "Apt Other Charges", "hi": "फ्लैट के अन्य चार्ज"},
+    "Vendor Pass Income": {"en": "Vendor Pass Income", "hi": "विक्रेता पास आय"},
+    "Vendor Other Charges": {"en": "Vendor Other Charges", "hi": "विक्रेता के अन्य चार्ज"},
+    "Security Pay Records": {"en": "Security Pay Records", "hi": "सुरक्षा भुगतान रिकॉर्ड"},
+    "Salary Paid (Month)": {"en": "Salary Paid (Month)", "hi": "वेतन भुगतान (मासिक)"},
+    "My Receipts": {"en": "My Receipts", "hi": "मेरी रसीदें"},
+    "Completed Shifts": {"en": "Completed Shifts", "hi": "पूरी हुई शिफ्ट"},
+    "Presumed Visitors": {"en": "Presumed Visitors", "hi": "मान्य माने गए आगंतुक"},
+    "Pending Bus Alerts": {"en": "Pending Bus Alerts", "hi": "लंबित बस अलर्ट"},
+    "Pending Taxi Alerts": {"en": "Pending Taxi Alerts", "hi": "लंबित टैक्सी अलर्ट"},
+    "First Apt Added": {"en": "First Apt Added", "hi": "पहला फ्लैट जोड़ा"},
+}
+
+KPI_GROUPS: dict[str, dict[str, str]] = {
+    "Financials": {"en": "Financials", "hi": "वित्त"},
+    "Pass Evaluation": {"en": "Pass Evaluation", "hi": "पास मूल्यांकन"},
+    "Channels": {"en": "Channels", "hi": "चैनल"},
+    "Tasks": {"en": "Tasks", "hi": "कार्य"},
+    "Society Dashboard": {"en": "Society Dashboard", "hi": "सोसाइटी डैशबोर्ड"},
+    "Enrolled Members": {"en": "Enrolled Members", "hi": "नामांकित सदस्य"},
+    "Passes": {"en": "Passes", "hi": "पास"},
+    "Users": {"en": "Users", "hi": "उपयोगकर्ता"},
+    "Events": {"en": "Events", "hi": "कार्यक्रम"},
+    "Concerns": {"en": "Concerns", "hi": "शिकायतें"},
+    "Polls": {"en": "Polls", "hi": "मतदान"},
+    "Assets": {"en": "Assets", "hi": "संपत्तियां"},
+    "Settings": {"en": "Settings", "hi": "सेटिंग्स"},
+    "Society Overview": {"en": "Society Overview", "hi": "सोसाइटी अवलोकन"},
+    "Members": {"en": "Members", "hi": "सदस्य"},
+    "Receipts": {"en": "Receipts", "hi": "रसीदें"},
+    "Registers": {"en": "Registers", "hi": "रजिस्टर"},
+}
+
+
+def kpi_title(card_id: str, lang: str = DEFAULT_LANG) -> str:
+    """Translated display title for a KPI card id."""
+    from app.dash_apps.pages.card_catalogue import KPI_CARDS
+
+    cfg = KPI_CARDS.get(card_id, {})
+    title = cfg.get("title", card_id)
+    entry = KPI_TITLES.get(title)
+    if entry:
+        return entry.get(lang) or entry.get("en") or title
+    return title
+
+
+def kpi_group(card_id: str, lang: str = DEFAULT_LANG) -> str:
+    """Translated display group for a KPI card id."""
+    from app.dash_apps.pages.card_catalogue import KPI_CARDS
+
+    cfg = KPI_CARDS.get(card_id, {})
+    group = cfg.get("group", "")
+    entry = KPI_GROUPS.get(group)
+    if entry:
+        return entry.get(lang) or entry.get("en") or group
+    return group
+
+
+#: QR/camera UI strings for the clientside camera callback. Call
+#: qr_i18n(lang) to get {key: translated} for the active language.
+QR_I18N_KEYS = [
+    key for key in STRINGS if key.startswith("qr.") or key.startswith("page.gate_pass_eval")
+]
+
+
+def qr_i18n(lang: str = DEFAULT_LANG) -> dict[str, str]:
+    return {key: STRINGS[key].get(lang) or STRINGS[key].get("en") or key
+            for key in QR_I18N_KEYS}
 
 
 def t(key: str, lang: str = DEFAULT_LANG) -> str:
