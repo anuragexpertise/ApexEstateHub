@@ -1192,78 +1192,77 @@ def _privacy_modals() -> list:
     ]
 
 
-def _quick_signin_section() -> html.Div:
-    """Set / remove the PIN and pattern. The CURRENT PASSWORD field above is the re-authentication for all three buttons."""
-    from app.dash_apps.pages.login_system import pattern_pad, pattern_value_input
-    return html.Div([
-        html.P("Quick sign-in on this device", className="mb-1",
-               style={"fontWeight": "600", "fontSize": "13px"}),
-        html.Small(
-            "Type your current password above, then set a PIN or pattern. This browser becomes a trusted device. "
-            "Other devices must sign in with the password once before they can use it.",
-            style={"color": "#7d8ea3", "display": "block", "marginBottom": "8px"},
-        ),
-        dbc.Label("PIN (4-6 digits)", size="sm"),
-        dbc.Input(id="qs-pin-input", type="password", inputMode="numeric", maxLength=6, className="mb-1",
+def _pin_tab() -> dbc.Tab:
+    return dbc.Tab(label="PIN", tab_id="acct-tab-pin", children=html.Div([
+        dbc.Label("New PIN (4-6 digits)", html_for="qs-pin-input", size="sm"),
+        dbc.Input(id="qs-pin-input", type="password", inputMode="numeric", maxLength=6, className="mb-2",
                   autoComplete="new-password"),
-        dbc.Input(id="qs-pin-confirm", type="password", inputMode="numeric", maxLength=6, placeholder="Repeat PIN",
-                  className="mb-2", autoComplete="new-password"),
-        dbc.Button("Save PIN", id="qs-save-pin-btn", n_clicks=0, color="success", size="sm", outline=True,
-                   className="mb-3"),
-        dbc.Label("Pattern (connect at least 4 dots, then draw it again to confirm)", size="sm", className="d-block"),
+        dbc.Label("Repeat PIN", html_for="qs-pin-confirm", size="sm"),
+        dbc.Input(id="qs-pin-confirm", type="password", inputMode="numeric", maxLength=6, className="mb-3",
+                  autoComplete="new-password"),
+        dbc.Button("Save PIN", id="qs-save-pin-btn", n_clicks=0, color="success", className="w-100"),
+        html.Small("Saving makes this browser a trusted device. Other devices need one password sign-in first.",
+                   className="d-block text-muted mt-2"),
+    ], className="pt-3"))
+
+
+def _pattern_tab() -> dbc.Tab:
+    from app.dash_apps.pages.login_system import pattern_pad, pattern_value_input
+    return dbc.Tab(label="Pattern", tab_id="acct-tab-pattern", children=html.Div([
+        html.Small("Connect at least 4 dots, then draw it again to confirm.", className="d-block text-muted mb-2"),
         pattern_pad("qs-pattern-pad", "qs-pattern-input", "qs-pattern-clear-btn", "qs-pattern-preview",
                     confirm_input_id="qs-pattern-confirm"),
         html.Div("Draw a pattern", id="qs-pattern-preview", className="pattern-preview"),
         pattern_value_input("qs-pattern-input"),
         pattern_value_input("qs-pattern-confirm"),
         html.Div([
-            dbc.Button("Clear", id="qs-pattern-clear-btn", n_clicks=0, color="secondary", size="sm", outline=True,
-                       className="me-2"),
-            dbc.Button("Save pattern", id="qs-save-pattern-btn", n_clicks=0, color="warning", size="sm", outline=True),
-        ], style={"display": "flex", "justifyContent": "center", "marginBottom": "10px"}),
-        dbc.Button("Remove PIN and pattern, and untrust all devices", id="qs-disable-btn", n_clicks=0,
-                   color="link", size="sm", className="p-0 text-danger"),
-    ])
+            dbc.Button("Clear", id="qs-pattern-clear-btn", n_clicks=0, color="secondary", outline=True),
+            dbc.Button("Save pattern", id="qs-save-pattern-btn", n_clicks=0, color="warning",
+                       className="flex-grow-1"),
+        ], className="d-flex gap-2"),
+        html.Small("Saving makes this browser a trusted device. Other devices need one password sign-in first.",
+                   className="d-block text-muted mt-2"),
+    ], className="pt-3"))
+
+
+def _password_change_tab() -> dbc.Tab:
+    return dbc.Tab(label="Password", tab_id="acct-tab-password", children=html.Div([
+        dbc.Label("New password", html_for="new-password-input-acct", size="sm"),
+        dbc.Input(id="new-password-input-acct", type="password", className="mb-2", autoComplete="new-password"),
+        dbc.Label("Confirm new password", html_for="confirm-password-input-acct", size="sm"),
+        dbc.Input(id="confirm-password-input-acct", type="password", className="mb-2", autoComplete="new-password"),
+        html.Small("At least 8 characters. Changing it removes your PIN and pattern and untrusts all devices.",
+                   className="d-block text-muted mb-3"),
+        dbc.Button("Update password", id="change-password-btn", n_clicks=0, color="primary", className="w-100"),
+    ], className="pt-3"))
 
 
 def _account_settings_modal() -> dbc.Modal:
     return dbc.Modal(
         [
+            # The current password re-authenticates every action in the three tabs, so it lives in the header.
             dbc.ModalHeader(
-                dbc.ModalTitle("Account Settings"),
+                html.Div([
+                    dbc.ModalTitle("Account Settings", className="mb-2"),
+                    dbc.Label("Current password", html_for="current-password-input", size="sm", className="mb-1"),
+                    dbc.Input(id="current-password-input", type="password", autoComplete="current-password"),
+                ], className="w-100"),
                 # No header "X": Cancel is the only dismiss control, so the
                 # compulsory first-login password change can hide it.
                 close_button=False,
             ),
-            dbc.ModalBody(
-                html.Div([
-                    html.P("Change your password", className="mb-2",
-                           style={"fontWeight": "600", "fontSize": "13px"}),
-                    dbc.Label("Current password", size="sm"),
-                    dbc.Input(id="current-password-input", type="password",
-                              className="mb-2"),
-                    dbc.Label("New password", size="sm"),
-                    dbc.Input(id="new-password-input-acct", type="password",
-                              className="mb-2"),
-                    dbc.Label("Confirm new password", size="sm"),
-                    dbc.Input(id="confirm-password-input-acct", type="password",
-                              className="mb-2"),
-                    html.Small(
-                        "Must be at least 8 characters.",
-                        style={"color": "#7d8ea3"},
-                    ),
-                    html.Hr(),
-                    _quick_signin_section(),
-                    html.Hr(),
-                    dbc.Button([html.I(className="fas fa-user-shield me-2"), "Privacy & data rights"],
-                               id="open-privacy-rights-btn", n_clicks=0, color="link", size="sm", className="p-0"),
-                ])
-            ),
+            dbc.ModalBody([
+                dbc.Tabs([_password_change_tab(), _pin_tab(), _pattern_tab()],
+                         id="account-settings-tabs", active_tab="acct-tab-password", className="nav-fill"),
+                html.Hr(),
+                dbc.Button("Remove PIN and pattern, and untrust all devices", id="qs-disable-btn", n_clicks=0,
+                           color="link", size="sm", className="p-0 text-danger text-start d-block mb-2"),
+                dbc.Button([html.I(className="fas fa-user-shield me-2"), "Privacy & data rights"],
+                           id="open-privacy-rights-btn", n_clicks=0, color="link", size="sm", className="p-0"),
+            ]),
             dbc.ModalFooter([
                 dbc.Button("Cancel", id="close-account-settings-modal",
                            n_clicks=0, color="secondary"),
-                dbc.Button("Update Password", id="change-password-btn",
-                           n_clicks=0, color="primary"),
                 dbc.Button([html.I(className="fas fa-sign-out-alt me-2"), "Logout"],
                            id="account-settings-logout-btn", n_clicks=0,
                            color="danger", className="ms-auto"),

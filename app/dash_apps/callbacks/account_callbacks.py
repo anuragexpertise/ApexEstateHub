@@ -9,8 +9,8 @@ configuration, unrelated to the user's own login. The only password-
 change path was the pre-login "Forgot Password" flow.
 
 This adds an "Account Settings" entry to the sidebar (next to Logout,
-visible for every role) that opens a small modal: current password + new
-password + confirm. The submit callback identifies the user being changed
+visible for every role) that opens a small modal: current password in the
+header, then Password / PIN / Pattern tabs. The submit callback identifies the user being changed
 via app.security.audit_context.get_current_user_id() — the server-side
 Flask-Login session — never from auth-store, so a client can't edit
 auth-store.user_id to change someone else's password.
@@ -45,6 +45,12 @@ def register_account_callbacks(app):
         Output("account-settings-modal", "backdrop"),
         Output("account-settings-modal", "keyboard"),
         Output("close-account-settings-modal", "style"),
+        Output("account-settings-tabs", "active_tab"),
+        Output("qs-pin-input", "value", allow_duplicate=True),
+        Output("qs-pin-confirm", "value", allow_duplicate=True),
+        Output("qs-pattern-input", "value", allow_duplicate=True),
+        Output("qs-pattern-confirm", "value", allow_duplicate=True),
+        Output("qs-pattern-preview", "children", allow_duplicate=True),
         Input("account-settings-btn", "n_clicks"),
         Input("close-account-settings-modal", "n_clicks"),
         State("account-settings-modal", "is_open"),
@@ -58,7 +64,8 @@ def register_account_callbacks(app):
         # previously-typed password sitting in the DOM.
         # Normal (voluntary) open/close: always dismissible. The forced
         # first-login mode is set only by prompt_first_login_password_change.
-        return (not is_open), "", "", "", True, True, {}
+        return ((not is_open), "", "", "", True, True, {},
+                "acct-tab-password", "", "", "", "", "Draw a pattern")
 
     # ── 2. Submit the change ────────────────────────────────────────
     @app.callback(
@@ -112,6 +119,7 @@ def register_account_callbacks(app):
         Output("account-settings-modal", "backdrop", allow_duplicate=True),
         Output("account-settings-modal", "keyboard", allow_duplicate=True),
         Output("close-account-settings-modal", "style", allow_duplicate=True),
+        Output("account-settings-tabs", "active_tab", allow_duplicate=True),
         Input("auth-store", "data"),
         prevent_initial_call=True,
     )
@@ -127,10 +135,11 @@ def register_account_callbacks(app):
             True,
             {"type": "info", "message": "Please change the temporary password you were given before continuing."},
             "static", False, {"display": "none"},
+            "acct-tab-password",
         )
 
     # ── 4. Quick sign-in: set a PIN / set a pattern / remove both ───
-    # All three re-authenticate with the CURRENT PASSWORD typed in the modal (same lockout as login), and take the user
+    # All three re-authenticate with the CURRENT PASSWORD typed in the modal header (same lockout as login), and take the user
     # from the server session, never from auth-store. Setting one also trusts THIS browser (device_service) so the
     # quick method works here straight away; other devices become trusted by a password sign-in with "Remember this device".
     def _toast(ok: bool, msg: str) -> dict:
