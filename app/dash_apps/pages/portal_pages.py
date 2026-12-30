@@ -1777,7 +1777,7 @@ def security_portal_page(active_tab: str = "pass_evaluation", sid=None) -> html.
 def _evaluate_pass_page(sid=None) -> html.Div:
     return html.Div([
         _page_title("fa-qrcode", "#1859b8", "Gate Pass Evaluation",
-                    "Entry IN / Exit OUT — fn_evaluate_gate_pass drives pass/fail reason"),
+                    "Tap Entry IN or Exit OUT, then show the QR code to the camera"),
         _kpi_row_dynamic(
             "security", "pass_evaluation", sid,
             cols=KPI_GRID_COLS,

@@ -1217,21 +1217,23 @@ def register_shell_callbacks(app):
         Input("sb-overlay",          "n_clicks"),
         Input("sb-collapse-btn",     "n_clicks"),
         State("sidebar-open-store",  "data"),
+        State("app-sidebar",         "className"),
         prevent_initial_call=True,
     )
     @require_session
-    def toggle_sidebar(ham, over, col, store):
+    def toggle_sidebar(ham, over, col, store, class_name):
         ctx = dash.callback_context
         if not ctx.triggered:
             raise PreventUpdate
         trigger   = ctx.triggered[0]["prop_id"].split(".")[0]
         collapsed = (store or {}).get("collapsed", False)
         if trigger in ("hdr-hamburger-btn", "sb-overlay"):
-            nc = not collapsed
+            # Read the drawer's real state: the store starts as "not collapsed", which used to eat the first tap.
+            opening = trigger == "hdr-hamburger-btn" and "sidebar-open" not in (class_name or "")
             return (
-                "app-sidebar" if nc else "app-sidebar sidebar-open",
-                {"display": "none"} if nc else {"display": "block"},
-                {"collapsed": nc},
+                "app-sidebar sidebar-open" if opening else "app-sidebar",
+                {"display": "block"} if opening else {"display": "none"},
+                {"collapsed": not opening},
             )
         if trigger == "sb-collapse-btn":
             nc = not collapsed
@@ -1240,6 +1242,21 @@ def register_shell_callbacks(app):
                 {"display": "none"}, {"collapsed": nc},
             )
         raise PreventUpdate
+
+    # On a phone the drawer covers the page, so close it once a tab is chosen.
+    app.clientside_callback(
+        """
+        function(pathname) {
+            var nu = window.dash_clientside.no_update;
+            if (window.innerWidth > 767) return [nu, nu];
+            return ['app-sidebar', {display: 'none'}];
+        }
+        """,
+        Output("app-sidebar", "className", allow_duplicate=True),
+        Output("sb-overlay", "style", allow_duplicate=True),
+        Input("url", "pathname"),
+        prevent_initial_call=True,
+    )
 
     # ── 10. TOAST NOTIFICATIONS ───────────────────────────────────────────────
     @app.callback(

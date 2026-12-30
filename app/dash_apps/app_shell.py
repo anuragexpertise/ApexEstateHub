@@ -486,6 +486,8 @@ def _header(lang: str = DEFAULT_LANG) -> html.Header:
                 id="hdr-hamburger-btn",
                 n_clicks=0,
                 className="mobile-menu-btn",
+                title="Menu",
+                **{"aria-label": "Open menu"},
             ),
             html.Div(
                 [
@@ -562,6 +564,8 @@ def _header(lang: str = DEFAULT_LANG) -> html.Header:
                             html.I(className="far fa-bell"),
                             id="notifications-btn",
                             n_clicks=0,
+                            title="Notifications",
+                            **{"aria-label": "Notifications"},
                             style={
                                 "background": "none", "border": "none", "color": "#000",
                                 "fontSize": "18px", "cursor": "pointer", "position": "relative",

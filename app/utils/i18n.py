@@ -4,7 +4,7 @@ EstateHub i18n — English + Hindi string table.
 
 Usage:
     from app.utils.i18n import t, LANGUAGES, detect_language
-    t("login.title", "hi")   # -> "अपना सोसाइटी चुनें"
+    t("login.title", "hi")   # -> "अपनी सोसाइटी चुनें"
     LANGUAGES                 # -> {"en": "English", "hi": "हिन्दी"}
 
 Language is resolved from (in order):
@@ -39,11 +39,11 @@ QUERY_PARAM = "lang"
 STRINGS: dict[str, dict[str, str]] = {
     # ── App / brand ──
     "app.name": {"en": "EstateHub", "hi": "एस्टेटहब"},
-    "app.tagline": {"en": "Society Management Platform", "hi": "समाज प्रबंधन मंच"},
+    "app.tagline": {"en": "Society Management Platform", "hi": "सोसाइटी प्रबंधन मंच"},
 
     # ── Login (stage 1: society selection) ──
-    "login.title": {"en": "Select Your Society", "hi": "अपना सोसाइटी चुनें"},
-    "login.subtitle": {"en": "Choose your society to continue", "hi": "जारी रखने के लिए अपना सोसाइटी चुनें"},
+    "login.title": {"en": "Select Your Society", "hi": "अपनी सोसाइटी चुनें"},
+    "login.subtitle": {"en": "Choose your society to continue", "hi": "जारी रखने के लिए अपनी सोसाइटी चुनें"},
     "login.dropdown_placeholder": {"en": "Search or select society…", "hi": "सोसाइटी खोजें या चुनें…"},
     "login.remember_society": {"en": "Remember my society", "hi": "मेरी सोसाइटी याद रखें"},
     "login.continue": {"en": "Continue", "hi": "जारी रखें"},

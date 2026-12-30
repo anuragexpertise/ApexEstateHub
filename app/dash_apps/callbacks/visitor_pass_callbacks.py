@@ -51,7 +51,7 @@ def _visitor_pass_form(society_id: int, apt_id: int) -> html.Div:
                         placeholder="Full name of the visitor",
                         style={"fontSize": "13px"},
                     ),
-                ], width=4),
+                ], md=4, xs=12),
                 dbc.Col([
                     dbc.Label("Mobile", style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Input(
@@ -59,7 +59,7 @@ def _visitor_pass_form(society_id: int, apt_id: int) -> html.Div:
                         placeholder="+91 99999 99999",
                         style={"fontSize": "13px"},
                     ),
-                ], width=3),
+                ], md=3, xs=12),
                 dbc.Col([
                     dbc.Label("Purpose", style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Input(
@@ -67,7 +67,7 @@ def _visitor_pass_form(society_id: int, apt_id: int) -> html.Div:
                         placeholder="e.g. dinner, maintenance, courier",
                         style={"fontSize": "13px"},
                     ),
-                ], width=3),
+                ], md=3, xs=12),
             ], className="g-2 mb-3"),
             dbc.Row([
                 dbc.Col([
@@ -89,28 +89,28 @@ def _visitor_pass_form(society_id: int, apt_id: int) -> html.Div:
                         placeholder="MH 01 AB 1234 (optional)",
                         style={"fontSize": "13px"},
                     ),
-                ], width=3),
+                ], md=3, xs=12),
                 dbc.Col([
                     dbc.Label("Visit Date", style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Input(
                         id="vp-visit-date", type="date",
                         style={"fontSize": "13px"},
                     ),
-                ], width=3),
+                ], md=3, xs=12),
                 dbc.Col([
                     dbc.Label("Time From", style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Input(
                         id="vp-time-from", type="time",
                         style={"fontSize": "13px"},
                     ),
-                ], width=3),
+                ], md=3, xs=12),
                 dbc.Col([
                     dbc.Label("Time To", style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Input(
                         id="vp-time-to", type="time",
                         style={"fontSize": "13px"},
                     ),
-                ], width=3),
+                ], md=3, xs=12),
             ], className="g-2 mb-3"),
             dbc.Row([
                 dbc.Col([
@@ -174,7 +174,8 @@ def _visitor_pass_list(rows: list[dict], title: str = "Your Visitor Passes") -> 
         vt = r.get("visit_time_from") or ""
         vtt = r.get("visit_time_to") or ""
         vd = r.get("visit_date") or ""
-        dt_str = f"{vd} {vt}-{vtt}".strip() or "—"
+        hours = f"{str(vt)[:5] or '00:00'}–{str(vtt)[:5] or '23:59'}" if vt or vtt else ""
+        dt_str = f"{vd} {hours}".strip() or "—"
         if vd and vf.is_reusable(r):
             dt_str = f"{dt_str} · {vf.describe(r)}"
         qr_payload = r.get("qr_payload") or ""
@@ -332,7 +333,9 @@ def register_visitor_pass_callbacks(app):
     @app.callback(
         Output("visitor-pass-container", "children"),
         Input("auth-store", "data"),
-        prevent_initial_call=True,
+        # Must run when the tab inserts the container: auth-store does not change on a tab switch,
+        # so preventing the initial call left the tab empty.
+        prevent_initial_call=False,
     )
     @require_session
     def render_visitor_pass_page(auth):
