@@ -141,6 +141,7 @@ ROLE_CONFIG = {
         "icon": "fa-user-shield",
         "tabs": [
             {"label": "Dashboard",     "href": "/dashboard/admin-portal",  "icon": "fa-th-large"},
+            {"label": "Enrolled",      "href": "/dashboard/enrolled",         "icon": "fa-user-plus"},
             {"label": "Financials",    "href": "/dashboard/financials",     "icon": "fa-book"},
             {"label": "Channels",      "href": "/dashboard/channels",       "icon": "fa-bullhorn"},
             {"label": "Assets",        "href": "/dashboard/assets",         "icon": "fa-building"},
@@ -148,7 +149,6 @@ ROLE_CONFIG = {
             {"label": "Concerns",      "href": "/dashboard/concerns",        "icon": "fa-hand-point-up"},
             {"label": "Polls",         "href": "/dashboard/polls",         "icon": "fa-poll"},
             {"label": "Evaluate Pass", "href": "/dashboard/evaluate-pass",  "icon": "fa-qrcode"},
-            {"label": "Enrolled",      "href": "/dashboard/enrolled",         "icon": "fa-user-plus"},
             {"label": "Team Logins",   "href": "/dashboard/team-logins",      "icon": "fa-id-badge"},
             {"label": "Registers",     "href": "/dashboard/registers",        "icon": "fa-book-open"},
             {"label": "Committee Digest", "href": "/dashboard/committee-digest", "icon": "fa-clipboard-list"},
