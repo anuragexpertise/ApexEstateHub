@@ -117,11 +117,11 @@ function qrCameraController(
     window._qrState = window._qrState || {
         stream: null, intervalId: null, mode: null,
         torch: false, facing: 'environment', active: false, scanning: false,
-        retryCount: 0, lastError: null
+        retryCount: 0, lastError: null, session: 0, pausedUntil: 0
     };
     var S = window._qrState;
     var INTERVAL_MS = 2000;
-    var MAX_RETRIES = 9999;
+    var MAX_RETRIES = 5;
 
     function el(id) { return document.getElementById(id); }
     function show(id) { var e=el(id); if(e) e.style.display=''; }
@@ -156,13 +156,17 @@ function qrCameraController(
         status('Camera off');
         S.active = false; S.mode = null; S.torch = false; S.scanning = false;
         S.retryCount = 0;  // Reset retry count on stop
+        S.pausedUntil = 0;
+        S.session = (S.session || 0) + 1;  // ignore replies to earlier frames
     }
 
         function captureAndSend() {
         if (!S.stream || !S.active || S.scanning || !S.mode) return;
+        if (Date.now() < S.pausedUntil) return;
         
         // 1. Capture the mode BEFORE stopping the camera
         var currentMode = S.mode; 
+        var session = S.session;
 
         var vid = el('qr-video');
         var cvs = el('qr-canvas');
@@ -173,7 +177,7 @@ function qrCameraController(
         cvs.height = vid.videoHeight;
         var ctx2d  = cvs.getContext('2d');
         ctx2d.drawImage(vid, 0, 0, cvs.width, cvs.height);
-        var dataUrl = cvs.toDataURL('image/png');
+        var dataUrl = cvs.toDataURL('image/jpeg', 0.85);
         S.scanning  = true;
 
         fetch('/api/scan-qr', {
@@ -181,20 +185,36 @@ function qrCameraController(
             headers: { 'Content-Type': 'application/json' },
             body:    JSON.stringify({ imageData: dataUrl })
         })
-            .then(function(r){
-                if (r.status === 429) {
-                    S.scanning = false;
-                    status('Too many scans — please wait');
-                    stopCamera();
-                    throw new Error('Rate limited');
-                }
-                if (!r.ok) {
-                    return r.json().then(function(e){ console.warn('scan-qr HTTP', r.status, e); throw new Error(e.message || r.status); });
-                }
-                return r.json();
-            })
+        .then(function(r){
+            if (session !== S.session) return null;
+            if (r.status === 429) {
+                // Keep the camera on and resume when the server allows it.
+                var wait = parseInt(r.headers.get('Retry-After'), 10) || 10;
+                S.pausedUntil = Date.now() + wait * 1000;
+                status('Scanner busy — resuming in ' + wait + 's');
+                return null;
+            }
+            if (r.status === 401) {
+                stopCamera();
+                status('Session expired — please log in again');
+                return null;
+            }
+            if (!r.ok) {
+                // Carry the server's reason through to the screen.
+                return r.json().catch(function(){ return {}; }).then(function(e){
+                    throw new Error('HTTP ' + r.status + (e.message ? ': ' + e.message : ''));
+                });
+            }
+            return r.json();
+        })
         .then(function(d){
+            if (session !== S.session) return;  // camera stopped or restarted
             S.scanning = false;
+            if (!d) return;
+            if (S.retryCount || S.pausedUntil) {
+                S.retryCount = 0; S.pausedUntil = 0;
+                status('Scanning for ' + (currentMode === 'entry' ? 'ENTRY IN' : 'EXIT OUT') + '...');
+            }
             if (d.status === 'success' && d.qr_data) {
                 stopCamera(); 
                 status('QR detected — fetching location...');
@@ -231,24 +251,18 @@ function qrCameraController(
             }
         })
         .catch(function(err){
+            if (session !== S.session) return;
             S.scanning = false;
-            // Skip if we already handled rate limiting
-            if (err.message === 'Rate limited') return;
-            
             console.warn('scan-qr error:', err);
-            
-            // Handle network/server errors with retry logic
+            // The 2 s interval is the retry; an extra timer would add requests.
             if (!navigator.onLine) {
                 status('No network connection — scan paused');
             } else if (S.retryCount < MAX_RETRIES) {
                 S.retryCount++;
-                status('Connection lost — retrying (' + S.retryCount + '/' + MAX_RETRIES + ')…');
-                // Retry after a short delay
-                setTimeout(captureAndSend, 1000);
+                status(err.message + ' — retrying (' + S.retryCount + '/' + MAX_RETRIES + ')');
             } else {
-                status('Connection lost — max retries reached. Click Stop then Start to retry.');
-                S.retryCount = 0; // Reset for next session
                 stopCamera();
+                status('Scanner stopped — ' + err.message);
             }
         });
     }

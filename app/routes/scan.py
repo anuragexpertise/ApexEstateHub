@@ -22,12 +22,20 @@ need zbar's robustness, that requires moving this service to a Dockerfile
 deploy on Render (apt-get install libzbar0 there) and reverting to pyzbar.
 """
 import base64
+import logging
 
 import numpy as np
 from flask import Blueprint, jsonify, request
 from flask_login import current_user
 
 scan_bp = Blueprint("scan", __name__, url_prefix="/api")
+log = logging.getLogger(__name__)
+
+# The scanner UI posts one frame every 2 s (30/minute) for as long as the camera
+# is on, whether or not a QR is in view. The limit leaves room for camera
+# restarts and up to three gate devices sharing one login.
+_SCAN_LIMIT = 90
+_SCAN_WINDOW_SECONDS = 60.0
 
 # ~6 MB of decoded image as a base64 data URL; a camera frame is far smaller.
 _MAX_IMAGE_CHARS = 8_000_000
@@ -40,10 +48,13 @@ def scan_qr():
     # Same-origin fetches from the scanner UI carry the session cookie.
     if not current_user.is_authenticated:
         return jsonify({"status": "error", "message": "Authentication required"}), 401
-    # OpenCV decoding is CPU-heavy: 30 scans/minute/user is far above real use.
-    from app.utils.rate_limit import rate_ok
-    if not rate_ok(f"scan:{current_user.get_id()}", 30, 60.0):
-        return jsonify({"status": "error", "message": "Too many scans, slow down"}), 429
+    # OpenCV decoding is CPU-heavy, so frames are capped per user.
+    from app.utils.rate_limit import rate_ok, retry_after
+    key = f"scan:{current_user.get_id()}"
+    if not rate_ok(key, _SCAN_LIMIT, _SCAN_WINDOW_SECONDS):
+        wait = retry_after(key, _SCAN_WINDOW_SECONDS)
+        return (jsonify({"status": "error", "message": "Too many scans, slow down"}),
+                429, {"Retry-After": str(wait)})
     if not request.is_json:
         return jsonify({"status": "error", "message": "Expected JSON"}), 400
 
@@ -70,6 +81,7 @@ def scan_qr():
         if frame is None:
             return jsonify({"status": "error", "message": "Could not decode image"}), 400
     except Exception as exc:  # noqa: BLE001
+        log.exception("scan-qr: OpenCV error")
         return jsonify({"status": "error", "message": f"OpenCV error: {exc}"}), 500
 
     # QR detection — cv2's built-in detector, no native zbar library needed
@@ -77,6 +89,7 @@ def scan_qr():
         detector = cv2.QRCodeDetector()
         qr_data, _points, _ = detector.detectAndDecode(frame)
     except Exception as exc:  # noqa: BLE001
+        log.exception("scan-qr: QR detect error")
         return jsonify({"status": "error", "message": f"QR detect error: {exc}"}), 500
 
     if not qr_data:

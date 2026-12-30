@@ -196,6 +196,46 @@ class DatabaseManager:
 
     # ── Connection context manager ────────────────────────────────────────────
 
+    @staticmethod
+    def _bind_actor(conn):
+        """RESET and set the audit actor. This is also the liveness check: it is the first
+        statement on a checkout, so a connection dropped while idle fails here."""
+        try:
+            from app.security.audit_context import get_actor
+            _aid, _arole = get_actor()
+        except Exception:  # noqa: BLE001
+            # audit_context may not be importable in some contexts; actor stays NULL.
+            _aid, _arole = None, None
+        with conn.cursor() as _cur:
+            _cur.execute("RESET app.actor_id")
+            _cur.execute("RESET app.actor_role")
+            if _aid is not None:
+                _cur.execute("SET app.actor_id = %s", (str(_aid),))
+            if _arole:
+                _cur.execute("SET app.actor_role = %s", (_arole,))
+
+    def _checkout(self, p):
+        """Return a live connection with the actor bound, discarding dead pooled ones."""
+        last = None
+        # At most maxconn idle connections can be stale; one more try opens a fresh one.
+        for _ in range(getattr(p, "maxconn", 10) + 1):
+            _t0 = time.monotonic()
+            conn = p.getconn()
+            _elapsed = time.monotonic() - _t0
+            if _elapsed > 0.5:
+                print(f"    ↳ getconn() took {_elapsed:.2f}s (new/blocked connection)")
+            try:
+                self._bind_actor(conn)
+                return conn
+            except (psycopg2.OperationalError, psycopg2.InterfaceError) as exc:
+                last = exc
+                log.warning("Discarding dead pooled connection: %s", exc)
+                p.putconn(conn, close=True)
+            except Exception:  # noqa: BLE001
+                log.warning("Could not bind the audit actor", exc_info=True)
+                return conn
+        raise psycopg2.OperationalError(f"No live database connection: {last}")
+
     @contextmanager
     def _conn(self):
         if self._pool is None:
@@ -215,29 +255,7 @@ class DatabaseManager:
         conn = None
         broken = False
         try:
-            _t_get0 = time.monotonic()
-            conn = p.getconn()
-            _get_elapsed = time.monotonic() - _t_get0
-            if _get_elapsed > 0.5:
-                print(f"    ↳ getconn() took {_get_elapsed:.2f}s (new/blocked connection)")
-            # ── Audit attribution: bind app.actor_id / app.actor_role on every
-            # connection checkout. RESET first so a pooled connection that was
-            # previously used by another request cannot leak its actor into this
-            # one (SET is session-level and persists past transaction end).
-            try:
-                from app.security.audit_context import get_actor as _get_actor
-                _aid, _arole = _get_actor()
-                with conn.cursor() as _cur:
-                    _cur.execute("RESET app.actor_id")
-                    _cur.execute("RESET app.actor_role")
-                    if _aid is not None:
-                        _cur.execute("SET app.actor_id = %s", (str(_aid),))
-                    if _arole:
-                        _cur.execute("SET app.actor_role = %s", (_arole,))
-            except Exception:  # noqa: BLE001
-                # audit_context may not be importable in some contexts; actor
-                # stays NULL which is the pre-existing safe fallback.
-                pass
+            conn = self._checkout(p)
             try:
                 yield conn
                 try:
@@ -257,15 +275,18 @@ class DatabaseManager:
                 raise
         finally:
             if conn is not None:
+                discard = broken or bool(conn.closed)
+                if not discard:
+                    try:
+                        # Start the next checkout from a clean session.
+                        with conn.cursor() as _cur:
+                            _cur.execute("RESET app.actor_id")
+                            _cur.execute("RESET app.actor_role")
+                    except Exception:  # noqa: BLE001
+                        discard = True
+                # Always hand it back, or the pool counts it as in use for ever.
                 try:
-                    # RESET the actor variables before returning the connection to
-                    # the pool, so the next checkout starts from a clean session.
-                    with conn.cursor() as _cur:
-                        _cur.execute("RESET app.actor_id")
-                        _cur.execute("RESET app.actor_role")
-                    # A dead/stale connection is discarded on its own; the rest of
-                    # the pool stays usable.
-                    p.putconn(conn, close=bool(broken or conn.closed))
+                    p.putconn(conn, close=discard)
                 except Exception:
                     log.exception("could not return a connection to the pool")
             self._slots.release()

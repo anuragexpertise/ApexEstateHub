@@ -7,6 +7,7 @@ if you need an exact global limit.
 """
 from __future__ import annotations
 
+import math
 import threading
 import time
 
@@ -29,6 +30,14 @@ def rate_ok(key: str, max_calls: int, window: float) -> bool:
         times.append(now)
         _buckets[key] = times
         return True
+
+
+def retry_after(key: str, window: float) -> int:
+    """Whole seconds until the oldest recorded call for `key` leaves the window."""
+    now = time.monotonic()
+    with _lock:
+        times = [t for t in _buckets.get(key, ()) if now - t < window]
+    return max(1, math.ceil(window - (now - times[0]))) if times else 1
 
 
 def reset(key: str | None = None) -> None:
