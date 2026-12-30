@@ -32,8 +32,13 @@ import dash_bootstrap_components as dbc
 from dash import ALL, Input, Output, State, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
+from app.dash_apps.app_shell import (
+    _L,
+    DEFAULT_LANG,
+    LOGIN_MODAL_BODY_BASE_STYLE,
+    ROLE_CONFIG,
+)
 from app.dash_apps.page_anchors import with_anchors
-from app.dash_apps.app_shell import LOGIN_MODAL_BODY_BASE_STYLE, ROLE_CONFIG
 from app.security.audit_context import (
     get_current_linked_id,
     get_current_society_id,
@@ -249,7 +254,7 @@ def _search_results(query: str, role: str):
         for index, item in enumerate(matches[:25])
     ]
 
-def _make_nav_items(role, society_id, pathname, user_type=None):
+def _make_nav_items(role, society_id, pathname, user_type=None, lang=DEFAULT_LANG):
     """
     Build sidebar nav using dcc.Link — History API push, no page reload,
     all stores survive tab clicks, auth-store stays populated.
@@ -268,7 +273,28 @@ def _make_nav_items(role, society_id, pathname, user_type=None):
         if role == "apartment" and _uip.tab_hidden_for(user_type, href):
             continue
 
-        label     = tab["label"]
+        # Map each tab label to an i18n key; fall back to the raw label.
+        _tab_key = {
+            "Dashboard": "tab.dashboard", "Financials": "tab.financials",
+            "Channels": "tab.channels", "Assets": "tab.assets",
+            "Events": "tab.events", "Concerns": "tab.concerns",
+            "Polls": "tab.polls", "Bills Paid": "tab.bills_paid",
+            "Visitor Pass": "tab.visitor_pass", "Settings": "tab.settings",
+            "Passes": "tab.passes", "Pass Eval": "tab.pass_evaluation",
+            "Attendance": "tab.attendance", "Receipts": "tab.receipts",
+            "Users": "tab.users", "Enrolled": "tab.enrolled",
+            "Team Logins": "tab.team_logins", "Registers": "tab.registers",
+            "Committee Digest": "tab.committee_digest", "Customize": "tab.customize",
+            "Expenses": "tab.expenses", "Dues": "tab.dues",
+            "Cashbook": "tab.cashbook", "TDS & GST": "tab.tds_gst",
+            "Gate & Security": "tab.gate_security", "My access": "tab.my_access",
+            "Verify": "tab.verify", "Books": "tab.books",
+            "Societies": "tab.societies", "Onboarding": "tab.onboarding",
+            "RWA Compliance- INDIA": "tab.rwa_compliance_india",
+            "RWA Compliance (UP)": "tab.rwa_compliance_up",
+            "AOA Rule Editor": "tab.aoa_rule_editor", "Tests": "tab.tests",
+        }.get(tab["label"])
+        label     = _L(_tab_key, lang) if _tab_key else tab["label"]
         is_active = bool(pathname and href.rstrip("/") in pathname)
         
         # ── 1. Create the main link element ──────────────────────────
@@ -572,7 +598,9 @@ def _portal_content(role, society_id, pathname, auth=None):
             "dashboard"
         )
         if tab == "committee-digest":
-            from app.dash_apps.pages.committee_digest_page import render_committee_digest
+            from app.dash_apps.pages.committee_digest_page import (
+                render_committee_digest,
+            )
             from app.utils.i18n import detect_language
             return render_committee_digest(society_id, lang=detect_language())
         return admin_portal_page(tab, sid=society_id)
@@ -976,9 +1004,10 @@ def register_shell_callbacks(app):
         Output("app-root", "style"),
         Input("url",        "pathname"),
         State("auth-store", "data"),
+        State("lang-store", "data"),
         prevent_initial_call=False,
     )
-    def route_page(pathname, auth):
+    def route_page(pathname, auth, lang=DEFAULT_LANG):
         # NOTE on the two dicts below: this store exists purely to let
         # downstream callbacks (refresh_kpi_values, load_polls_list) chain
         # off "portal-content has just been rebuilt" instead of racing the
@@ -993,7 +1022,7 @@ def register_shell_callbacks(app):
         # guarantees a distinct value every time so Dash always detects the
         # change and re-fires every downstream dependent.
         _BLANK = (
-            with_anchors(html.Div("Please log in", className="text-muted text-center mt-5")),
+            with_anchors(html.Div(_L("router.please_log_in", lang), className="text-muted text-center mt-5")),
             {"rendered": False, "ts": time.time()},
             [], [], "", {}, "—", "—", "?", "User", "?",
             "EstateHub", "/static/assets/EH_logo.png",
@@ -1031,7 +1060,10 @@ def register_shell_callbacks(app):
         email      = auth.get("email", "")
         db = _db()
         role_cfg  = ROLE_CONFIG.get(role, ROLE_CONFIG["admin"])
-        role_label = role_cfg["label"]
+        _portal_key = {"admin":"admin","apartment":"owner","vendor":"vendor","security":"security",
+                       "accountant":"accountant","supervisor":"supervisor","staff":"staff",
+                       "adviser":"adviser","auditor":"auditor","master":"master"}.get(role, "admin")
+        role_label = _L("portal." + _portal_key, lang)
 
         # Hardened copy of auth-store's dict — same shape everything
         # downstream already expects, but role/society_id/linked_id (and
@@ -1091,7 +1123,7 @@ def register_shell_callbacks(app):
                 {"rendered": True, "ts": time.time()},
                 # The admin keeps the sidebar while the Hub is home: Stage 5 sends them to the Enrolled tab, which would
                 # otherwise be unreachable. Resident roles stay locked out (no nav) until enrollment is complete.
-                (_make_nav_items(role, society_id, pathname, verified_auth.get("user_type"))
+                (_make_nav_items(role, society_id, pathname, verified_auth.get("user_type"), lang)
                  if (_hub_home and _pstate != "enrollment_lock") else []),
                 _breadcrumb(pathname),
                 "", {},
@@ -1162,7 +1194,7 @@ def register_shell_callbacks(app):
         return (
             with_anchors(_portal_content(role, society_id, pathname, auth=verified_auth)),
             {"rendered": True, "ts": time.time()},
-            _make_nav_items(role, society_id, pathname, verified_auth.get("user_type")),
+            _make_nav_items(role, society_id, pathname, verified_auth.get("user_type"), lang),
             _breadcrumb(pathname),
             role_label, portal_style,
             user_name, role_label, avatar,

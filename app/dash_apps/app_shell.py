@@ -9,7 +9,7 @@ import dash_bootstrap_components as dbc
 from dash import dcc, html
 
 from app.dash_apps.page_anchors import with_anchors
-from app.utils.i18n import LANGUAGES, DEFAULT_LANG, t
+from app.utils.i18n import DEFAULT_LANG, LANGUAGES, t
 
 # ═════════════════════════════════════════════════════════════════════════════════
 # i18n helper — every shell string is translated through _L(key)
@@ -281,7 +281,7 @@ ROLE_CONFIG = {
 
 # ── Login modal ───────────────────────────────────────────────────────────────
 
-def _login_modal() -> html.Div:
+def _login_modal(lang: str = DEFAULT_LANG) -> html.Div:
     from app.dash_apps.pages.login_system import (
         forgot_password_modal,
         reset_password_modal,
@@ -325,7 +325,7 @@ def _login_modal() -> html.Div:
                 ),
                 dbc.ModalFooter(
                     html.Small(
-                        "Need help? Contact your society administrator.",
+                        _L("login.help", lang),
                         style={"color": "#999", "fontSize": "11px"},
                     ),
                     id="modal-footer",
@@ -346,7 +346,7 @@ def _login_modal() -> html.Div:
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 
-def _sidebar() -> html.Aside:
+def _sidebar(lang: str = DEFAULT_LANG) -> html.Aside:
     return html.Aside(
         [
             html.Div(
@@ -418,7 +418,7 @@ def _sidebar() -> html.Aside:
                         style={"display": "flex", "alignItems": "center", "padding": "0 14px 8px"},
                     ),
                     html.Button(
-                        [html.I(className="fas fa-key me-2"), "Account Settings"],
+                        [html.I(className="fas fa-key me-2"), _L("sidebar.account_settings", lang)],
                         id="account-settings-btn",
                         n_clicks=0,
                         style={
@@ -430,7 +430,7 @@ def _sidebar() -> html.Aside:
                         },
                     ),
                     html.Button(
-                        [html.I(className="fas fa-sign-out-alt me-2"), "Logout"],
+                        [html.I(className="fas fa-sign-out-alt me-2"), _L("sidebar.logout", lang)],
                         id="sb-logout-btn",
                         n_clicks=0,
                         style={
@@ -453,25 +453,25 @@ def _sidebar() -> html.Aside:
 
 # ── Header ────────────────────────────────────────────────────────────────────
 
-def _portal_choice_modal() -> dbc.Modal:
+def _portal_choice_modal(lang: str = DEFAULT_LANG) -> dbc.Modal:
     """Asked once after sign-in of an owner who holds a committee seat: which portal to open."""
-    def _choice(btn_id, icon, title, text, color):
+    def _choice(btn_id, icon, title_key, title_fallback, text_key, text_fallback, color):
         return dbc.Button(
-            [html.I(className=f"fas {icon} me-2"), html.Strong(title), html.Div(text, style={"fontSize": "12px", "fontWeight": "400"})],
+            [html.I(className=f"fas {icon} me-2"), html.Strong(_L(title_key, lang) or title_fallback),
+             html.Div(_L(text_key, lang) or text_fallback, style={"fontSize": "12px", "fontWeight": "400"})],
             id=btn_id, n_clicks=0, color=color, outline=True,
             className="w-100 text-start mb-2", style={"padding": "12px 14px"},
         )
     return dbc.Modal(
         [
-            dbc.ModalHeader(dbc.ModalTitle("Which portal do you want to open?"), close_button=False),
+            dbc.ModalHeader(dbc.ModalTitle(_L("header.portal_choice_title", lang)), close_button=False),
             dbc.ModalBody([
-                html.Div("You hold a seat on the Managing Committee, so your login has two portals.",
+                html.Div(_L("header.portal_choice_body", lang),
                          className="text-muted", style={"fontSize": "13px", "marginBottom": "12px"}),
-                _choice("portal-choice-owner-btn", "fa-home", "Owner Portal",
-                        "Your flat: your gate pass (QR), dues, polls and votes.", "primary"),
-                _choice("portal-choice-admin-btn", "fa-user-shield", "Admin Portal",
-                        "Society work as an office-bearer. You can switch any time by clicking the portal name in the header.",
-                        "dark"),
+                _choice("portal-choice-owner-btn", "fa-home", "portal.owner", "Owner Portal",
+                        "header.owner_portal_desc", "Your flat: your gate pass (QR), dues, polls and votes.", "primary"),
+                _choice("portal-choice-admin-btn", "fa-user-shield", "portal.admin", "Admin Portal",
+                        "header.admin_portal_desc", "Society work as an office-bearer. You can switch any time by clicking the portal name in the header.", "dark"),
             ]),
         ],
         id="portal-choice-modal", is_open=False, centered=True, backdrop="static", keyboard=False,
@@ -486,8 +486,8 @@ def _header(lang: str = DEFAULT_LANG) -> html.Header:
                 id="hdr-hamburger-btn",
                 n_clicks=0,
                 className="mobile-menu-btn",
-                title="Menu",
-                **{"aria-label": "Open menu"},
+                title=_L("sidebar.menu", lang),
+                **{"aria-label": _L("sidebar.open_menu", lang)},
             ),
             html.Div(
                 [
@@ -517,7 +517,7 @@ def _header(lang: str = DEFAULT_LANG) -> html.Header:
             html.Div(
                 [
                     html.Button(
-                        [html.I(className="fas fa-search"), html.Span("Search", className="header-search-label")],
+                        [html.I(className="fas fa-search"), html.Span(_L("header.search_span", lang), className="header-search-label")],
                         id="global-card-search-btn",
                         n_clicks=0,
                         title=_L("header.search", lang),
@@ -560,12 +560,12 @@ def _header(lang: str = DEFAULT_LANG) -> html.Header:
                     html.Div(id="hdr-entity-name", children="User",
                              style={"fontWeight": "600", "fontSize": "13px", "marginRight": "8px"}),
                     html.Div([
-                        html.Button(
-                            html.I(className="far fa-bell"),
-                            id="notifications-btn",
-                            n_clicks=0,
-                            title="Notifications",
-                            **{"aria-label": "Notifications"},
+                            html.Button(
+                                html.I(className="far fa-bell"),
+                                id="notifications-btn",
+                                n_clicks=0,
+                                title=_L("header.notifications_btn", lang),
+                                **{"aria-label": _L("header.notifications_btn", lang)},
                             style={
                                 "background": "none", "border": "none", "color": "#000",
                                 "fontSize": "18px", "cursor": "pointer", "position": "relative",
@@ -588,7 +588,7 @@ def _header(lang: str = DEFAULT_LANG) -> html.Header:
                     _glossary_toggle(lang),
                     html.Div(
                         id="hdr-avatar", children="?", n_clicks=0,
-                        title="Show my QR code", role="button",
+                        title=_L("sidebar.show_qr", lang), role="button",
                         style={
                             "width": "34px", "height": "34px", "borderRadius": "50%",
                             "background": "linear-gradient(135deg,#667eea,#764ba2)",
@@ -603,12 +603,12 @@ def _header(lang: str = DEFAULT_LANG) -> html.Header:
                         html.Span("\u25be", id="hdr-menu-caret", n_clicks=0, role="button",
                                   title="My status (In office / On leave)",
                                   style={"cursor": "pointer", "marginLeft": "4px", "fontSize": "13px"}),
-                        dbc.Popover(
-                            dbc.PopoverBody([
-                                html.Div("My committee status", style={"fontSize": "11px", "opacity": ".7"}),
-                                dbc.Switch(id="hdr-leave-switch", value=True, label="In office"),
-                                html.Small(id="hdr-leave-msg", style={"fontSize": "11px"}),
-                            ]),
+                                dbc.Popover(
+                                    dbc.PopoverBody([
+                                        html.Div(_L("header.committee_status", lang), style={"fontSize": "11px", "opacity": ".7"}),
+                                        dbc.Switch(id="hdr-leave-switch", value=True, label=_L("header.in_office", lang)),
+                                        html.Small(id="hdr-leave-msg", style={"fontSize": "11px"}),
+                                    ]),
                             target="hdr-menu-caret", trigger="legacy", placement="bottom-end",
                         ),
                     ], id="hdr-office-menu", style={"display": "none"}),
@@ -629,18 +629,18 @@ def _header(lang: str = DEFAULT_LANG) -> html.Header:
 # currently open for is tracked in "bulk-enrolled-entity-store"; content/labels
 # are filled in dynamically by bulk_enroll_callbacks.py.
 
-def _bulk_enroll_modal() -> dbc.Modal:
+def _bulk_enroll_modal(lang: str = DEFAULT_LANG) -> dbc.Modal:
     return dbc.Modal(
         [
             dbc.ModalHeader(
-                dbc.ModalTitle(id="bulk-enroll-modal-title", children="Bulk Enroll"),
+                dbc.ModalTitle(id="bulk-enroll-modal-title", children=_L("bulk_enroll.title", lang)),
                 close_button=True,
             ),
             dbc.ModalBody(
                 html.Div([
                     html.Div(id="bulk-enroll-instructions", className="mb-2"),
                     dbc.Button(
-                        [html.I(className="fas fa-file-download me-2"), "Download Excel Template"],
+                        [html.I(className="fas fa-file-download me-2"), _L("bulk_enroll.download_template", lang)],
                         id="bulk-enroll-template-btn", n_clicks=0,
                         color="secondary", outline=True, size="sm",
                         className="mb-3",
@@ -650,7 +650,7 @@ def _bulk_enroll_modal() -> dbc.Modal:
                         id="bulk-enroll-upload",
                         children=html.Div([
                             html.I(className="fas fa-cloud-upload-alt me-2"),
-                            "Drag & drop or click to select an Excel file",
+                            _L("bulk_enroll.drag_drop", lang),
                         ]),
                         style={
                             "width": "100%", "height": "70px", "lineHeight": "70px",
@@ -673,7 +673,7 @@ def _bulk_enroll_modal() -> dbc.Modal:
                     ),
                     html.Hr(className="my-3"),
                     html.Div([
-                        html.Strong("Upload record", style={"fontSize": "12.5px"}),
+                        html.Strong(_L("bulk_enroll.upload_record", lang), style={"fontSize": "12.5px"}),
                         html.Small(
                              " The validated upload and its SHA-256 are recorded; the roster hash goes into Annex F after go-live. "
                              "No separate print/sign/scan loop is needed.",
@@ -683,7 +683,7 @@ def _bulk_enroll_modal() -> dbc.Modal:
                 ])
             ),
             dbc.ModalFooter(
-                dbc.Button("Close", id="close-bulk-enroll-modal", n_clicks=0, color="secondary"),
+                dbc.Button(_L("common.close", lang), id="close-bulk-enroll-modal", n_clicks=0, color="secondary"),
             ),
         ],
         id="bulk-enroll-modal",
@@ -1345,13 +1345,13 @@ def _qr_modal(lang: str = DEFAULT_LANG) -> dbc.Modal:
 
 
 
-def _global_card_search_modal() -> dbc.Modal:
+def _global_card_search_modal(lang: str = DEFAULT_LANG) -> dbc.Modal:
     return dbc.Modal(
         [
             dbc.ModalHeader(
                 [
                     html.I(className="fas fa-search me-2"),
-                    html.Span("Search dashboard cards"),
+                    html.Span(_L("header.search", lang)),
                 ],
                 close_button=True,
             ),
@@ -1360,7 +1360,7 @@ def _global_card_search_modal() -> dbc.Modal:
                     dcc.Input(
                         id="global-card-search-input",
                         type="search",
-                        placeholder="Search dues, receipts, concerns, gates…",
+                        placeholder=_L("header.search_placeholder", lang),
                         autoFocus=True,
                         debounce=True,
                         className="form-control",
@@ -1431,16 +1431,16 @@ def shell_layout(lang: str = DEFAULT_LANG) -> html.Div:
             dbc.Modal(
                 id="doc-email-modal", is_open=False, centered=True,
                 children=[
-                    dbc.ModalHeader(dbc.ModalTitle("Email this document")),
+                    dbc.ModalHeader(dbc.ModalTitle(_L("modal.email_document", lang))),
                     dbc.ModalBody([
-                        dbc.Label("Send to", html_for="doc-email-to"),
+                        dbc.Label(_L("modal.send_to", lang), html_for="doc-email-to"),
                         dbc.Input(id="doc-email-to", type="email", placeholder="name@example.com", value=""),
-                        html.Div("The document is attached as a PDF.", className="text-muted small mt-2"),
+                        html.Div(_L("modal.pdf_attached", lang), className="text-muted small mt-2"),
                         html.Div(id="doc-email-status"),
                     ]),
                     dbc.ModalFooter([
-                        dbc.Button("Cancel", id="doc-email-cancel", color="secondary", outline=True, n_clicks=0),
-                        dbc.Button([html.I(className="fas fa-paper-plane me-2"), "Send"], id="doc-email-send", color="primary", n_clicks=0),
+                        dbc.Button(_L("modal.cancel", lang), id="doc-email-cancel", color="secondary", outline=True, n_clicks=0),
+                        dbc.Button([html.I(className="fas fa-paper-plane me-2"), _L("modal.send", lang)], id="doc-email-send", color="primary", n_clicks=0),
                     ]),
                 ],
             ),
@@ -1477,14 +1477,14 @@ def shell_layout(lang: str = DEFAULT_LANG) -> html.Div:
             html.Div(id="push-init-dummy", style={"display": "none"}),
 
             # ── Login modals ───────────────────────────────────────────────────
-            _login_modal(),
-            _portal_choice_modal(),
-            _global_card_search_modal(),
+            _login_modal(lang),
+            _portal_choice_modal(lang),
+            _global_card_search_modal(lang),
 
             # ── App shell ──────────────────────────────────────────────────────
             html.Div(
                 [
-                    _sidebar(),
+                    _sidebar(lang),
                     html.Div(id="sb-overlay", n_clicks=0,
                              className="sidebar-overlay", style={"display": "none"}),
                     html.Div(
@@ -1508,8 +1508,8 @@ def shell_layout(lang: str = DEFAULT_LANG) -> html.Div:
                                     ),
                                     html.Div(
                                         id="portal-content",
-                                        children=with_anchors(html.P("Loading…",
-                                                                    className="text-muted text-center mt-5")),
+                                        children=with_anchors(html.P(_L("common.loading", lang),
+                                                                className="text-muted text-center mt-5")),
                                         style={"padding": "10px 20px",
                                                "minHeight": "calc(100vh - 130px)"},
                                     ),
@@ -1566,15 +1566,15 @@ def shell_layout(lang: str = DEFAULT_LANG) -> html.Div:
                 id="notifications-dropdown",
                 children=[
                     html.Div([
-                        html.H6("Notifications", className="mb-2",
+                        html.H6(_L("header.notifications_btn", lang), className="mb-2",
                                 style={"fontWeight": "700", "fontSize": "14px"}),
-                        dbc.Button("Mark all read", id="notifications-mark-all",
+                        dbc.Button(_L("header.mark_all_read", lang), id="notifications-mark-all",
                                     n_clicks=0, size="sm", color="link",
                                     style={"fontSize": "11px", "padding": 0}),
                     ], style={"display": "flex", "justifyContent": "space-between", "alignItems": "center"}),
                     html.Hr(style={"margin": "4px 0 8px"}),
                     html.Div(id="notifications-list", children=[
-                        html.P("No notifications yet", className="text-muted text-center",
+                        html.P(_L("header.no_notifications", lang), className="text-muted text-center",
                                style={"fontSize": "12px", "padding": "12px 0"}),
                     ]),
                 ],
@@ -1596,7 +1596,7 @@ def shell_layout(lang: str = DEFAULT_LANG) -> html.Div:
             _glossary_modal(lang),
 
             # ── Bulk Enroll modal ────────────────────────────────────────────────
-            _bulk_enroll_modal(),
+            _bulk_enroll_modal(lang),
 
             # ── Bank Reconcile modals (bulk upload + per-row picker) ─────────────
             _bank_reconcile_modal(),

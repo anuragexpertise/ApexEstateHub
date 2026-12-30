@@ -52,6 +52,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "login.master_password": {"en": "Admin password", "hi": "एडमिन पासवर्ड"},
     "login.master_login": {"en": "Login as Master Admin", "hi": "मास्टर एडमिन के रूप में लॉगिन करें"},
     "login.back": {"en": "Back to society selection", "hi": "सोसाइटी चयन पर वापस जाएं"},
+    "login.help": {"en": "Need help? Contact your society administrator.", "hi": "मदद चाहिए? अपने सोसाइटी एडमिन से संपर्क करें।"},
 
     # ── Login (stage 2: credentials) ──
     "login.email": {"en": "Email address", "hi": "ईमेल पता"},
@@ -93,6 +94,7 @@ STRINGS: dict[str, dict[str, str]] = {
 
     # ── Header / shell ──
     "header.search": {"en": "Search dashboard cards", "hi": "डैशबोर्ड कार्ड खोजें"},
+    "header.search_placeholder": {"en": "Search dues, receipts, concerns, gates…", "hi": "बकाया, रसीदें, शिकायतें, गेट खोजें…"},
     "header.refresh_kpi": {"en": "Refresh KPIs on this tab", "hi": "इस टैब पर KPI रीफ्रेश करें"},
     "header.notifications": {"en": "Notifications", "hi": "अधिसूचनाएं"},
     "header.mark_all_read": {"en": "Mark all read", "hi": "सभी पढ़ा हुआ चिह्नित करें"},
@@ -157,6 +159,57 @@ STRINGS: dict[str, dict[str, str]] = {
     "tab.attendance": {"en": "Attendance", "hi": "उपस्थिति"},
     "tab.receipts": {"en": "Receipts", "hi": "रसीदें"},
     "tab.users": {"en": "Users", "hi": "उपयोगकर्ता"},
+    "tab.enrolled": {"en": "Enrolled", "hi": "नामांकित"},
+    "tab.team_logins": {"en": "Team Logins", "hi": "टीम लॉगिन"},
+    "tab.registers": {"en": "Registers", "hi": "रजिस्टर"},
+    "tab.committee_digest": {"en": "Committee Digest", "hi": "समिति सारांश"},
+    "tab.customize": {"en": "Customize", "hi": "अनुकूलित"},
+    "tab.expenses": {"en": "Expenses", "hi": "खर्च"},
+    "tab.dues": {"en": "Dues", "hi": "बकाया"},
+    "tab.cashbook": {"en": "Cashbook", "hi": "रोकड़ बही"},
+    "tab.tds_gst": {"en": "TDS & GST", "hi": "टीडीएस और जीएसटी"},
+    "tab.gate_security": {"en": "Gate & Security", "hi": "गेट और सुरक्षा"},
+    "tab.my_access": {"en": "My access", "hi": "मेरी पहुंच"},
+    "tab.verify": {"en": "Verify", "hi": "सत्यापित करें"},
+    "tab.books": {"en": "Books", "hi": "खाताबही"},
+    "tab.societies": {"en": "Societies", "hi": "सोसाइटियां"},
+    "tab.onboarding": {"en": "Onboarding", "hi": "ऑनबोर्डिंग"},
+    "tab.rwa_compliance_india": {"en": "RWA Compliance- INDIA", "hi": "RWA अनुपालन - भारत"},
+    "tab.rwa_compliance_up": {"en": "RWA Compliance (UP)", "hi": "RWA अनुपालन (यूपी)"},
+    "tab.aoa_rule_editor": {"en": "AOA Rule Editor", "hi": "एओए नियम संपादक"},
+    "tab.tests": {"en": "Tests", "hi": "परीक्षण"},
+
+    # ── Sidebar ──
+    "sidebar.account_settings": {"en": "Account Settings", "hi": "खाता सेटिंग्स"},
+    "sidebar.logout": {"en": "Logout", "hi": "लॉगआउट"},
+    "sidebar.menu": {"en": "Menu", "hi": "मेनू"},
+    "sidebar.open_menu": {"en": "Open menu", "hi": "मेनू खोलें"},
+    "sidebar.show_qr": {"en": "Show my QR code", "hi": "मेरा क्यूआर कोड दिखाएं"},
+
+    # ── Header ──
+    "header.search_span": {"en": "Search", "hi": "खोजें"},
+    "header.notifications_btn": {"en": "Notifications", "hi": "अधिसूचनाएं"},
+    "header.committee_status": {"en": "My committee status", "hi": "मेरी समिति की स्थिति"},
+    "header.in_office": {"en": "In office", "hi": "कार्यालय में"},
+
+    # ── Modals ──
+    "modal.email_document": {"en": "Email this document", "hi": "यह दस्तावेज़ ईमेल करें"},
+    "modal.send_to": {"en": "Send to", "hi": "भेजें"},
+    "modal.pdf_attached": {"en": "The document is attached as a PDF.", "hi": "दस्तावेज़ पीडीएफ के रूप में संलग्न है।"},
+    "modal.cancel": {"en": "Cancel", "hi": "रद्द करें"},
+    "modal.send": {"en": "Send", "hi": "भेजें"},
+
+    # ── Bulk enroll ──
+    "bulk_enroll.title": {"en": "Bulk Enroll", "hi": "बल्क नामांकन"},
+    "bulk_enroll.download_template": {"en": "Download Excel Template", "hi": "एक्सेल टेम्पलेट डाउनलोड करें"},
+    "bulk_enroll.drag_drop": {"en": "Drag & drop or click to select an Excel file", "hi": "एक्सेल फ़ाइल खींचें और छोड़ें या चुनने के लिए क्लिक करें"},
+    "bulk_enroll.upload_record": {"en": "Upload record", "hi": "रिकॉर्ड अपलोड करें"},
+
+    # ── Router / misc ──
+    "router.please_log_in": {"en": "Please log in", "hi": "कृपया लॉगिन करें"},
+    "btn.new_receipt": {"en": "New Receipt", "hi": "नई रसीद"},
+    "btn.new_expense": {"en": "New Expense", "hi": "नया खर्च"},
+    "btn.new": {"en": "New", "hi": "नया"},
 
     # ── KPI groups ──
     "group.financials": {"en": "Financials", "hi": "वित्त"},
