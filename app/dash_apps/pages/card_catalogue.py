@@ -1270,6 +1270,7 @@ DEFAULT_LAYOUTS = {
             "kpi_receipts_pending",
             "kpi_channels_total",
             "kpi_nocs_total",
+            "kpi_receivables_overdue",
         ],
         "enrolled": [
             "kpi_apartments_total",
