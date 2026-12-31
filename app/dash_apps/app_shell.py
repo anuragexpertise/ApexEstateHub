@@ -151,7 +151,6 @@ ROLE_CONFIG = {
             {"label": "Evaluate Pass", "href": "/dashboard/evaluate-pass",  "icon": "fa-qrcode"},
             {"label": "Team Logins",   "href": "/dashboard/team-logins",      "icon": "fa-id-badge"},
             {"label": "Registers",     "href": "/dashboard/registers",        "icon": "fa-book-open"},
-            {"label": "Committee Digest", "href": "/dashboard/committee-digest", "icon": "fa-clipboard-list"},
             {"label": "Customize",     "href": "/dashboard/customize",      "icon": "fa-edit"},
             {"label": "Settings",      "href": "/dashboard/settings",       "icon": "fa-cog"},
         ],

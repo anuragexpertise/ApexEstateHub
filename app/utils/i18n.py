@@ -163,7 +163,6 @@ STRINGS: dict[str, dict[str, str]] = {
     "tab.enrolled": {"en": "Enrolled", "hi": "नामांकित"},
     "tab.team_logins": {"en": "Team Logins", "hi": "टीम लॉगिन"},
     "tab.registers": {"en": "Registers", "hi": "रजिस्टर"},
-    "tab.committee_digest": {"en": "Committee Digest", "hi": "समिति सारांश"},
     "tab.customize": {"en": "Customize", "hi": "अनुकूलित"},
     "tab.expenses": {"en": "Expenses", "hi": "खर्च"},
     "tab.dues": {"en": "Dues", "hi": "बकाया"},
@@ -242,16 +241,6 @@ STRINGS: dict[str, dict[str, str]] = {
     # ── Language switcher ──
     "lang.label": {"en": "Language", "hi": "भाषा"},
     "lang.switching": {"en": "Switching language…", "hi": "भाषा बदली जा रही है…"},
-
-    # ── Committee digest ──
-    "digest.title": {"en": "Committee Digest", "hi": "समिति सारांश"},
-    "digest.subtitle": {"en": "One-screen view of what needs your attention this week.", "hi": "इस सप्ताह आपके ध्यान की आवश्यकता वाली चीज़ों का एक-स्क्रीन दृश्य।"},
-    "digest.overdue_dues": {"en": "Overdue Dues", "hi": "बकाया देय"},
-    "digest.open_concerns": {"en": "Open Concerns", "hi": "खुली शिकायतें"},
-    "digest.pending_journals": {"en": "Pending Journals", "hi": "लंबित जर्नल"},
-    "digest.upcoming_events": {"en": "Upcoming Events", "hi": "आने वाले कार्यक्रम"},
-    "digest.nothing": {"en": "Nothing needs your attention right now.", "hi": "अभी आपके ध्यान की कोई आवश्यकता नहीं है।"},
-
     # ── Plain language ──
     "plain.toggle": {"en": "Plain language", "hi": "साधारण भाषा"},
     "plain.toggle_off": {"en": "Accounting terms", "hi": "लेखांकन शब्द"},
