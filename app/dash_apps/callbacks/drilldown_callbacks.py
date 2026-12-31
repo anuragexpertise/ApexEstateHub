@@ -319,7 +319,7 @@ def _route_todo_task(store, task_key, sid):
     if kind == "dues" and ref.isdigit():
         rec = loaders.load_profile("apartment", int(ref), sid) or {}
         prefill = {"entity_id": int(ref), "role": "apartment",
-                   "amount": rec.get("pending_dues") or rec.get("overdue_dues") or task.get("amount"),
+                   "amount": task.get("amount"),
                    "mode": "cash", "particulars": f"Maintenance Payment — {rec.get('flat_number', 'Flat')}"}
         return go(store, "form_pay_dues_new", "Pay Dues", prefill=prefill, entity_pk=int(ref))
     if kind == "handover_day":

@@ -23750,13 +23750,14 @@ BEGIN
 
     IF v_role = 'apartment' AND v_linked IS NOT NULL AND COALESCE(v_utype, 'owner') NOT IN ('visitor', 'tenant') THEN
         RETURN QUERY
-        SELECT 'dues:' || v_linked, 'pay_dues', 'pay_dues', 'Pay overdue maintenance',
+        SELECT 'dues:' || v_linked, 'pay_dues', 'pay_dues', 'Overdue Dues',
                COUNT(*) || ' bill(s) past their due date', SUM(rv.amount - rv.paid_amount),
                'apartment', v_linked::TEXT, MIN(rv.due_date)::TIMESTAMP,
                ROUND(EXTRACT(EPOCH FROM (NOW() - MIN(rv.due_date)::TIMESTAMP)) / 3600.0, 1), 2
           FROM receivables rv
          WHERE rv.society_id = p_society_id AND rv.entity_id = v_linked AND rv.role = 'apartment'
            AND rv.status IN ('pending', 'partial') AND rv.due_date < CURRENT_DATE
+           AND NOT fn_receivable_disputed_asof(rv.id, CURRENT_DATE)
         HAVING COUNT(*) > 0 AND SUM(rv.amount - rv.paid_amount) > 0;
     END IF;
 

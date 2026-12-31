@@ -61,7 +61,7 @@ def test_todo_rows_are_keyed_by_task_key_not_zero(role):
     from app.dash_apps.drilldown import renderers
     rows = [{"task_key": "receipt:12", "title": "Verify receipt", "detail": "A-101", "amount": 500,
              "priority_label": "High", "age_label": "3 h"},
-            {"task_key": "dues:3", "title": "Pay overdue maintenance", "detail": "2 bills", "amount": 2500,
+            {"task_key": "dues:3", "title": "Overdue Dues", "detail": "2 bills", "amount": 2500,
              "priority_label": "Normal", "age_label": "2 days"}]
     cols = [{"label": "Task", "field": "title"}, {"label": "Detail", "field": "detail"}]
     card = renderers.render_list_card("list_todo_tasks", "To Do Tasks", "fa-list-check", cols, rows, "todo_tasks",
