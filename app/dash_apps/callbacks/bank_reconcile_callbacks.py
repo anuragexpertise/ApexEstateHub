@@ -86,7 +86,7 @@ MAX_STATEMENT_ROWS = 2000
 DATE_WINDOW_EXACT = timedelta(days=3)
 DATE_WINDOW_FUZZY = timedelta(days=7)
 
-TEMPLATE_COLUMNS = ["txn_date", "description", "debit", "credit", "reference_no", "balance"]
+TEMPLATE_COLUMNS = ["Date", "Description", "RefNo", "Debit", "Credit", "Balance"]
 
 _ENTITY_LABELS = {"receipts": "Receipts", "expenses": "Expenses"}
 
@@ -198,11 +198,32 @@ def _parse_statement(contents: str, filename: str) -> pd.DataFrame:
 
     name = (filename or "").lower()
     if name.endswith((".xlsx", ".xls")):
-        df = pd.read_excel(io.BytesIO(decoded))
+        df = pd.read_excel(io.BytesIO(decoded), header=None)
     else:
         raise ValueError("Only Excel (.xlsx, .xls) files are supported.")
 
-    df.columns = [str(c).strip().lower() for c in df.columns]
+    # Find the header row by looking for expected column names
+    header_row = None
+    for i, row in df.iterrows():
+        row_vals = [str(v).strip().lower() for v in row.values if pd.notna(v)]
+        if any(v in ("txn_date", "date", "description", "refno", "reference_no", "debit", "credit", "balance") for v in row_vals):
+            header_row = i
+            break
+
+    if header_row is None:
+        raise ValueError("Could not find header row with expected columns (txn_date, description, debit, credit, reference_no, balance)")
+
+    # Set the header row as column names and slice data below it
+    df.columns = [str(c).strip().lower() for c in df.iloc[header_row]]
+    df = df.iloc[header_row + 1:].reset_index(drop=True)
+
+    # Accept both old and new column names
+    col_map = {
+        "date": "txn_date",
+        "refno": "reference_no",
+        "ref no": "reference_no",
+    }
+    df.columns = [col_map.get(c, c) for c in df.columns]
 
     missing_required = [c for c in ("txn_date", "description") if c not in df.columns]
     if missing_required:
@@ -630,8 +651,8 @@ def register_bank_reconcile_callbacks(app):
         if not n_clicks:
             raise PreventUpdate
         df = pd.DataFrame(columns=TEMPLATE_COLUMNS)
-        df.loc[0] = ["2026-09-01", "NEFT-J DOE-MAINT SEP", "", 15000, "UTR123456", 842300]
-        df.loc[1] = ["2026-09-03", "CHQ 000512 PLUMBER PMT", 8000, "", "000512", 834300]
+        df.loc[0] = ["2026-09-01", "NEFT-J DOE-MAINT SEP", "UTR123456", "", 15000, 842300]
+        df.loc[1] = ["2026-09-03", "CHQ 000512 PLUMBER PMT", "000512", 8000, "", 834300]
         
         output = io.BytesIO()
         with pd.ExcelWriter(output, engine='openpyxl') as writer:
