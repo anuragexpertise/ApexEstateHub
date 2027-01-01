@@ -502,7 +502,7 @@ KPI_CARDS = {
     "kpi_events_total": {
         "query": """
             SELECT COUNT(*) AS v FROM events
-            WHERE society_id=%s AND event_date>=CURRENT_DATE AND cancelled_at IS NULL
+            WHERE society_id=%s AND event_date>=(NOW() AT TIME ZONE 'Asia/Kolkata')::date AND cancelled_at IS NULL
         """,
         "params": 1, "format": "number",
         "icon": "fa-calendar-check", "color": "#8e44ad",
@@ -517,7 +517,7 @@ KPI_CARDS = {
             SELECT COUNT(*)::INT AS v FROM event_ticket_items eti
             JOIN event_tickets et ON et.id = eti.event_ticket_id
             JOIN events e ON e.id = et.event_id
-            WHERE et.society_id=%s AND e.event_date>=CURRENT_DATE
+            WHERE et.society_id=%s AND e.event_date>=(NOW() AT TIME ZONE 'Asia/Kolkata')::date
             AND eti.status <> 'cancelled' AND et.status <> 'cancelled'
             AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.id = et.receipt_id AND r.status = 'cancelled')
         """,
