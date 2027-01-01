@@ -13290,6 +13290,7 @@ BEGIN
             WHEN g.role = 'VND' THEN COALESCE(v.name||COALESCE(' ('||v.service_type||')',''), 'Vendor #'||g.entity_id::TEXT)
             WHEN g.role = 'SEC' THEN COALESCE(ss.name||COALESCE(' ('||ss.shift||')',''), 'Security #'||g.entity_id::TEXT)
             WHEN g.role = 'ADM' THEN COALESCE(u.name, u.email, 'Admin #'||g.entity_id::TEXT)
+            WHEN g.role IN ('ACC','SPV','STF') THEN COALESCE(u.name, u.email, 'Employee #'||g.entity_id::TEXT)
             ELSE 'Unknown #'||g.entity_id::TEXT
         END::TEXT,
         g.time_in::TIMESTAMP, g.time_out::TIMESTAMP,
@@ -13307,7 +13308,7 @@ BEGIN
     LEFT JOIN apartments   ap ON ap.id = g.entity_id AND g.role = 'APT'
     LEFT JOIN vendors       v ON  v.id = g.entity_id AND g.role = 'VND'
     LEFT JOIN security_staff ss ON ss.id = g.entity_id AND g.role = 'SEC'
-    LEFT JOIN users         u ON u.id = g.entity_id AND g.role = 'ADM'
+    LEFT JOIN users         u ON u.id = g.entity_id AND g.role IN ('ADM','ACC','SPV','STF') AND u.society_id = g.society_id
     LEFT JOIN users   creator ON creator.id = g.created_by
     WHERE g.society_id = p_society_id
       AND (p_date   IS NULL OR g.time_in::DATE = p_date)
@@ -13315,7 +13316,7 @@ BEGIN
            WHEN g.role='APT' THEN ap.flat_number||' '||COALESCE(ap.owner_name,'')
            WHEN g.role='VND' THEN v.name
            WHEN g.role='SEC' THEN ss.name
-           WHEN g.role='ADM' THEN u.name
+           WHEN g.role IN ('ADM','ACC','SPV','STF') THEN COALESCE(u.name, u.email)
            ELSE '' END ILIKE '%'||p_search||'%')
     ORDER BY g.time_in DESC;
 END;

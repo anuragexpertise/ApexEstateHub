@@ -159,8 +159,10 @@ def resolve_seed_kpi_value(sid, role, card_id, entity_id=None):
     """
     if not sid:
         return None
-    if card_id == "kpi_todo_tasks":
-        # Personal in every portal: cached under the signed-in user, not the portal's entity.
+    # Todo is personal in every portal; so are the admin / supervisor / staff "assigned to me" counts.
+    if card_id == "kpi_todo_tasks" or (
+            role in ("admin", "supervisor", "staff") and card_id in SCOPED_CARD_IDS[role]):
+        # Personal: cached under the signed-in user, not the portal's entity.
         user_id = get_current_user_id()
         if not user_id:
             return None
@@ -646,7 +648,7 @@ def register_card_catalogue_callbacks(app):
             apt_id if role == "apartment"
             else vendor_id if role == "vendor"
             else sec_id if role == "security"
-            else own_user_id if role in ("supervisor", "staff")   # personal counts: never share a cache entry
+            else own_user_id if role in ("admin", "supervisor", "staff")   # personal counts: never share a cache entry
             else None
         )
 

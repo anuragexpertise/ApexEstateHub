@@ -162,7 +162,7 @@ def _log_export(entity: str, sid: int, fy, scope: dict) -> None:
 
 def _compute_dynamic_filter(card_id: str, static_filter: dict, society_id: int) -> dict:
     """Return extra filter dict for time-relative KPIs."""
-    today = dt_date.today()  # noqa: DTZ011
+    today = today_ist()  # the server clock is UTC; the cards use the database's IST CURRENT_DATE
     
     if card_id == "kpi_receipts_month":
         # This month: 1st to today

@@ -1365,6 +1365,14 @@ def _build_list_sql(entity: str, filters: dict, page: int = 1,
             params.append(status_filter)
         else:
             extra += " AND c.status != 'closed'"
+        adm_assignee_id = filters.get("adm_assignee_id")
+        if adm_assignee_id:
+            extra += " AND EXISTS (SELECT 1 FROM concerns_assigns ca WHERE ca.concern_id=c.id AND ca.role='ADM' AND ca.entity_id=%s"
+            params.append(adm_assignee_id)
+            if assigned_status:
+                extra += " AND ca.status=%s"
+                params.append(assigned_status)
+            extra += ")"
         # Vendor portal: show every concern this vendor has any row for
         # (invited, bid_submitted, assigned, or resolved), at any lifecycle
         # stage — concerns_assigns is now the single source (concerns_invite
@@ -1794,7 +1802,7 @@ def load_list(
                 (sid, s, page_size, offset), fetch_all=True,
             ) or []
             cnt = db._execute(
-                "SELECT COUNT(*) AS n FROM fn_apartments_list(%s,NULL," + p_has_dues_sql + ")", (sid,), fetch_one=True,
+                "SELECT COUNT(*) AS n FROM fn_apartments_list(%s,%s," + p_has_dues_sql + ")", (sid, s), fetch_one=True,
             )
             return rows, int((cnt or {}).get("n", len(rows)))
 
@@ -1819,7 +1827,7 @@ def load_list(
                 (sid, s, page_size, offset), fetch_all=True,
             ) or []
             cnt = db._execute(
-                "SELECT COUNT(*) AS n FROM fn_vendors_list(%s,NULL," + p_has_passes_sql + ")", (sid,), fetch_one=True,
+                "SELECT COUNT(*) AS n FROM fn_vendors_list(%s,%s," + p_has_passes_sql + ")", (sid, s), fetch_one=True,
             )
             return rows, int((cnt or {}).get("n", len(rows)))
 
@@ -1840,7 +1848,7 @@ def load_list(
                 (sid, s, page_size, offset), fetch_all=True,
             ) or []
             cnt = db._execute(
-                "SELECT COUNT(*) AS n FROM fn_security_list(%s,NULL)" + extra, (sid,), fetch_one=True,
+                "SELECT COUNT(*) AS n FROM fn_security_list(%s,%s)" + extra, (sid, s), fetch_one=True,
             )
             return rows, int((cnt or {}).get("n", len(rows)))
 
@@ -1851,8 +1859,7 @@ def load_list(
                 (sid, s, page_size, offset), fetch_all=True,
             ) or []
             cnt = db._execute(
-                "SELECT COUNT(*) AS n FROM events WHERE society_id=%s AND event_date>=CURRENT_DATE",
-                (sid,), fetch_one=True,
+                "SELECT COUNT(*) AS n FROM fn_events_list(%s,%s)", (sid, s), fetch_one=True,
             )
             return rows, int((cnt or {}).get("n", len(rows)))
 
@@ -2065,8 +2072,7 @@ def load_list(
                 (sid, s, page_size, offset), fetch_all=True,
             ) or []
             cnt = db._execute(
-                "SELECT COUNT(*) AS n FROM gate_access WHERE society_id=%s AND time_in::DATE=CURRENT_DATE",
-                (sid,), fetch_one=True,
+                "SELECT COUNT(*) AS n FROM fn_gate_logs_named(%s,%s,CURRENT_DATE)", (sid, s), fetch_one=True,
             )
             return rows, int((cnt or {}).get("n", len(rows)))
 
@@ -2246,8 +2252,8 @@ def load_list(
                 (sid, s, p_status, p_eid, p_etype, date_from, date_to, page_size, offset), fetch_all=True,
             ) or []
             cnt = db._execute(
-                "SELECT COUNT(*) AS n FROM fn_receivables_named(%s,NULL,%s,%s,%s,%s,%s)",
-                (sid, p_status, p_eid, p_etype, date_from, date_to), fetch_one=True,
+                "SELECT COUNT(*) AS n FROM fn_receivables_named(%s,%s,%s,%s,%s,%s,%s)",
+                (sid, s, p_status, p_eid, p_etype, date_from, date_to), fetch_one=True,
             )
             return rows, int((cnt or {}).get("n", len(rows)))
 
@@ -2291,8 +2297,7 @@ def load_list(
                 (sid, s, disposed, page_size, offset), fetch_all=True,
             ) or []
             cnt = db._execute(
-                "SELECT COUNT(*) AS n FROM assets WHERE society_id=%s AND disposed=%s",
-                (sid, disposed), fetch_one=True,
+                "SELECT COUNT(*) AS n FROM fn_asset_list(%s,%s,%s)", (sid, s, disposed), fetch_one=True,
             )
             return rows, int((cnt or {}).get("n", len(rows)))
 
