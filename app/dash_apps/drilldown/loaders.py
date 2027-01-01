@@ -1202,6 +1202,25 @@ def _shape_cashbook_month_rows(raw_rows: list[dict]) -> tuple[list[dict], int]:
     return shaped, total
 
 
+def _attendance_where(filters: dict, sec_id) -> tuple[str, list]:
+    """Extra WHERE for the attendance list, shared by load_list() and _build_list_sql()."""
+    sql, params = "", []
+    if sec_id:
+        # sec_id is a security_staff.id: pin the role, or an accountant whose users.id has the same number matches too
+        sql = " AND g.entity_id=%s AND g.role='SEC'"
+        params.append(sec_id)
+    for key, cond in (
+        ("shift_role", "g.role = %s"),
+        ("shift_time_in_to", "g.time_in < %s"),
+        ("shift_time_out_from", "g.time_out >= %s"),
+        ("shift_time_out_to", "g.time_out < %s"),
+    ):
+        if filters.get(key):
+            sql += f" AND {cond}"
+            params.append(filters[key])
+    return sql, params
+
+
 def _build_list_sql(entity: str, filters: dict, page: int = 1,
                     page_size: int = PAGE_SIZE) -> tuple[str, tuple]:
     """
@@ -1431,6 +1450,8 @@ def _build_list_sql(entity: str, filters: dict, page: int = 1,
         if status:
             status_where = " AND status = %s"
             date_params.append(status)
+        if filters.get("unreconciled"):
+            status_where += " AND reconciled_at IS NULL"
 
         base_params = [sid, s, p_eid, p_etype]
         if sec_uid and not eid:
@@ -1440,14 +1461,6 @@ def _build_list_sql(entity: str, filters: dict, page: int = 1,
                 f"ORDER BY receipt_date DESC LIMIT %s OFFSET %s"),
                 tuple([sid, s, sec_uid] + date_params + [page_size, offset]),
             )
-        if status:
-            all_rows_sql = (
-                "SELECT * FROM fn_receipts_list(%s,%s,%s,%s) "
-                "WHERE 1=1 " + status_where + " "
-                "ORDER BY receipt_date DESC LIMIT %s OFFSET %s"
-            )
-            return (all_rows_sql,
-                    tuple(base_params + date_params + [page_size, offset]))
         return (
             "SELECT * FROM fn_receipts_list(%s,%s,%s,%s) "
             "WHERE 1=1" + date_where + status_where + " "
@@ -1642,11 +1655,7 @@ def _build_list_sql(entity: str, filters: dict, page: int = 1,
 
     # ── ATTENDANCE ──────────────────────────────────────────────────────
     if entity == "attendance":
-        extra_sql, extra_params = "", []
-        if sec_id:
-            # sec_id is a security_staff.id: pin the role, or an accountant whose users.id has the same number matches too
-            extra_sql = " AND g.entity_id=%s AND g.role='SEC'"
-            extra_params.append(sec_id)
+        extra_sql, extra_params = _attendance_where(filters, sec_id)
         return (
             "SELECT g.*, COALESCE(s.name, u.name, '') AS staff_name "
             "FROM gate_access g "
@@ -2099,6 +2108,8 @@ def load_list(
             if status:
                 status_where = " AND status = %s"
                 date_params.append(status)
+            if filters.get("unreconciled"):
+                status_where += " AND reconciled_at IS NULL"
 
             # Base params for fn_receipts_list
             base_params = [sid, s, p_eid, p_etype]
@@ -2439,25 +2450,7 @@ def load_list(
  
         # ── ATTENDANCE ─────────────────────────────────────────────────
         if entity == "attendance":
-            extra_sql, extra_params = "", []
-            if sec_id:
-                extra_sql = " AND g.entity_id=%s AND g.role='SEC'"
-                extra_params.append(sec_id)
-            
-            shift_time_in_to = filters.get("shift_time_in_to")
-            if shift_time_in_to:
-                extra_sql += " AND g.time_in < %s"
-                extra_params.append(shift_time_in_to)
-
-            shift_time_out_from = filters.get("shift_time_out_from")
-            if shift_time_out_from:
-                extra_sql += " AND g.time_out >= %s"
-                extra_params.append(shift_time_out_from)
-
-            shift_time_out_to = filters.get("shift_time_out_to")
-            if shift_time_out_to:
-                extra_sql += " AND g.time_out < %s"
-                extra_params.append(shift_time_out_to)
+            extra_sql, extra_params = _attendance_where(filters, sec_id)
 
             rows = db._execute(
                 "SELECT g.*, COALESCE(s.name, u.name, '') AS entity_name "

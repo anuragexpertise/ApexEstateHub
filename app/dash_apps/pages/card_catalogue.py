@@ -403,9 +403,8 @@ KPI_CARDS = {
 
     "kpi_vendors_passes": {
         "query": """
-            SELECT COUNT(DISTINCT user_id) AS v
-            FROM vendor_passes
-            WHERE society_id=%s AND status='confirmed' AND valid_until>=CURRENT_DATE
+            -- Counts the rows of the list this card opens (active vendors holding a valid pass).
+            SELECT COUNT(*) AS v FROM fn_vendors_list(%s, NULL, TRUE)
         """,
         "params": 1, "format": "number",
         "icon": "fa-id-card", "color": "#b98a07",
@@ -458,8 +457,11 @@ KPI_CARDS = {
 
     "kpi_security_on_duty": {
         "query": """
-            SELECT COUNT(*) AS v FROM gate_access
-            WHERE society_id=%s AND role='SEC' AND time_out IS NULL
+            -- Guards, not gate rows: a guard with two open check-ins is one person on duty, as in the list.
+            SELECT COUNT(*) AS v FROM security_staff s
+            WHERE s.society_id=%s AND EXISTS (
+                SELECT 1 FROM gate_access ga
+                WHERE ga.entity_id=s.id AND ga.role='SEC' AND ga.time_out IS NULL)
         """,
         "params": 1, "format": "number",
         "icon": "fa-shield-alt", "color": "#691b1b",

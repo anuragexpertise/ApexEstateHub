@@ -2056,7 +2056,7 @@ def _customize_page(c: str) -> html.Div:
                                 html.Strong("Active Dashboard"),
                                 html.Small(" — drag KPIs here",
                                            style={"color": "#999", "fontSize": "11px", "marginLeft": "6px"}),
-                                dbc.Badge("0 / 12 active", id="active-count-badge",
+                                dbc.Badge("0 active", id="active-count-badge",
                                           color="primary", className="ms-auto",
                                           style={"fontSize": "11px"}),
                             ], style={"display": "flex", "alignItems": "center",

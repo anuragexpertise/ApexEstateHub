@@ -88,8 +88,7 @@ function initDnD(initSignal, pathname) {
         var badge = document.getElementById('active-count-badge');
         if (badge) {
             var n = order.active.length;
-            badge.textContent = n + ' / 12 active';
-            badge.style.background = n >= 12 ? '#de5c52' : '#1d74d8';
+            badge.textContent = n + ' active';
         }
     }
     function initSortable() {
@@ -105,7 +104,9 @@ function initDnD(initSignal, pathname) {
         };
         az._si = Sortable.create(az, Object.assign({},shared,{
             onAdd:function(evt){
-                if(az.querySelectorAll('[data-card-id]').length > 12){
+                // The palette also lists active cards: do not let the same one in twice.
+                var id = evt.item.getAttribute('data-card-id');
+                if(az.querySelectorAll('[data-card-id="'+id+'"]').length > 1){
                     evt.from.appendChild(evt.item);
                 }
                 pushOrder();
@@ -252,19 +253,18 @@ def register_customize_callbacks(app):
                 )
                 if row and row.get("value"):
                     parsed = json.loads(row["value"])
-                    saved_active = [c for c in parsed.get("active", [])
-                                    if c in KPI_CARDS]
+                    saved_active = list(dict.fromkeys(
+                        c for c in parsed.get("active", []) if c in KPI_CARDS))
             except Exception as e:  # noqa: BLE001
                 print(f"load_layout DB error: {e}")
 
         active_ids    = saved_active if saved_active else default_active
-        active_ids    = active_ids[:12]
         # The store keeps the FULL palette: it is what save_layout persists,
         # so a filtered/searched palette must never shrink the saved record.
 
         values    = _fetch_kpi_values(society_id, set(active_ids) | set(palette_ids))
         layout    = {"active": active_ids, "available": list(palette_ids)}
-        badge_txt = f"{len(active_ids)} / 12 active"
+        badge_txt = f"{len(active_ids)} active"
         signal    = (f"loaded-{len(active_ids)}-"
                      f"{portal or 'all'}-{tab or 'all'}")
 
@@ -409,7 +409,7 @@ def register_customize_callbacks(app):
         default_active = list(
             DEFAULT_LAYOUTS.get(portal or role, {}).get(tab, [])
         ) or palette_ids[:4]
-        active_ids    = default_active[:12]
+        active_ids    = default_active
         available_ids = list(palette_ids)
         values        = _fetch_kpi_values(sid, set(active_ids) | set(available_ids))
         layout        = {"active": active_ids, "available": available_ids}
@@ -418,7 +418,7 @@ def register_customize_callbacks(app):
             [make_kpi_card(c, values.get(c, "—")) for c in active_ids],
             [make_kpi_card(c, values.get(c, "—")) for c in available_ids],
             layout,
-            f"{len(active_ids)} / 12 active",
+            f"{len(active_ids)} active",
             {"type": "info", "message": "Layout reset to default"},
         )
  

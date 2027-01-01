@@ -202,6 +202,16 @@ _KPI_PORTAL_ENTRIES: list[tuple[str, str, str, str]] = [
     ("kpi_security_date", "security", "settings", "Profile"),
     ("kpi_security_salary_per_shift", "security", "settings", "Profile"),
     ("kpi_security_shift", "security", "settings", "Profile"),
+    # ADMIN - Dashboard cards that are in DEFAULT_LAYOUTS: without an entry a removed card cannot be added back.
+    # Kept at the end so that header search still routes a card to the tab that declared it first.
+    ("kpi_vendors_passes", "admin", "dashboard", "Vendors"),
+    ("kpi_attendance_count", "admin", "dashboard", "Security"),
+    ("kpi_events_total", "admin", "dashboard", "Events"),
+    ("kpi_concerns_assigned", "admin", "dashboard", "Concerns"),
+    ("kpi_assets_count", "admin", "dashboard", "Assets"),
+    ("kpi_receipts_pending", "admin", "dashboard", "Cashbook"),
+    ("kpi_nocs_total", "admin", "dashboard", "NOCs"),
+    ("kpi_receivables_overdue", "admin", "dashboard", "Receivables"),
 ]
 
 # Legacy dict — last-assignment-wins per key (acceptable for single-portal lookups)

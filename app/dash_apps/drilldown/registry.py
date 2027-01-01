@@ -307,7 +307,7 @@ DRILLDOWN_MAP: dict = {
     "kpi_receipts_pending": {
         "target": "list_receipts",
         "label": "Receipts Pending Confirmation",
-        "filter": {"status": "pending"},
+        "filter": {"status": "pending", "unreconciled": True},
     },
 
     "kpi_payables_total": {"target": "list_payables", "label": "Payables Total"},

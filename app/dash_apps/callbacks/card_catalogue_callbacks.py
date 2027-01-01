@@ -9,6 +9,7 @@ from dash.exceptions import PreventUpdate
 
 from app.dash_apps.drilldown.loaders import _is_db_error
 from app.security.audit_context import (
+    get_current_user_id,
     get_server_auth,
 )
 from app.security.guards import require_session
@@ -131,6 +132,7 @@ SCOPED_CARD_IDS = {
         "kpi_receipts_month", "kpi_gate_logs", "kpi_concerns_open",
         "kpi_concerns_assigned", "kpi_concerns_resolved",
         "kpi_ptl_to_scan", "kpi_events_tickets",
+        "kpi_security_bonus_due", "kpi_presumed_visitor",
     },
 }
 
@@ -157,8 +159,15 @@ def resolve_seed_kpi_value(sid, role, card_id, entity_id=None):
     """
     if not sid:
         return None
-    is_scoped = card_id in SCOPED_CARD_IDS.get(role, ())
-    key = _cache_key(sid, role, card_id, entity_id if is_scoped else None)
+    if card_id == "kpi_todo_tasks":
+        # Personal in every portal: cached under the signed-in user, not the portal's entity.
+        user_id = get_current_user_id()
+        if not user_id:
+            return None
+        key = _cache_key(sid, role, card_id, user_id)
+    else:
+        is_scoped = card_id in SCOPED_CARD_IDS.get(role, ())
+        key = _cache_key(sid, role, card_id, entity_id if is_scoped else None)
     return _get_cached(key)
 
 
@@ -570,6 +579,10 @@ def register_card_catalogue_callbacks(app):
                          "AND kind='salary'"),
                         (sec_id,),
                     ),
+                    # Takes (guard's user id, society id); the society-id default filled both.
+                    "kpi_ptl_to_scan": (
+                        (KPI_CARDS["kpi_ptl_to_scan"]["query"], (own_user_id, sid))
+                    ) if own_user_id else None,
                     "kpi_security_bonus_due": (
                         ("SELECT COALESCE(SUM(amount),0)::NUMERIC AS v FROM payables "
                          "WHERE entity_id=%s AND role='security' AND status='pending' "
