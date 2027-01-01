@@ -32,6 +32,7 @@ import dash_bootstrap_components as dbc
 from dash import ALL, Input, Output, State, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
+from app.utils.i18n import tr
 from app.dash_apps.app_shell import (
     _L,
     DEFAULT_LANG,
@@ -275,7 +276,7 @@ def _make_nav_items(role, society_id, pathname, user_type=None, lang=DEFAULT_LAN
 
         # Map each tab label to an i18n key; fall back to the raw label.
         _tab_key = {
-            "Dashboard": "tab.dashboard", "Financials": "tab.financials",
+            "Dashboard": "tab.dashboard", "Financials": "tab.financials", "Members": "tab.members",
             "Channels": "tab.channels", "Assets": "tab.assets",
             "Events": "tab.events", "Concerns": "tab.concerns",
             "Polls": "tab.polls", "Bills Paid": "tab.bills_paid",
@@ -458,7 +459,7 @@ def _breadcrumb(pathname):
     items = [
         html.Li(
             dcc.Link(
-                [html.I(className="fas fa-home me-1"), "Home"],
+                [html.I(className="fas fa-home me-1"), tr("Home")],
                 href="/dashboard/", refresh=False,
                 style={"textDecoration": "none", "color": "#1d74d8"},
             ),
@@ -466,7 +467,7 @@ def _breadcrumb(pathname):
         )
     ]
     for i, part in enumerate(parts):
-        name   = _PATH_LABELS.get(part, part.replace("-", " ").title())
+        name   = tr(_PATH_LABELS.get(part, part.replace("-", " ").title()))
         active = i == len(parts) - 1
         items.append(html.Li(
             html.Span(name, style={"fontWeight": "600"}) if active

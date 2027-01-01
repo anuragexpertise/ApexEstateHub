@@ -9,7 +9,7 @@ import dash_bootstrap_components as dbc
 from dash import dcc, html
 
 from app.dash_apps.page_anchors import with_anchors
-from app.utils.i18n import DEFAULT_LANG, LANGUAGES, t
+from app.utils.i18n import DEFAULT_LANG, LANGUAGES, t, tr
 
 # ═════════════════════════════════════════════════════════════════════════════════
 # i18n helper — every shell string is translated through _L(key)
@@ -58,7 +58,7 @@ def _language_switcher(lang: str) -> html.Div:
     ])
 
 
-def _a11y_toggle() -> html.Div:
+def _a11y_toggle(lang: str = DEFAULT_LANG) -> html.Div:
     """Accessibility toggle: large text + high contrast.
 
     Clicking cycles through the four combinations (off / large / contrast /
@@ -68,9 +68,9 @@ def _a11y_toggle() -> html.Div:
     """
     return dbc.Button(
         [html.I(className="fas fa-universal-access me-1"),
-         html.Span("A11y", id="a11y-toggle-label")],
+         html.Span(_L("a11y.button", lang), id="a11y-toggle-label")],
         id="a11y-toggle-btn", n_clicks=0,
-        title="Accessibility: large text & high contrast",
+        title="Text size and contrast: tap to change",
         style={
             "border": "1px solid #d8e1ec", "color": "#526579",
             "fontSize": "12px", "padding": "6px 10px", "borderRadius": "8px",
@@ -83,7 +83,7 @@ def _glossary_toggle(lang: str = DEFAULT_LANG) -> html.Div:
     """Plain-language toggle: opens a glossary of financial terms in plain words."""
     return dbc.Button(
         [html.I(className="fas fa-comment-dots me-1"),
-         html.Span("Plain", id="glossary-toggle-label")],
+         html.Span(_L("help.button", lang), id="glossary-toggle-label")],
         id="glossary-toggle-btn", n_clicks=0,
         title=_L("plain.toggle", lang),
         style={
@@ -113,7 +113,7 @@ def _glossary_modal(lang: str = DEFAULT_LANG) -> dbc.Modal:
         ], className="mb-3", style={"borderBottom": "1px solid rgba(120,148,181,0.14)", "paddingBottom": "8px"}))
     return dbc.Modal(
         [
-            dbc.ModalHeader(dbc.ModalTitle("Plain-language guide"), close_button=True),
+            dbc.ModalHeader(dbc.ModalTitle(tr("Plain-language guide", lang)), close_button=True),
             dbc.ModalBody(
                 html.Div([
                     html.P(
@@ -583,7 +583,7 @@ def _header(lang: str = DEFAULT_LANG) -> html.Header:
                         ),
                     ], style={"position": "relative", "marginRight": "8px"}),
                     _language_switcher(lang),
-                    _a11y_toggle(),
+                    _a11y_toggle(lang),
                     _glossary_toggle(lang),
                     html.Div(
                         id="hdr-avatar", children="?", n_clicks=0,
@@ -1192,7 +1192,7 @@ def _privacy_modals() -> list:
 
 
 def _pin_tab() -> dbc.Tab:
-    return dbc.Tab(label="PIN", tab_id="acct-tab-pin", children=html.Div([
+    return dbc.Tab(label=tr("PIN"), tab_id="acct-tab-pin", children=html.Div([
         dbc.Label("New PIN (4-6 digits)", html_for="qs-pin-input", size="sm"),
         dbc.Input(id="qs-pin-input", type="password", inputMode="numeric", maxLength=6, className="mb-2",
                   autoComplete="new-password"),
@@ -1207,7 +1207,7 @@ def _pin_tab() -> dbc.Tab:
 
 def _pattern_tab() -> dbc.Tab:
     from app.dash_apps.pages.login_system import pattern_pad, pattern_value_input
-    return dbc.Tab(label="Pattern", tab_id="acct-tab-pattern", children=html.Div([
+    return dbc.Tab(label=tr("Pattern"), tab_id="acct-tab-pattern", children=html.Div([
         html.Small("Connect at least 4 dots, then draw it again to confirm.", className="d-block text-muted mb-2"),
         pattern_pad("qs-pattern-pad", "qs-pattern-input", "qs-pattern-clear-btn", "qs-pattern-preview",
                     confirm_input_id="qs-pattern-confirm"),
@@ -1215,7 +1215,7 @@ def _pattern_tab() -> dbc.Tab:
         pattern_value_input("qs-pattern-input"),
         pattern_value_input("qs-pattern-confirm"),
         html.Div([
-            dbc.Button("Clear", id="qs-pattern-clear-btn", n_clicks=0, color="secondary", outline=True),
+            dbc.Button(tr("Clear"), id="qs-pattern-clear-btn", n_clicks=0, color="secondary", outline=True),
             dbc.Button("Save pattern", id="qs-save-pattern-btn", n_clicks=0, color="warning",
                        className="flex-grow-1"),
         ], className="d-flex gap-2"),
@@ -1225,14 +1225,14 @@ def _pattern_tab() -> dbc.Tab:
 
 
 def _password_change_tab() -> dbc.Tab:
-    return dbc.Tab(label="Password", tab_id="acct-tab-password", children=html.Div([
-        dbc.Label("New password", html_for="new-password-input-acct", size="sm"),
+    return dbc.Tab(label=tr("Password"), tab_id="acct-tab-password", children=html.Div([
+        dbc.Label(tr("New password"), html_for="new-password-input-acct", size="sm"),
         dbc.Input(id="new-password-input-acct", type="password", className="mb-2", autoComplete="new-password"),
-        dbc.Label("Confirm new password", html_for="confirm-password-input-acct", size="sm"),
+        dbc.Label(tr("Confirm new password"), html_for="confirm-password-input-acct", size="sm"),
         dbc.Input(id="confirm-password-input-acct", type="password", className="mb-2", autoComplete="new-password"),
-        html.Small("At least 8 characters. Changing it removes your PIN and pattern and untrusts all devices.",
+        html.Small(tr("At least 8 characters. Changing it removes your PIN and pattern and untrusts all devices."),
                    className="d-block text-muted mb-3"),
-        dbc.Button("Update password", id="change-password-btn", n_clicks=0, color="primary", className="w-100"),
+        dbc.Button(tr("Update password"), id="change-password-btn", n_clicks=0, color="primary", className="w-100"),
     ], className="pt-3"))
 
 
@@ -1242,8 +1242,8 @@ def _account_settings_modal() -> dbc.Modal:
             # The current password re-authenticates every action in the three tabs, so it lives in the header.
             dbc.ModalHeader(
                 html.Div([
-                    dbc.ModalTitle("Account Settings", className="mb-2"),
-                    dbc.Label("Current password", html_for="current-password-input", size="sm", className="mb-1"),
+                    dbc.ModalTitle(tr("Account Settings"), id="account-settings-title", className="mb-2"),
+                    dbc.Label(tr("Current password"), html_for="current-password-input", id="current-password-label", size="sm", className="mb-1"),
                     dbc.Input(id="current-password-input", type="password", autoComplete="current-password"),
                 ], className="w-100"),
                 # No header "X": Cancel is the only dismiss control, so the
@@ -1254,15 +1254,15 @@ def _account_settings_modal() -> dbc.Modal:
                 dbc.Tabs([_password_change_tab(), _pin_tab(), _pattern_tab()],
                          id="account-settings-tabs", active_tab="acct-tab-password", className="nav-fill"),
                 html.Hr(),
-                dbc.Button("Remove PIN and pattern, and untrust all devices", id="qs-disable-btn", n_clicks=0,
+                dbc.Button(tr("Remove PIN and pattern, and untrust all devices"), id="qs-disable-btn", n_clicks=0,
                            color="link", size="sm", className="p-0 text-danger text-start d-block mb-2"),
-                dbc.Button([html.I(className="fas fa-user-shield me-2"), "Privacy & data rights"],
+                dbc.Button([html.I(className="fas fa-user-shield me-2"), tr("Privacy & data rights")],
                            id="open-privacy-rights-btn", n_clicks=0, color="link", size="sm", className="p-0"),
             ]),
             dbc.ModalFooter([
-                dbc.Button("Cancel", id="close-account-settings-modal",
+                dbc.Button(tr("Cancel"), id="close-account-settings-modal",
                            n_clicks=0, color="secondary"),
-                dbc.Button([html.I(className="fas fa-sign-out-alt me-2"), "Logout"],
+                dbc.Button([html.I(className="fas fa-sign-out-alt me-2"), tr("Logout")],
                            id="account-settings-logout-btn", n_clicks=0,
                            color="danger", className="ms-auto"),
             ]),

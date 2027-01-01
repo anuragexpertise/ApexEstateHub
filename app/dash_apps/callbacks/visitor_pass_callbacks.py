@@ -17,6 +17,7 @@ import dash_bootstrap_components as dbc
 from dash import ALL, Input, Output, State, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
+from app.utils.i18n import tr
 from app.security.audit_context import (
     get_current_linked_id,
     get_current_society_id,
@@ -40,20 +41,20 @@ def _visitor_pass_form(society_id: int, apt_id: int) -> html.Div:
     return dbc.Card([
         dbc.CardHeader([
             html.I(className="fas fa-user-plus me-2", style={"color": "#18794e"}),
-            html.Strong("Register a New Visitor", style={"fontSize": "15px"}),
+            html.Strong(tr("Register a New Visitor"), style={"fontSize": "15px"}),
         ]),
         dbc.CardBody([
             dbc.Row([
                 dbc.Col([
-                    dbc.Label("Visitor Name *", style={"fontSize": "12px", "fontWeight": "600"}),
+                    dbc.Label(tr("Visitor Name *"), style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Input(
                         id="vp-visitor-name", type="text",
-                        placeholder="Full name of the visitor",
+                        placeholder=tr("Full name of the visitor"),
                         style={"fontSize": "13px"},
                     ),
                 ], md=4, xs=12),
                 dbc.Col([
-                    dbc.Label("Mobile", style={"fontSize": "12px", "fontWeight": "600"}),
+                    dbc.Label(tr("Mobile"), style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Input(
                         id="vp-visitor-mobile", type="text",
                         placeholder="+91 99999 99999",
@@ -61,51 +62,51 @@ def _visitor_pass_form(society_id: int, apt_id: int) -> html.Div:
                     ),
                 ], md=3, xs=12),
                 dbc.Col([
-                    dbc.Label("Purpose", style={"fontSize": "12px", "fontWeight": "600"}),
+                    dbc.Label(tr("Purpose"), style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Input(
                         id="vp-visitor-purpose", type="text",
-                        placeholder="e.g. dinner, maintenance, courier",
+                        placeholder=tr("e.g. dinner, maintenance, courier"),
                         style={"fontSize": "13px"},
                     ),
                 ], md=3, xs=12),
             ], className="g-2 mb-3"),
             dbc.Row([
                 dbc.Col([
-                    dbc.Label("Pass validity", style={"fontSize": "12px", "fontWeight": "600"}),
+                    dbc.Label(tr("Pass validity"), style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Select(id="vp-pass-type", value=vf.PASS_ONE_TIME,
                                options=[{"label": v, "value": k} for k, v in vf.PASS_TYPES.items()],
                                style={"fontSize": "13px"}),
                 ], md=8, xs=12),
                 dbc.Col([
-                    dbc.Label("Valid until (period only)", style={"fontSize": "12px", "fontWeight": "600"}),
+                    dbc.Label(tr("Valid until (period only)"), style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Input(id="vp-valid-until", type="date", style={"fontSize": "13px"}),
                 ], md=4, xs=12),
             ], className="mb-2"),
             dbc.Row([
                 dbc.Col([
-                    dbc.Label("Vehicle Number", style={"fontSize": "12px", "fontWeight": "600"}),
+                    dbc.Label(tr("Vehicle Number"), style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Input(
                         id="vp-vehicle-number", type="text",
-                        placeholder="MH 01 AB 1234 (optional)",
+                        placeholder=tr("MH 01 AB 1234 (optional)"),
                         style={"fontSize": "13px"},
                     ),
                 ], md=3, xs=12),
                 dbc.Col([
-                    dbc.Label("Visit Date", style={"fontSize": "12px", "fontWeight": "600"}),
+                    dbc.Label(tr("Visit Date"), style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Input(
                         id="vp-visit-date", type="date",
                         style={"fontSize": "13px"},
                     ),
                 ], md=3, xs=12),
                 dbc.Col([
-                    dbc.Label("Time From", style={"fontSize": "12px", "fontWeight": "600"}),
+                    dbc.Label(tr("Time From"), style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Input(
                         id="vp-time-from", type="time",
                         style={"fontSize": "13px"},
                     ),
                 ], md=3, xs=12),
                 dbc.Col([
-                    dbc.Label("Time To", style={"fontSize": "12px", "fontWeight": "600"}),
+                    dbc.Label(tr("Time To"), style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Input(
                         id="vp-time-to", type="time",
                         style={"fontSize": "13px"},
@@ -115,14 +116,14 @@ def _visitor_pass_form(society_id: int, apt_id: int) -> html.Div:
             dbc.Row([
                 dbc.Col([
                     dbc.Button(
-                        [html.I(className="fas fa-save me-1"), "Create Pass"],
+                        [html.I(className="fas fa-save me-1"), tr("Create Pass")],
                         id="vp-create-btn", color="success", size="sm",
                         className="w-100", style={"borderRadius": "8px", "fontWeight": "600"},
                     ),
                 ], width="auto"),
                 dbc.Col([
                     dbc.Button(
-                        [html.I(className="fas fa-undo me-1"), "Clear"],
+                        [html.I(className="fas fa-undo me-1"), tr("Clear")],
                         id="vp-clear-btn", color="light", size="sm",
                         className="w-100", style={"borderRadius": "8px", "fontWeight": "600"},
                     ),
@@ -139,7 +140,7 @@ def _visitor_pass_list(rows: list[dict], title: str = "Your Visitor Passes") -> 
         return dbc.Card([
             dbc.CardHeader([
                 html.I(className="fas fa-list me-2", style={"color": "#18794e"}),
-                html.Strong(title, style={"fontSize": "15px"}),
+                html.Strong(tr(title), style={"fontSize": "15px"}),
             ]),
             dbc.CardBody([
                 html.P("No passes here. Use the form above to create one.", className="text-muted text-center mb-0",
@@ -148,14 +149,14 @@ def _visitor_pass_list(rows: list[dict], title: str = "Your Visitor Passes") -> 
         ])
 
     header = html.Thead(html.Tr([
-        html.Th("Visitor", style={"fontSize": "12px", "fontWeight": "600"}),
-        html.Th("Mobile", style={"fontSize": "12px", "fontWeight": "600"}),
-        html.Th("Purpose", style={"fontSize": "12px", "fontWeight": "600"}),
-        html.Th("Vehicle", style={"fontSize": "12px", "fontWeight": "600"}),
-        html.Th("Date / Time", style={"fontSize": "12px", "fontWeight": "600"}),
-        html.Th("Status", style={"fontSize": "12px", "fontWeight": "600"}),
-        html.Th("Gate pass", style={"fontSize": "12px", "fontWeight": "600"}),
-        html.Th("Action", style={"fontSize": "12px", "fontWeight": "600"}),
+        html.Th(tr("Visitor"), style={"fontSize": "12px", "fontWeight": "600"}),
+        html.Th(tr("Mobile"), style={"fontSize": "12px", "fontWeight": "600"}),
+        html.Th(tr("Purpose"), style={"fontSize": "12px", "fontWeight": "600"}),
+        html.Th(tr("Vehicle"), style={"fontSize": "12px", "fontWeight": "600"}),
+        html.Th(tr("Date / Time"), style={"fontSize": "12px", "fontWeight": "600"}),
+        html.Th(tr("Status"), style={"fontSize": "12px", "fontWeight": "600"}),
+        html.Th(tr("Gate pass"), style={"fontSize": "12px", "fontWeight": "600"}),
+        html.Th(tr("Action"), style={"fontSize": "12px", "fontWeight": "600"}),
     ]))
 
     status_colors = {
@@ -180,7 +181,7 @@ def _visitor_pass_list(rows: list[dict], title: str = "Your Visitor Passes") -> 
             dt_str = f"{dt_str} · {vf.describe(r)}"
         qr_payload = r.get("qr_payload") or ""
         qr_btn = dbc.Button(
-            [html.I(className="fas fa-qrcode me-1"), "Gate pass"],
+            [html.I(className="fas fa-qrcode me-1"), tr("Gate pass")],
             id={"type": "vp-qr-btn", "visitor_id": vid},
             color="outline-primary", size="sm",
             disabled=not qr_payload,
@@ -192,11 +193,11 @@ def _visitor_pass_list(rows: list[dict], title: str = "Your Visitor Passes") -> 
             html.Td(r.get("purpose") or "—", style={"fontSize": "12px"}),
             html.Td(r.get("vehicle_number") or "—", style={"fontSize": "12px"}),
             html.Td(dt_str, style={"fontSize": "12px"}),
-            html.Td(dbc.Badge(status.title(), color=color, style={"fontSize": "10px"})),
+            html.Td(dbc.Badge(tr(status.title()), color=color, style={"fontSize": "10px"})),
             html.Td(qr_btn if status in ("pending", "approved", "entered") else "—"),
             html.Td(
                 dbc.Button(
-                    [html.I(className="fas fa-trash me-1"), "Stop" if status == "entered" else "Cancel"],
+                    [html.I(className="fas fa-trash me-1"), tr("Stop") if status == "entered" else tr("Cancel")],
                     id={"type": "vp-cancel-btn", "visitor_id": vid},
                     color="danger", size="sm",
                     style={"borderRadius": "6px", "fontSize": "11px"},
@@ -253,10 +254,10 @@ def _tiles(rows: list[dict], active: str | None) -> html.Div:
             html.Button([
                 html.Div([
                     html.I(className=f"fas {icon}", style={"color": color, "marginRight": "8px"}),
-                    html.Span(str(len(_filtered(rows, key))),
-                              style={"fontSize": "18px", "fontWeight": "800", "color": "#15304f"}),
+                    html.Span(str(len(_filtered(rows, key))), className="kpi-num",
+                              style={"fontWeight": "800", "color": "#15304f"}),
                 ]),
-                html.Div(label, style={"fontSize": "11px", "fontWeight": "600", "marginTop": "4px"}),
+                html.Div(tr(label), className="kpi-title", style={"fontWeight": "600", "marginTop": "4px"}),
             ], id={"type": "vp-kpi", "key": key}, n_clicks=0, type="button",
                 **{"aria-pressed": "true" if key == active else "false"},
                 style={"width": "100%", "textAlign": "left", "background": "#fff", "borderRadius": "12px",
@@ -272,7 +273,7 @@ def _tiles(rows: list[dict], active: str | None) -> html.Div:
 
 def _list_area(rows: list[dict], active: str | None):
     if not active:
-        return html.P("Select a card to see its passes.", className="text-muted", style={"fontSize": "13px"})
+        return html.P(tr("Select a card to see its passes."), className="text-muted", style={"fontSize": "13px"})
     return _visitor_pass_list(_filtered(rows, active)[:50], _TILES[active][0])
 
 

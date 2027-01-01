@@ -10,6 +10,8 @@ Layouts:
 import dash_bootstrap_components as dbc
 from dash import dcc, html
 
+from app.utils.i18n import tr
+
 # ── Stage 1: Society selection ────────────────────────────────
 
 def society_select_layout() -> list:
@@ -21,19 +23,19 @@ def society_select_layout() -> list:
                     style={"color": "#667eea", "display": "block", "textAlign": "center"},
                 ),
                 html.H5(
-                    "Select Your Society",
+                    tr("Select Your Society"),
                     style={"textAlign": "center", "fontWeight": "700",
                            "color": "#2c3e50", "marginBottom": "6px"},
                 ),
                 html.P(
-                    "Choose your society to continue",
+                    tr("Choose your society to continue"),
                     style={"textAlign": "center", "color": "#7d8ea3",
                            "fontSize": "13px", "marginBottom": "20px"},
                 ),
 
                  dcc.Dropdown(
                      id="society-dropdown",
-                     placeholder="Search or select society…",
+                     placeholder=tr("Search or select society…"),
                      searchable=True,
                      clearable=False,
                      style={"fontSize": "13px", "marginBottom": "14px"},
@@ -47,13 +49,13 @@ def society_select_layout() -> list:
 
                  dbc.Checkbox(
                     id="remember-society-checkbox",
-                    label="Remember my society",
+                    label=tr("Remember my society"),
                     value=False,
                     style={"fontSize": "12px", "color": "#7d8ea3", "marginBottom": "16px"},
                 ),
 
                 dbc.Button(
-                    [html.I(className="fas fa-arrow-right me-2"), "Continue"],
+                    [html.I(className="fas fa-arrow-right me-2"), tr("Continue")],
                     id="society-select-btn",
                     color="primary",
                     className="w-100",
@@ -65,7 +67,7 @@ def society_select_layout() -> list:
                 html.Div(
                     [
                         html.Button(
-                            [html.I(className="fas fa-crown me-2"), "Master Admin Login"],
+                            [html.I(className="fas fa-crown me-2"), tr("Master Admin Login")],
                             id="toggle-master-btn",
                             n_clicks=0,
                             style={
@@ -84,18 +86,18 @@ def society_select_layout() -> list:
                                     id="master-admin-email",
                                     type="email",
                                     autoComplete="username",
-                                    placeholder="Admin email",
+                                    placeholder=tr("Admin email"),
                                     style={"fontSize": "13px", "marginBottom": "8px"},
                                 ),
                                 dbc.Input(
                                     id="master-admin-password",
                                     type="password",
                                     autoComplete="current-password",
-                                    placeholder="Admin password",
+                                    placeholder=tr("Admin password"),
                                     style={"fontSize": "13px", "marginBottom": "10px"},
                                 ),
                                 dbc.Button(
-                                    [html.I(className="fas fa-sign-in-alt me-2"), "Login as Master Admin"],
+                                    [html.I(className="fas fa-sign-in-alt me-2"), tr("Login as Master Admin")],
                                     id="master-admin-login-btn",
                                     color="danger",
                                     size="sm",
@@ -176,21 +178,21 @@ def _eye_button(button_id: str, label: str) -> html.Button:
 
 def _password_tab(email: str) -> dbc.Tab:
     return dbc.Tab(
-        label="Password",
+        label=tr("Password"),
         tab_id="tab-password",
         children=html.Div(
             [
-                dbc.Label("Email address", html_for="login-email", style=_LABEL),
+                dbc.Label(tr("Email address"), html_for="login-email", style=_LABEL),
                 dbc.Input(
-                    id="login-email", type="email", placeholder="Enter your email", value=email, n_submit=0,
+                    id="login-email", type="email", placeholder=tr("Enter your email"), value=email, n_submit=0,
                     autoComplete="username", inputMode="email",
                     style={"fontSize": "13px", "marginBottom": "10px", "marginTop": "14px"},
                 ),
-                dbc.Label("Password", html_for="login-password", style=_LABEL),
+                dbc.Label(tr("Password"), html_for="login-password", style=_LABEL),
                 html.Div(
                     [
                         dbc.Input(
-                            id="login-password", type="password", placeholder="Enter your password", n_submit=0,
+                            id="login-password", type="password", placeholder=tr("Enter your password"), n_submit=0,
                             autoComplete="current-password",
                             style={"fontSize": "13px", "marginBottom": "6px", "flex": "1"},
                         ),
@@ -200,7 +202,7 @@ def _password_tab(email: str) -> dbc.Tab:
                 ),
                 html.Div(
                     html.A(
-                        "Forgot password?", id="forgot-password-link", href="#", n_clicks=0,
+                        tr("Forgot password?"), id="forgot-password-link", href="#", n_clicks=0,
                         style={"fontSize": "12px", "color": "#667eea"},
                     ),
                     style={"textAlign": "right", "marginBottom": "10px"},
@@ -208,12 +210,12 @@ def _password_tab(email: str) -> dbc.Tab:
                 # Off by default: a shared office PC or a guard-room tablet should not stay trusted unless someone chooses it.
                 dbc.Checkbox(
                     id="remember-device-checkbox",
-                    label="Remember this device (lets you sign in here with a PIN or pattern)",
+                    label=tr("Remember this device (lets you sign in here with a PIN or pattern)"),
                     value=False,
                     style={"fontSize": "12px", "color": "#7d8ea3", "marginBottom": "14px"},
                 ),
                 dbc.Button(
-                    [html.I(className="fas fa-sign-in-alt me-2"), "Login"],
+                    [html.I(className="fas fa-sign-in-alt me-2"), tr("Login")],
                     id="login-btn", color="primary", className="w-100", n_clicks=0,
                     style={"borderRadius": "10px", "fontWeight": "600"},
                 ),
@@ -224,21 +226,21 @@ def _password_tab(email: str) -> dbc.Tab:
 
 def _pin_tab(email: str) -> dbc.Tab:
     return dbc.Tab(
-        label="PIN",
+        label=tr("PIN"),
         tab_id="tab-pin",
         children=html.Div(
             [
-                dbc.Label("Email address", html_for="login-email-pin", style=_LABEL),
+                dbc.Label(tr("Email address"), html_for="login-email-pin", style=_LABEL),
                 dbc.Input(
-                    id="login-email-pin", type="email", placeholder="Enter your email", value=email,
+                    id="login-email-pin", type="email", placeholder=tr("Enter your email"), value=email,
                     autoComplete="username", inputMode="email", n_submit=0,
                     style={"fontSize": "13px", "marginBottom": "10px", "marginTop": "14px"},
                 ),
-                dbc.Label("PIN", html_for="login-pin", style=_LABEL),
+                dbc.Label(tr("PIN"), html_for="login-pin", style=_LABEL),
                 html.Div(
                     [
                         dbc.Input(
-                            id="login-pin", type="password", placeholder="4-6 digit PIN", maxLength=6,
+                            id="login-pin", type="password", placeholder=tr("4-6 digit PIN"), maxLength=6,
                             inputMode="numeric", n_submit=0, autoComplete="off",
                             style={"fontSize": "18px", "letterSpacing": "8px", "textAlign": "center",
                                    "marginBottom": "14px", "flex": "1"},
@@ -248,7 +250,7 @@ def _pin_tab(email: str) -> dbc.Tab:
                     style={"position": "relative"},
                 ),
                 dbc.Button(
-                    [html.I(className="fas fa-sign-in-alt me-2"), "Login with PIN"],
+                    [html.I(className="fas fa-sign-in-alt me-2"), tr("Login with PIN")],
                     id="login-pin-btn", color="success", className="w-100", n_clicks=0,
                     style={"borderRadius": "10px", "fontWeight": "600"},
                 ),
@@ -259,18 +261,18 @@ def _pin_tab(email: str) -> dbc.Tab:
 
 def _pattern_tab(email: str) -> dbc.Tab:
     return dbc.Tab(
-        label="Pattern",
+        label=tr("Pattern"),
         tab_id="tab-pattern",
         children=html.Div(
             [
-                dbc.Label("Email address", html_for="login-email-pattern", style=_LABEL),
+                dbc.Label(tr("Email address"), html_for="login-email-pattern", style=_LABEL),
                 dbc.Input(
-                    id="login-email-pattern", type="email", placeholder="Enter your email", value=email,
+                    id="login-email-pattern", type="email", placeholder=tr("Enter your email"), value=email,
                     autoComplete="username", inputMode="email",
                     style={"fontSize": "13px", "marginBottom": "12px", "marginTop": "14px"},
                 ),
                 html.P(
-                    "Draw your pattern to sign in",
+                    tr("Draw your pattern to sign in"),
                     style={"fontSize": "12px", "color": "#7d8ea3", "textAlign": "center", "marginBottom": "8px"},
                 ),
                 pattern_pad("pattern-grid", "login-pattern", "pattern-clear-btn", "pattern-preview"),
@@ -278,10 +280,10 @@ def _pattern_tab(email: str) -> dbc.Tab:
                 pattern_value_input("login-pattern"),
                 html.Div(
                     [
-                        dbc.Button("Clear", id="pattern-clear-btn", color="secondary", size="sm", outline=True,
+                        dbc.Button(tr("Clear"), id="pattern-clear-btn", color="secondary", size="sm", outline=True,
                                    n_clicks=0, className="me-2"),
                         dbc.Button(
-                            [html.I(className="fas fa-sign-in-alt me-2"), "Login with Pattern"],
+                            [html.I(className="fas fa-sign-in-alt me-2"), tr("Login with Pattern")],
                             id="login-pattern-btn", color="warning", size="sm", n_clicks=0,
                             style={"fontWeight": "600"},
                         ),
@@ -319,7 +321,7 @@ def _login_layout_body(society_name: str = "Society", device: dict | None = None
                             html.I(className="fas fa-arrow-left"),
                             id="back-to-stage1-btn",
                             n_clicks=0,
-                            **{"aria-label": "Back to society selection"},
+                            **{"aria-label": tr("Back to society selection")},
                             style={
                                 "background": "none", "border": "none",
                                 "color": "#667eea", "cursor": "pointer",
@@ -348,27 +350,27 @@ def _login_layout_body(society_name: str = "Society", device: dict | None = None
 def forgot_password_modal() -> dbc.Modal:
     return dbc.Modal(
         [
-            dbc.ModalHeader(dbc.ModalTitle("Reset Password"), close_button=True),
+            dbc.ModalHeader(dbc.ModalTitle(tr("Reset Password")), close_button=True),
             dbc.ModalBody(
                 [
-                    html.P("Enter your email and we'll send instructions if an account exists.",
+                    html.P(tr("Enter your email and we'll send instructions if an account exists."),
                            style={"fontSize": "13px", "color": "#7d8ea3"}),
-                    dbc.Label("Email address", html_for="reset-email-input",
+                    dbc.Label(tr("Email address"), html_for="reset-email-input",
                               style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Input(
                         id="reset-email-input",
                         type="email",
                         autoComplete="username",
-                        placeholder="Your email address",
+                        placeholder=tr("Your email address"),
                         style={"fontSize": "13px"},
                     ),
                 ]
             ),
             dbc.ModalFooter(
                 [
-                    dbc.Button("Cancel", id="close-forgot-modal",
+                    dbc.Button(tr("Cancel"), id="close-forgot-modal",
                                color="secondary", outline=True, n_clicks=0),
-                    dbc.Button("Send Reset Token", id="send-reset-btn",
+                    dbc.Button(tr("Send Reset Token"), id="send-reset-btn",
                                color="primary", n_clicks=0),
                 ]
             ),
@@ -387,7 +389,7 @@ def grievance_footer(contact: dict | None):
     reach = " · ".join(x for x in (contact.get("email"), contact.get("phone")) if x)
     return html.Div(
         [html.I(className="fas fa-user-shield me-2"),
-         html.Span(["Privacy questions or complaints: ", html.Strong(contact["name"]), f" ({reach})"])],
+         html.Span([tr("Privacy questions or complaints: "), html.Strong(contact["name"]), f" ({reach})"])],
         id="login-grievance-contact",
         style={"fontSize": "11px", "color": "#6c757d", "textAlign": "center", "marginTop": "12px"},
     )
@@ -406,30 +408,30 @@ def login_layout(society_name: str = "Society", grievance: dict | None = None, d
 def reset_password_modal() -> dbc.Modal:
     return dbc.Modal(
         [
-            dbc.ModalHeader(dbc.ModalTitle("Enter New Password"), close_button=True),
+            dbc.ModalHeader(dbc.ModalTitle(tr("Enter New Password")), close_button=True),
             dbc.ModalBody(
                 [
-                    dbc.Label("Reset token", html_for="reset-token-input",
+                    dbc.Label(tr("Reset token"), html_for="reset-token-input",
                               style={"fontSize": "12px", "fontWeight": "600"}),
-                    dbc.Input(id="reset-token-input", placeholder="Token from your email", autoComplete="one-time-code",
+                    dbc.Input(id="reset-token-input", placeholder=tr("Token from your email"), autoComplete="one-time-code",
                               style={"fontSize": "13px", "marginBottom": "10px"}),
-                    dbc.Label("New password", html_for="new-password-input",
+                    dbc.Label(tr("New password"), html_for="new-password-input",
                               style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Input(id="new-password-input", type="password", autoComplete="new-password",
-                              placeholder="At least 8 characters",
+                              placeholder=tr("At least 8 characters"),
                               style={"fontSize": "13px", "marginBottom": "10px"}),
-                    dbc.Label("Confirm new password", html_for="confirm-password-input",
+                    dbc.Label(tr("Confirm new password"), html_for="confirm-password-input",
                               style={"fontSize": "12px", "fontWeight": "600"}),
                     dbc.Input(id="confirm-password-input", type="password", autoComplete="new-password",
-                              placeholder="Repeat the new password",
+                              placeholder=tr("Repeat the new password"),
                               style={"fontSize": "13px"}),
                 ]
             ),
             dbc.ModalFooter(
                 [
-                    dbc.Button("Cancel", id="close-reset-modal",
+                    dbc.Button(tr("Cancel"), id="close-reset-modal",
                                color="secondary", outline=True, n_clicks=0),
-                    dbc.Button("Reset Password", id="confirm-reset-btn",
+                    dbc.Button(tr("Reset Password"), id="confirm-reset-btn",
                                color="success", n_clicks=0),
                 ]
             ),

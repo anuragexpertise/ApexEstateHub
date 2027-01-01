@@ -21,7 +21,7 @@ the key itself.
 
 from __future__ import annotations
 
-from flask import request
+from flask import has_request_context, request
 
 LANGUAGES = {
     "en": "English",
@@ -37,6 +37,8 @@ QUERY_PARAM = "lang"
 # ═════════════════════════════════════════════════════════════════════════════════
 # Each entry: {key: {"en": "...", "hi": "..."}}
 STRINGS: dict[str, dict[str, str]] = {
+    "a11y.button": {"en": "Text size", "hi": "अक्षर आकार"},
+    "help.button": {"en": "Help with terms", "hi": "शब्दों का अर्थ"},
     # ── App / brand ──
     "app.name": {"en": "EstateHub", "hi": "एस्टेटहब"},
     "app.tagline": {"en": "Society Management Platform", "hi": "सोसाइटी प्रबंधन मंच"},
@@ -268,11 +270,11 @@ STRINGS: dict[str, dict[str, str]] = {
 
     # ── Gate pass evaluation / QR scanner ──
     "page.gate_pass_eval.title": {"en": "Gate Pass Evaluation", "hi": "गेट पास मूल्यांकन"},
-    "page.gate_pass_eval.subtitle": {"en": "Tap Entry IN or Exit OUT, then show the QR code to the camera", "hi": "Entry IN या Exit OUT टैप करें, फिर कैमरे के लिए QR कोड दिखाएं"},
+    "page.gate_pass_eval.subtitle": {"en": "Tap Entry IN or Exit OUT, then show the QR code to the camera", "hi": "अंदर (IN) या बाहर (OUT) दबाएं, फिर कैमरे के लिए QR कोड दिखाएं"},
     "qr.scanner": {"en": "QR Scanner", "hi": "क्यूआर स्कैनर"},
     "qr.live": {"en": "LIVE", "hi": "लाइव"},
-    "qr.entry_in": {"en": "Entry IN", "hi": "प्रविष्टि इन"},
-    "qr.exit_out": {"en": "Exit OUT", "hi": "निर्गत आउट"},
+    "qr.entry_in": {"en": "Entry IN", "hi": "अंदर (IN)"},
+    "qr.exit_out": {"en": "Exit OUT", "hi": "बाहर (OUT)"},
     "qr.scan_nfc": {"en": "Scan NFC (Patrol)", "hi": "NFC स्कैन करें (पैट्रोल)"},
     "qr.stop": {"en": "Stop", "hi": "रोकें"},
     "qr.flip": {"en": "Flip", "hi": "फ्लिप"},
@@ -529,3 +531,115 @@ def detect_language() -> str:
 def language_name(lang: str) -> str:
     """Human-readable name for a language code."""
     return LANGUAGES.get(lang, lang)
+
+
+# ── Phrase table: English source text -> Hindi, for layouts that write their text inline ─────────
+PHRASES_HI: dict[str, str] = {
+    'Select Your Society': 'अपनी सोसाइटी चुनें',
+    'Choose your society to continue': 'जारी रखने के लिए अपनी सोसाइटी चुनें',
+    'Search or select society…': 'सोसाइटी खोजें या चुनें…',
+    'Remember my society': 'मेरी सोसाइटी याद रखें',
+    'Continue': 'जारी रखें',
+    'Master Admin Login': 'मास्टर एडमिन लॉगिन',
+    'Admin email': 'एडमिन ईमेल',
+    'Admin password': 'एडमिन पासवर्ड',
+    'Login as Master Admin': 'मास्टर एडमिन के रूप में लॉगिन करें',
+    'Back to society selection': 'सोसाइटी चयन पर वापस जाएं',
+    'Email address': 'ईमेल पता',
+    'Password': 'पासवर्ड',
+    'PIN': 'पिन',
+    'Pattern': 'पैटर्न',
+    'Enter your email': 'अपना ईमेल लिखें',
+    'Enter your password': 'अपना पासवर्ड लिखें',
+    'Show password': 'पासवर्ड दिखाएं',
+    'Show PIN': 'पिन दिखाएं',
+    'Forgot password?': 'पासवर्ड भूल गए?',
+    'Login': 'लॉगिन करें',
+    'Login with PIN': 'पिन से लॉगिन करें',
+    'Login with Pattern': 'पैटर्न से लॉगिन करें',
+    '4-6 digit PIN': '4 से 6 अंकों का पिन',
+    'Remember this device (lets you sign in here with a PIN or pattern)': 'यह डिवाइस याद रखें (फिर यहां पिन या पैटर्न से साइन इन कर सकेंगे)',
+    'Draw your pattern to sign in': 'साइन इन करने के लिए अपना पैटर्न बनाएं',
+    'No pattern drawn': 'अभी कोई पैटर्न नहीं',
+    'Clear': 'साफ़ करें',
+    'Privacy questions or complaints: ': 'निजता से जुड़े सवाल या शिकायत: ',
+    'Reset Password': 'पासवर्ड रीसेट करें',
+    "Enter your email and we'll send instructions if an account exists.": 'अपना ईमेल लिखें। खाता होने पर हम निर्देश भेजेंगे।',
+    'Your email address': 'आपका ईमेल पता',
+    'Cancel': 'रद्द करें',
+    'Send Reset Token': 'रीसेट कोड भेजें',
+    'Enter New Password': 'नया पासवर्ड डालें',
+    'Reset token': 'रीसेट कोड',
+    'Token from your email': 'ईमेल में आया कोड',
+    'New password': 'नया पासवर्ड',
+    'At least 8 characters': 'कम से कम 8 अक्षर',
+    'Confirm new password': 'नया पासवर्ड दोबारा लिखें',
+    'Repeat the new password': 'नया पासवर्ड दोबारा लिखें',
+    'Home': 'होम',
+    'Dashboard': 'डैशबोर्ड',
+    'Members': 'सदस्य',
+    'Owner Dashboard': 'मालिक डैशबोर्ड',
+    'My Account': 'मेरा खाता',
+    'click any card to view details': 'विवरण के लिए कार्ड दबाएं',
+    'Click any KPI card above to explore →': 'विवरण के लिए ऊपर कोई कार्ड दबाएं →',
+    'Visitor Pass': 'आगंतुक पास',
+    'Owner Visitor Pass': 'आगंतुक पास',
+    'Pre-register guests and generate gate-entry QR passes': 'मेहमान पहले से दर्ज करें और गेट के लिए QR पास बनाएं',
+    'Register a New Visitor': 'नया आगंतुक दर्ज करें',
+    'Visitor Name *': 'आगंतुक का नाम *',
+    'Full name of the visitor': 'आगंतुक का पूरा नाम',
+    'Mobile': 'मोबाइल',
+    'Purpose': 'आने का कारण',
+    'e.g. dinner, maintenance, courier': 'जैसे भोजन, मरम्मत, कूरियर',
+    'Pass validity': 'पास कब तक चलेगा',
+    'One-time (one entry and exit)': 'एक बार (एक प्रवेश और निकास)',
+    'Day pass (re-entry on the visit date)': 'दिन का पास (उसी दिन दोबारा प्रवेश)',
+    'Period pass (re-entry between two dates)': 'अवधि पास (दो तारीखों के बीच दोबारा प्रवेश)',
+    'Valid until (period only)': 'कब तक मान्य (केवल अवधि पास)',
+    'Vehicle Number': 'वाहन नंबर',
+    'MH 01 AB 1234 (optional)': 'UP 16 AB 1234 (वैकल्पिक)',
+    'Visit Date': 'आने की तारीख',
+    'Time From': 'समय से',
+    'Time To': 'समय तक',
+    'Create Pass': 'पास बनाएं',
+    'Today’s visitors': 'आज के आगंतुक',
+    'Upcoming': 'आने वाले',
+    'Inside now': 'अभी अंदर',
+    'All passes': 'सभी पास',
+    'Select a card to see its passes.': 'पास देखने के लिए कार्ड दबाएं।',
+    'Visitor': 'आगंतुक',
+    'Vehicle': 'वाहन',
+    'Date / Time': 'तारीख / समय',
+    'Status': 'स्थिति',
+    'Gate pass': 'गेट पास',
+    'Action': 'कार्रवाई',
+    'Stop': 'रोकें',
+    'Pending': 'लंबित',
+    'Approved': 'स्वीकृत',
+    'Denied': 'अस्वीकृत',
+    'Entered': 'अंदर',
+    'Exited': 'बाहर गए',
+    'Account Settings': 'खाता सेटिंग्स',
+    'Current password': 'मौजूदा पासवर्ड',
+    'Update password': 'पासवर्ड बदलें',
+    'At least 8 characters. Changing it removes your PIN and pattern and untrusts all devices.': 'कम से कम 8 अक्षर। पासवर्ड बदलने पर पिन, पैटर्न और याद रखे गए डिवाइस हट जाते हैं।',
+    'Remove PIN and pattern, and untrust all devices': 'पिन और पैटर्न हटाएं, सभी डिवाइस भूलें',
+    'Privacy & data rights': 'निजता और डेटा अधिकार',
+    'Logout': 'लॉगआउट',
+    'Set your new password': 'अपना नया पासवर्ड बनाएं',
+    'Temporary password you were given': 'आपको दिया गया अस्थायी पासवर्ड',
+    'Plain-language guide': 'आसान भाषा में शब्द',
+}
+
+
+def current_language() -> str:
+    """The request's language; English outside a request (jobs, tests)."""
+    return detect_language() if has_request_context() else DEFAULT_LANG
+
+
+def tr(text: str, lang: str | None = None) -> str:
+    """Hindi for ``text`` when Hindi is selected; otherwise, or if untranslated, ``text`` itself."""
+    return PHRASES_HI.get(text, text) if (lang or current_language()) == "hi" else text
+
+PHRASES_HI.setdefault('No scans yet', STRINGS['qr.no_scans_yet']['hi'])
+PHRASES_HI.setdefault('Pass Eval', STRINGS['tab.pass_evaluation']['hi'])

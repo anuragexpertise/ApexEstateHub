@@ -25,6 +25,7 @@ from app.security.audit_context import (
 from app.security.guards import require_session
 from app.security.pii_masking import mask_mobile
 from app.utils import now_ist
+from app.utils.i18n import DEFAULT_LANG, t, tr
 from app.utils.ux_toasts import error_toast
 
 
@@ -1314,7 +1315,7 @@ def register_qr_callbacks(app):
     def render_scans(log):
         if not log:
             return dbc.ListGroupItem(
-                "No scans yet",
+                tr("No scans yet"),
                 className="text-muted text-center",
                 style={"fontSize": "11px", "padding": "10px"},
             )

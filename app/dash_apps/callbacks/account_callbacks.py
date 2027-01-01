@@ -31,6 +31,7 @@ from app.security.audit_context import (
     get_current_user_id,
 )
 from app.security.guards import require_session
+from app.utils.i18n import tr
 
 
 def register_account_callbacks(app):
@@ -51,6 +52,9 @@ def register_account_callbacks(app):
         Output("qs-pattern-input", "value", allow_duplicate=True),
         Output("qs-pattern-confirm", "value", allow_duplicate=True),
         Output("qs-pattern-preview", "children", allow_duplicate=True),
+        Output("account-settings-modal", "className", allow_duplicate=True),
+        Output("account-settings-title", "children", allow_duplicate=True),
+        Output("current-password-label", "children", allow_duplicate=True),
         Input("account-settings-btn", "n_clicks"),
         Input("close-account-settings-modal", "n_clicks"),
         State("account-settings-modal", "is_open"),
@@ -65,7 +69,8 @@ def register_account_callbacks(app):
         # Normal (voluntary) open/close: always dismissible. The forced
         # first-login mode is set only by prompt_first_login_password_change.
         return ((not is_open), "", "", "", True, True, {},
-                "acct-tab-password", "", "", "", "", "Draw a pattern")
+                "acct-tab-password", "", "", "", "", "Draw a pattern",
+                "", tr("Account Settings"), tr("Current password"))
 
     # ── 2. Submit the change ────────────────────────────────────────
     @app.callback(
@@ -104,6 +109,8 @@ def register_account_callbacks(app):
         # Releases the Setup Wizard gate — only when this change was the
         # compulsory one, so a voluntary change mid-wizard never rebuilds it.
         gate = time.time() if (ok and was_forced) else no_update
+        if ok and was_forced:
+            msg += " You can add a PIN or pattern later from Account Settings."
         return (not ok), {"type": "success" if ok else "error", "message": msg}, gate
 
     # ── 3. First-login prompt (A4) — compulsory ─────────────────────
@@ -120,6 +127,9 @@ def register_account_callbacks(app):
         Output("account-settings-modal", "keyboard", allow_duplicate=True),
         Output("close-account-settings-modal", "style", allow_duplicate=True),
         Output("account-settings-tabs", "active_tab", allow_duplicate=True),
+        Output("account-settings-modal", "className", allow_duplicate=True),
+        Output("account-settings-title", "children", allow_duplicate=True),
+        Output("current-password-label", "children", allow_duplicate=True),
         Input("auth-store", "data"),
         prevent_initial_call=True,
     )
@@ -136,6 +146,7 @@ def register_account_callbacks(app):
             {"type": "info", "message": "Please change the temporary password you were given before continuing."},
             "static", False, {"display": "none"},
             "acct-tab-password",
+            "first-login", tr("Set your new password"), tr("Temporary password you were given"),
         )
 
     # ── 4. Quick sign-in: set a PIN / set a pattern / remove both ───

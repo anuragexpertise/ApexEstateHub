@@ -20,6 +20,8 @@ from dash import dcc, html
 from app.dash_apps.pages.card_catalogue import DEFAULT_LAYOUTS
 from app.utils import today_ist
 from app.utils.i18n import (
+    current_language,
+    tr,
     DEFAULT_LANG,
     detect_language,
     kpi_group,
@@ -27,6 +29,25 @@ from app.utils.i18n import (
     qr_i18n,
     t,
 )
+
+
+def _gate_outage_card(lang: str = DEFAULT_LANG) -> html.Details:
+    """What the guard does when a pass cannot be checked. Plain HTML, so it stays readable once the page has loaded."""
+    hi = lang == "hi"
+    steps = [
+        ("Call the resident and get a yes before letting a visitor in.", "आगंतुक को अंदर आने देने से पहले निवासी को फ़ोन करके हां लें।"),
+        ("Write the visitor, flat, vehicle and time in the paper register.", "आगंतुक, फ्लैट, वाहन और समय काग़ज़ के रजिस्टर में लिखें।"),
+        ("Do not collect Aadhaar or other ID numbers.", "आधार या कोई और पहचान संख्या न लिखें।"),
+        ("In an emergency, let ambulance, fire and police through first and write it down after.", "आपात स्थिति में एम्बुलेंस, दमकल और पुलिस को पहले जाने दें, बाद में लिखें।"),
+        ("When the connection returns, give the filled sheets to the secretary.", "इंटरनेट लौटने पर भरे हुए पन्ने सचिव को दें।"),
+    ]
+    return html.Details([
+        html.Summary([html.I(className="fas fa-plug me-2"),
+                      "इंटरनेट बंद है? काग़ज़ का रजिस्टर इस्तेमाल करें" if hi else "No internet? Use the paper register"]),
+        html.Ol([html.Li(h if hi else e) for e, h in steps]),
+        html.A("रजिस्टर का पन्ना छापें" if hi else "Print register sheets",
+               href="/static/gate_register.html", target="_blank", rel="noopener"),
+    ], className="gate-outage alert alert-warning")
 
 
 def _manual_qr_card(scope: str, **kwargs):
@@ -82,15 +103,15 @@ def _kpi(card_id: str, icon: str, color: str, label: str, subtitle: str = "",
                     html.I(className=f"fas {icon}", style={
                         "color": color, "fontSize": "15px", "marginRight": "8px",
                     }),
-                    html.Div(value, id={"type": "kpi-value", "card_id": card_id}, style={
-                        "fontSize": "18px", "fontWeight": "800", "color": "#15304f", "lineHeight": "1",
+                    html.Div(value, id={"type": "kpi-value", "card_id": card_id}, className="kpi-num", style={
+                        "fontWeight": "800", "color": "#15304f", "lineHeight": "1",
                     }),
                 ], style={"display": "flex", "alignItems": "center", "marginBottom": "4px"}),
-                html.Div(label, style={
-                    "fontSize": "9px", "fontWeight": "600", "color": "#000000",
+                html.Div(label, className="kpi-title", style={
+                    "fontWeight": "600", "color": "#000000",
                     "marginTop": "3px", "textTransform": "uppercase", "letterSpacing": "0.3px",
                 }),
-                html.Div(subtitle, style={"fontSize": "8px", "color": "#000000", "marginTop": "2px"})
+                html.Div(subtitle, className="kpi-sub", style={"color": "#334155", "marginTop": "2px"})
                     if subtitle else None,
                 html.Div(
                     html.I(className="fas fa-arrow-right", style={"fontSize": "7px", "color": color}),
@@ -122,6 +143,7 @@ def _is_white(color: str) -> bool:
 
 
 def _page_title(icon: str, color: str, title: str, sub: str = "") -> html.Div:
+    title, sub = tr(title), tr(sub)
     white = _is_white(color)   # the Staff theme: a white badge needs a dark glyph and an edge to be visible
     return html.Div([
         html.Div(
@@ -142,6 +164,7 @@ def _page_title(icon: str, color: str, title: str, sub: str = "") -> html.Div:
 
 
 def _sec_hdr(title: str, sub: str = "", icon: str = "fa-layer-group") -> html.Div:
+    title, sub = tr(title), tr(sub)
     return html.Div([
         html.I(className=f"fas {icon} me-2", style={"color": "#7d8ea3", "fontSize": "13px"}),
         html.Span(title, style={"fontWeight": "700", "fontSize": "14px", "color": "#15304f"}),
@@ -268,7 +291,7 @@ def _drill_panel() -> html.Div:
                     children=html.Div([
                         html.I(className="fas fa-hand-pointer fa-2x mb-3",
                                style={"color": "rgba(29,116,216,0.18)"}),
-                        html.P("Click any KPI card above to explore →",
+                        html.P(tr("Click any KPI card above to explore →"),
                                className="text-muted", style={"fontSize": "13px"}),
                     ], className="text-center", style={"padding": "6px 2px"}),
                 ),
@@ -1687,8 +1710,9 @@ def _attendance_tab(color: str, sid) -> html.Div:
 # SECURITY PORTAL
 # ════════════════════════════════════════════════════════════════════════════
 
-def security_portal_page(active_tab: str = "pass_evaluation", sid=None, lang=DEFAULT_LANG) -> html.Div:
+def security_portal_page(active_tab: str = "pass_evaluation", sid=None, lang: str | None = None) -> html.Div:
     c = _C["security"]
+    lang = lang or current_language()
 
     if active_tab == "pass_evaluation":
         return _evaluate_pass_page(sid=sid, lang=lang)
@@ -1788,7 +1812,8 @@ def security_portal_page(active_tab: str = "pass_evaluation", sid=None, lang=DEF
 # GATE PASS EVALUATION PAGE  (security portal, unchanged structure)
 # ════════════════════════════════════════════════════════════════════════════
 
-def _evaluate_pass_page(sid=None, lang=DEFAULT_LANG) -> html.Div:
+def _evaluate_pass_page(sid=None, lang: str | None = None) -> html.Div:
+    lang = lang or current_language()
     return html.Div([
         html.Script(
             f"window.QR_I18N = {json.dumps(qr_i18n(lang), ensure_ascii=False)};",
@@ -1917,6 +1942,7 @@ def _evaluate_pass_page(sid=None, lang=DEFAULT_LANG) -> html.Div:
         # (scope="vendor_concern_lookup") via the single pattern-matched
         # validate_manual_qr_scoped callback. scope="pass_evaluation" here
         # keeps ids distinct from that instance and any others.
+        _gate_outage_card(lang),
         _manual_qr_card("pass_evaluation",
                         subtitle=t("qr.manual_subtitle", lang),
                         lang=lang),
