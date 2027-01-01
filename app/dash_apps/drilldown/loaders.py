@@ -2538,7 +2538,7 @@ def load_list(
             if p_state == "pending":
                 where.append(
                     "EXISTS (SELECT 1 FROM alert_events pe WHERE pe.channel_id=ac.id "
-                    "AND pe.state='pending' AND (pe.expires_at IS NULL OR pe.expires_at > NOW()))"
+                    "AND pe.state IN ('pending','calling') AND (pe.expires_at IS NULL OR pe.expires_at > NOW()))"
                 )
                 if p_ctype:
                     where.append("ac.channel_type = %s")
@@ -2555,7 +2555,7 @@ def load_list(
                 "  COALESCE(apt.owner_name,'') AS owner_name, "
                 "  COALESCE(apt.mobile,'') AS owner_mobile, "
                 "  (SELECT COUNT(*) FROM alert_subscriptions sub WHERE sub.channel_id=ac.id) AS subscriber_count, "
-                "  (SELECT COUNT(*) FROM alert_events pe2 WHERE pe2.channel_id=ac.id AND pe2.state='pending' "
+                "  (SELECT COUNT(*) FROM alert_events pe2 WHERE pe2.channel_id=ac.id AND pe2.state IN ('pending','calling') "
                 "     AND (pe2.expires_at IS NULL OR pe2.expires_at > NOW())) AS pending_count "
                 "FROM alert_channels ac "
                 "LEFT JOIN apartments apt ON apt.id = ac.apartment_id "
@@ -3069,7 +3069,7 @@ def load_profile(entity_singular: str, pk, society_id=None, user_id=None) -> dic
                 "  COALESCE(apt.owner_name,'') AS owner_name, "
                 "  COALESCE(apt.mobile,'') AS owner_mobile, "
                 "  (SELECT COUNT(*) FROM alert_subscriptions sub WHERE sub.channel_id=ac.id) AS subscriber_count, "
-                "  (SELECT COUNT(*) FROM alert_events pe WHERE pe.channel_id=ac.id AND pe.state='pending' "
+                "  (SELECT COUNT(*) FROM alert_events pe WHERE pe.channel_id=ac.id AND pe.state IN ('pending','calling') "
                 "     AND (pe.expires_at IS NULL OR pe.expires_at > NOW())) AS pending_count, "
                 "  (CASE WHEN sub_me.id IS NOT NULL THEN TRUE ELSE FALSE END) AS is_subscribed "
                 "FROM alert_channels ac "
@@ -3082,10 +3082,9 @@ def load_profile(entity_singular: str, pk, society_id=None, user_id=None) -> dic
             if profile and pk:
                 subscribers = db._execute(
                     "SELECT sub.*, COALESCE(apt.flat_number,'') AS flat_number, "
-                    "  COALESCE(owner_u.name,'') AS owner_name "
+                    "  COALESCE(apt.owner_name,'') AS owner_name "
                     "FROM alert_subscriptions sub "
                     "LEFT JOIN apartments apt ON apt.id = sub.apartment_id "
-                    "LEFT JOIN users owner_u ON owner_u.linked_id = apt.id AND owner_u.role='apartment' "
                     "WHERE sub.channel_id=%s "
                     "ORDER BY apt.flat_number",
                     (pk,), fetch_all=True,
@@ -3099,7 +3098,6 @@ def load_profile(entity_singular: str, pk, society_id=None, user_id=None) -> dic
                     "ORDER BY ae.triggered_at DESC LIMIT 20",
                     (pk, society_id), fetch_all=True,
                 ) or []
-                profile["_alert_events"] = alert_events
                 profile["_alert_events"] = alert_events
             return profile
 
@@ -3370,18 +3368,19 @@ def delete_entity(entity_plural: str, pk, society_id=None, reason: str | None = 
             )
             return True, "Payment cancelled (if it was still pending)"
 
-        if entity_plural == "assets":
-            # Hard-delete only if not yet disposed and has no linked transactions
-            trx_count = db._execute(
-                "SELECT COUNT(*) AS n FROM transactions WHERE source_table='expenses' AND entity_id=%s",
-                (pk,), fetch_one=True
+        if entity_plural in ("assets", "active_assets"):
+            # Only an asset with nothing in the books may be removed. A purchase posts its ledger lines under
+            # source_table='assets' (fn_buy_asset); a posted asset leaves the register by Sell / Dispose.
+            row = db._execute(
+                "DELETE FROM assets a WHERE a.id=%s AND a.society_id=%s AND a.disposed=FALSE "
+                "AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.society_id=a.society_id "
+                "AND t.source_table='assets' AND t.source_id=a.id) "
+                "AND NOT EXISTS (SELECT 1 FROM expenses e WHERE e.society_id=a.society_id "
+                "AND e.role='assets' AND e.entity_id=a.id) RETURNING a.id",
+                (pk, society_id), fetch_one=True,
             )
-            if (trx_count or {}).get("n", 0) > 0:
-                return False, "Cannot delete asset with existing transactions"
-            db._execute(
-                "DELETE FROM assets WHERE id=%s AND society_id=%s AND disposed=FALSE",
-                (pk, society_id),
-            )
+            if not row:
+                return False, "This asset is in the books (or already disposed), so it cannot be deleted. Use Sell / Dispose."
             return True, "Asset deleted"
 
         if entity_plural == "cashbook":

@@ -344,6 +344,8 @@ KPI_TITLES: dict[str, dict[str, str]] = {
     "Alert Channels": {"en": "Alert Channels", "hi": "अलर्ट चैनल"},
     "Active Channels": {"en": "Active Channels", "hi": "सक्रिय चैनल"},
     "Pending Gate Approvals": {"en": "Pending Gate Approvals", "hi": "लंबित गेट अनुमोदन"},
+    "Pending Channel Alerts": {"en": "Pending Channel Alerts", "hi": "लंबित चैनल अलर्ट"},
+    "Disposed Assets": {"en": "Disposed Assets", "hi": "निपटाई गई संपत्तियाँ"},
     "Overdue Dues": {"en": "Overdue Dues", "hi": "बकाया देय"},
     "Advance Credits": {"en": "Advance Credits", "hi": "अग्रिम क्रेडिट"},
     "To Do Tasks": {"en": "To Do Tasks", "hi": "कार्य सूची"},

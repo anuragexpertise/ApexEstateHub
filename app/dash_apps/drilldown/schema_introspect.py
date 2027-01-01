@@ -211,6 +211,10 @@ _FK_LABEL_OVERRIDES = {
 _LIST_ONLY_DROPS: dict[str, set] = {
     # (the NOC list is handled upstream: its loader selects revoked_at and revoked_by is hidden, task 1.11)
     "security": {"ptl_penalty"},
+    # fn_asset_list returns none of these; accumulated_depreciation is never written (block-of-assets method).
+    "active_assets": {"acc_id", "installation_date", "last_depreciation_date", "accumulated_depreciation"},
+    "assets": {"acc_id", "installation_date", "last_depreciation_date", "accumulated_depreciation",
+               "sale_acc_id", "disposed_by", "itc_claimed", "gst_disposal_liability", "disposed"},
 }
 
 # Computed / joined fields appended to profile/list from load_profile / load_list.
@@ -244,7 +248,6 @@ _COMPUTED_FIELDS: dict[str, list[dict]] = {
         {"label": "Days Overdue",     "field": "days_overdue", "icon": "fa-clock"},
     ],
     "assets": [
-        {"label": "Book Value",       "field": "book_value",   "icon": "fa-coins"},
         {"label": "Account",          "field": "account_name", "icon": "fa-book"},
     ],
     "gate_logs": [
@@ -927,6 +930,8 @@ def build_entity_meta() -> dict:
         _drop = _LIST_ONLY_DROPS.get(ekey)
         if _drop:
             list_columns = [c for c in list_columns if c.get("field") not in _drop]
+        if ekey in ("assets", "active_assets"):
+            list_columns.append({"name": "Asset Account", "field": "parent_account_name", "sortable": True})
         _seen_fields: set = set()
         list_columns = [c for c in list_columns if not (c.get("field") in _seen_fields or _seen_fields.add(c.get("field")))]
 

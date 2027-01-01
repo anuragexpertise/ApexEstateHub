@@ -521,6 +521,10 @@ PROFILE_ACTIONS: dict[str, list[dict]] = {
 # Only fields that are MORE restrictive than the rest of their entity's row
 # need an entry here. Everything else inherits from the portal permission matrix.
 FIELD_VISIBILITY: dict[str, dict[str, set[str]]] = {
+    "channels": {
+        "owner_name":   {"admin", "master", "security"},
+        "owner_mobile": {"admin", "master", "security"},
+    },
     "security": {
         "salary_per_shift": {"admin", "master"},
         "salary_due":       {"admin", "master"},

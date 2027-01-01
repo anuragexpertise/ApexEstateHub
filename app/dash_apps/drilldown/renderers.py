@@ -129,6 +129,7 @@ _PORTAL_PERMS: dict[tuple[str, str], set[str]] = {
     # Channels: admin creates; subscribe/trigger/approve-deny go through
     # profile actions with server-side guards (alert_service.py).
     ("admin", "channels"):     {"view", "new"},
+    ("admin", "visitors"):     {"view"},
     ("admin", "tds_rates"):    {"view"},
     # Team logins + committee seats: create/edit through team_service / committee_service. Never deleted from a
     # list: a login is disabled (active=false) and a seat is ended with a reason, so history stays intact.

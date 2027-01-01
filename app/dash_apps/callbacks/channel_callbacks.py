@@ -26,6 +26,13 @@ from app.utils.ux_toasts import error_toast
 logger = logging.getLogger(__name__)
 
 
+def _mask_contacts(subscribers: list, role: str) -> list:
+    """Residents see who subscribes (flat, name, status), not each other's phone or email."""
+    if role in ("admin", "master", "security"):
+        return subscribers
+    return [{**s, "phone": "—", "email": "—"} for s in subscribers]
+
+
 def render_channels_page(society_id: int, auth: dict) -> html.Div:
     """
     Re-render the owner channels page after an approve/deny action.
@@ -94,7 +101,7 @@ def register_channel_callbacks(app):
             from app.services.alert_service import get_channel_subscribers
             result = get_channel_subscribers(channel_id=channel_id, society_id=society_id)
             channel_name = result.get("channel_name", "Channel")
-            subscribers = result.get("subscribers", [])
+            subscribers = _mask_contacts(result.get("subscribers", []), role)
             return True, render_channel_subscriber_profiles(channel_name, subscribers)
         except Exception as e:  # noqa: BLE001
             logger.error(f"open_subscribers_modal error: {e}")
@@ -267,7 +274,7 @@ def register_channel_callbacks(app):
             from app.services.alert_service import get_channel_subscribers
             result = get_channel_subscribers(channel_id=channel_id, society_id=society_id)
             channel_name = result.get("channel_name", "Channel")
-            subscribers = result.get("subscribers", [])
+            subscribers = _mask_contacts(result.get("subscribers", []), role)
             return True, render_channel_subscriber_profiles(channel_name, subscribers)
         except Exception as e:  # noqa: BLE001
             logger.error(f"open_subscribers_from_alert error: {e}")

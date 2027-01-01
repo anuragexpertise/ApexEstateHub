@@ -854,11 +854,17 @@ def get_channel_subscribers_with_profile(channel_id: int):
         rows = db._execute("""
             SELECT sub.id as subscription_id,
                    a.id as apartment_id, a.flat_number, a.block,
-                   a.id as user_id, a.owner_name as owner_name, a.mobile, u.email,
+                   a.id as user_id, a.owner_name as owner_name, a.mobile as phone, u.email,
                    COALESCE(ae.state, 'pending') as arrival_status
               FROM alert_subscriptions sub
               JOIN apartments a ON a.id = sub.apartment_id
-              LEFT JOIN users u ON u.linked_id = a.id AND u.role = 'apartment'
+              LEFT JOIN users u ON u.id = (
+                  SELECT id FROM users
+                   WHERE linked_id = a.id AND role = 'apartment' AND society_id = a.society_id
+                     AND COALESCE(user_type, 'owner') <> 'visitor'
+                   ORDER BY (COALESCE(user_type, 'owner') = 'owner') DESC, id
+                   LIMIT 1
+              )
               LEFT JOIN alert_events ae ON ae.id = (
                   SELECT id FROM alert_events
                    WHERE channel_id = sub.channel_id

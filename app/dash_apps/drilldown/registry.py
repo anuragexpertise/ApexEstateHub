@@ -150,7 +150,7 @@ DRILLDOWN_MAP: dict = {
     # ── KPI → LIST ────────────────────────────────────────────────────────────
     "kpi_channels_total": {"target": "list_channels", "label": "All Channels"},
     "kpi_channels_active": {"target": "list_channels", "label": "Active Channels", "filter": {"active": True}},
-    "kpi_channels_pending": {"target": "list_channels", "label": "Pending Gate Approvals", "filter": {"state": "pending"}},
+    "kpi_channels_pending": {"target": "list_channels", "label": "Pending Channel Alerts", "filter": {"state": "pending"}},
     "kpi_channels_pending_bus": {
         "target": "list_channels",
         "label": "Pending Bus Alerts",
@@ -433,6 +433,7 @@ DRILLDOWN_MAP: dict = {
     # is "kpi_assets_count" (titled "Active Assets" in card_catalogue.py).
     "kpi_assets_count": {"target": "list_active_assets", "label": "Active Assets"},
     "kpi_assets_value": {"target": "list_active_assets", "label": "Active Assets"},
+    "kpi_assets_disposed": {"target": "list_assets", "label": "Disposed Assets", "filter": {"disposed": True}},
     "kpi_apt_charges_count": {
         "target": "list_apt_charges",
         "label": "Apartment Charges Rules",

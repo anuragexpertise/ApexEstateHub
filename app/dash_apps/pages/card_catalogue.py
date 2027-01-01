@@ -83,11 +83,15 @@ KPI_CARDS = {
 
     "kpi_channels_pending": {
         "query": """
-            SELECT COUNT(*) AS v FROM alert_events WHERE society_id=%s AND state='pending' AND (expires_at IS NULL OR expires_at > NOW())
+            -- Channels (not events) so the card equals the list it opens. 'calling' is an escalated, still unanswered
+            -- alert. Walk-in visitor alerts have no channel; they are counted by kpi_presumed_visitor.
+            SELECT COUNT(*) AS v FROM alert_channels ac WHERE ac.society_id=%s AND EXISTS (
+                SELECT 1 FROM alert_events pe WHERE pe.channel_id=ac.id AND pe.state IN ('pending','calling')
+                  AND (pe.expires_at IS NULL OR pe.expires_at > NOW()))
         """,
         "params": 1, "format": "number",
         "icon": "fa-hourglass-half", "color": "#e59620",
-        "title": "Pending Gate Approvals", "group": "Channels",
+        "title": "Pending Channel Alerts", "group": "Channels",
     },
 
     "kpi_receivables_overdue": {
@@ -669,6 +673,16 @@ KPI_CARDS = {
         "title": "Assets at Cost", "group": "Assets",
     },
 
+    "kpi_assets_disposed": {
+        "query": """
+            SELECT COUNT(*) AS v FROM assets
+            WHERE society_id=%s AND disposed=TRUE
+        """,
+        "params": 1, "format": "number",
+        "icon": "fa-sign-out-alt", "color": "#64748b",
+        "title": "Disposed Assets", "group": "Assets",
+    },
+
     # ══════════════════════════════════════════════════════════════════════
     # SETTINGS / CHARGES
     # ══════════════════════════════════════════════════════════════════════
@@ -1177,12 +1191,10 @@ KPI_CARDS = {
 
     "kpi_channels_pending_bus": {
         "query": """
-            SELECT COUNT(*) AS v FROM alert_events
-            WHERE society_id=%s AND state='pending'
-              AND channel_id IN (
-                  SELECT id FROM alert_channels WHERE channel_type='school_bus'
-              )
-              AND (expires_at IS NULL OR expires_at > NOW())
+            SELECT COUNT(*) AS v FROM alert_channels ac
+            WHERE ac.society_id=%s AND ac.channel_type='school_bus' AND EXISTS (
+                SELECT 1 FROM alert_events pe WHERE pe.channel_id=ac.id AND pe.state IN ('pending','calling')
+                  AND (pe.expires_at IS NULL OR pe.expires_at > NOW()))
         """,
         "params": 1, "format": "number",
         "icon": "fa-bus", "color": "#e59620",
@@ -1191,12 +1203,10 @@ KPI_CARDS = {
 
     "kpi_channels_pending_taxi": {
         "query": """
-            SELECT COUNT(*) AS v FROM alert_events
-            WHERE society_id=%s AND state='pending'
-              AND channel_id IN (
-                  SELECT id FROM alert_channels WHERE channel_type='taxi'
-              )
-              AND (expires_at IS NULL OR expires_at > NOW())
+            SELECT COUNT(*) AS v FROM alert_channels ac
+            WHERE ac.society_id=%s AND ac.channel_type='taxi' AND EXISTS (
+                SELECT 1 FROM alert_events pe WHERE pe.channel_id=ac.id AND pe.state IN ('pending','calling')
+                  AND (pe.expires_at IS NULL OR pe.expires_at > NOW()))
         """,
         "params": 1, "format": "number",
         "icon": "fa-taxi", "color": "#e59620",
@@ -1314,7 +1324,7 @@ DEFAULT_LAYOUTS = {
         # "not closed" + "total" (society-wide).
         "concerns": ["kpi_concerns_not_closed", "kpi_concerns_total"],
         "polls": ["kpi_polls_total", "kpi_polls_active"],
-        "assets": ["kpi_assets_count", "kpi_assets_value"],
+        "assets": ["kpi_assets_count", "kpi_assets_value", "kpi_assets_disposed"],
         "receipts": [
             "kpi_receipts_total",
             "kpi_receivables_total",
@@ -1442,7 +1452,7 @@ DEFAULT_LAYOUTS = {
         "concerns": ["kpi_concerns_triage", "kpi_concerns_assigned", "kpi_concerns_resolved",
                      "kpi_concerns_open", "kpi_concerns_not_closed", "kpi_concerns_total"],
         "events": ["kpi_events_total", "kpi_events_tickets"],
-        "channels": ["kpi_channels_total", "kpi_channels_active", "kpi_channels_pending"],
+        "channels": ["kpi_channels_total", "kpi_channels_active", "kpi_channels_pending", "kpi_presumed_visitor"],
     },
     # ── Staff: read-only operations view ────────────────────────────────────────────────────────────────────
     "staff": {
