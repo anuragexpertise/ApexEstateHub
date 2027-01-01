@@ -151,25 +151,18 @@ def resolve_seed_kpi_value(sid, role, card_id, entity_id=None):
     shows "—" in the first place; the callback becomes a pure top-up for
     genuine cache misses, same as before.
 
-    entity_id should be the apartment/vendor/security id when known (needed
-    to look up personalised cards correctly) — pass None if not applicable
-    or not yet available; personalised cards will just seed as unresolved
-    (None) and fall back to "—" until refresh_kpi_values fills them in, same
-    as previously for every card.
+    entity_id is accepted for the caller's sake but not used: personal cards are keyed on the session user.
     """
     if not sid:
         return None
-    # Todo is personal in every portal; so are the admin / supervisor / staff "assigned to me" counts.
-    if card_id == "kpi_todo_tasks" or (
-            role in ("admin", "supervisor", "staff") and card_id in SCOPED_CARD_IDS[role]):
-        # Personal: cached under the signed-in user, not the portal's entity.
+    # Personal cards are cached under the signed-in user, not the portal's entity (see refresh_kpi_values).
+    if card_id == "kpi_todo_tasks" or card_id in SCOPED_CARD_IDS.get(role, ()):
         user_id = get_current_user_id()
         if not user_id:
             return None
         key = _cache_key(sid, role, card_id, user_id)
     else:
-        is_scoped = card_id in SCOPED_CARD_IDS.get(role, ())
-        key = _cache_key(sid, role, card_id, entity_id if is_scoped else None)
+        key = _cache_key(sid, role, card_id)
     return _get_cached(key)
 
 
@@ -457,12 +450,7 @@ def register_card_catalogue_callbacks(app):
         # Owner's bought event tickets for upcoming events — scoped to the
         # apartment owner's user_id (event_tickets.user_id = users.id).
         "kpi_events_tickets": (
-            ("SELECT COUNT(*)::INT AS v FROM event_ticket_items eti "
-            "JOIN event_tickets et ON et.id = eti.event_ticket_id "
-            "JOIN events e ON e.id = et.event_id "
-            "WHERE et.user_id=%s AND e.event_date>=CURRENT_DATE "
-            "AND et.status IN ('pending','active')"),
-            (own_user_id,),
+            (KPI_CARDS["kpi_events_tickets"]["query"] + " AND et.user_id=%s", (sid, own_user_id)),
         ),
                     # kpi_concerns_total is deliberately NOT overridden here —
                     # per the Concerns workflow spec it stays society-wide
@@ -556,12 +544,7 @@ def register_card_catalogue_callbacks(app):
                     # scoped to the vendor user's user_id, same pattern as
                     # the apartment override above.
                     "kpi_events_tickets": (
-                        ("SELECT COUNT(*)::INT AS v FROM event_ticket_items eti "
-                        "JOIN event_tickets et ON et.id = eti.event_ticket_id "
-                        "JOIN events e ON e.id = et.event_id "
-                        "WHERE et.user_id=%s AND e.event_date>=CURRENT_DATE "
-                        "AND et.status IN ('pending','active')"),
-                        (own_user_id,),
+                        (KPI_CARDS["kpi_events_tickets"]["query"] + " AND et.user_id=%s", (sid, own_user_id)),
                     ) if own_user_id else None,
                 }
                 return overrides.get(card_id)
@@ -630,27 +613,16 @@ def register_card_catalogue_callbacks(app):
                     # upcoming events — scoped to their user_id, same
                     # pattern as the apartment/vendor overrides above.
                     "kpi_events_tickets": (
-                        ("SELECT COUNT(*)::INT AS v FROM event_ticket_items eti "
-                        "JOIN event_tickets et ON et.id = eti.event_ticket_id "
-                        "JOIN events e ON e.id = et.event_id "
-                        "WHERE et.user_id=%s AND e.event_date>=CURRENT_DATE "
-                        "AND et.status IN ('pending','active')"),
-                        (own_user_id,),
+                        (KPI_CARDS["kpi_events_tickets"]["query"] + " AND et.user_id=%s", (sid, own_user_id)),
                     ) if own_user_id else None,
                 }
                 return overrides.get(card_id)
 
             return None
 
-        # entity_id used to scope the cache key for personalised cards —
-        # see _cache_key() docstring-comment above.
-        scope_entity_id = (
-            apt_id if role == "apartment"
-            else vendor_id if role == "vendor"
-            else sec_id if role == "security"
-            else own_user_id if role in ("admin", "supervisor", "staff")   # personal counts: never share a cache entry
-            else None
-        )
+        # Personal cards are cached per login. Several of them filter on users.id (concerns raised, tickets bought,
+        # gate logs), so a key on the flat / vendor would hand one login another's numbers.
+        scope_entity_id = own_user_id
 
         results   = [None] * len(kpi_id_dicts)
         first_err = None
@@ -676,8 +648,7 @@ def register_card_catalogue_callbacks(app):
                 active_groups.add(group)
 
             override = _scoped_override(card_id)
-            entity_for_key = ((own_user_id if card_id == "kpi_todo_tasks" else scope_entity_id)
-                              if override else None)
+            entity_for_key = scope_entity_id if override else None
             ckey = _cache_key(sid, role, card_id, entity_for_key)
 
             # Manual "Refresh KPI" click: force a live DB fetch for every

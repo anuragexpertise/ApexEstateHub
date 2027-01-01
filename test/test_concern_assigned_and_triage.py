@@ -179,7 +179,7 @@ def test_my_concern_counts_are_cached_per_person(role):
     """Personal counts must not share one cache entry across everyone of the role."""
     assert {"kpi_concerns_assigned", "kpi_concerns_resolved"} <= ccc.SCOPED_CARD_IDS[role]
     src = (ROOT / "app/dash_apps/callbacks/card_catalogue_callbacks.py").read_text()
-    assert 'else own_user_id if role in ("supervisor", "staff")' in src
+    assert "scope_entity_id = own_user_id" in src
 
 
 def test_my_concern_counts_read_own_spv_or_stf_rows():

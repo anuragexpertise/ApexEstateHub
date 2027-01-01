@@ -541,7 +541,7 @@ def validate_event_ticket_qr(ticket_item_id: int, society_id: int, security_user
                 "reason": f"Ticket already used on {item['scanned_at']}",
                 "gate_action": "deny",
             }
-        if item["status"] == "cancelled":
+        if item["status"] == "cancelled" or item.get("receipt_status") == "cancelled":
             return {"status": "FAIL", "reason": "Ticket has been cancelled", "gate_action": "deny"}
         
         if item["status"] == "pending" or item.get("receipt_status") == "pending":
@@ -549,12 +549,14 @@ def validate_event_ticket_qr(ticket_item_id: int, society_id: int, security_user
 
         # Event must not already be in the past (date + time).
         from datetime import date as _date, datetime as _dt
+
+        from app.utils import now_ist
         _ev_date = item.get("event_date")
         _ev_time = item.get("event_time")
         if _ev_date is not None:
             try:
                 ev_d = _ev_date if isinstance(_ev_date, _date) else _date.fromisoformat(str(_ev_date)[:10])
-                now = _dt.now()
+                now = now_ist()   # event date/time are IST; the host clock may be UTC
                 if ev_d < now.date():
                     return {"status": "FAIL", "reason": "Event has already passed", "gate_action": "deny"}
                 if ev_d == now.date() and _ev_time is not None:

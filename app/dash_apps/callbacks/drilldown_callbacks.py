@@ -7573,6 +7573,9 @@ def _apply_portal_filters(filters: dict, auth: dict) -> dict:
     f.pop("triage", None)
     f.pop("spv_assignee_id", None)   # set below from the session, never taken from the browser
     f.pop("stf_assignee_id", None)
+    # Vendor and security portals have no Total Concerns card, so the browser cannot widen their own-scope.
+    if role in ("vendor", "security"):
+        f.pop("society_wide", None)
     if filters.get("triage") and role in ("supervisor", "admin"):
         from app.security.authorization import Cap
         from app.security.service_guard import check

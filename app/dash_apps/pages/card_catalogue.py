@@ -518,7 +518,8 @@ KPI_CARDS = {
             JOIN event_tickets et ON et.id = eti.event_ticket_id
             JOIN events e ON e.id = et.event_id
             WHERE et.society_id=%s AND e.event_date>=CURRENT_DATE
-            AND et.status IN ('pending','active')
+            AND eti.status <> 'cancelled' AND et.status <> 'cancelled'
+            AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.id = et.receipt_id AND r.status = 'cancelled')
         """,
         "params": 1, "format": "number",
         "icon": "fa-ticket-alt", "color": "#2563eb",

@@ -1236,6 +1236,14 @@ def _attendance_where(filters: dict, sec_id) -> tuple[str, list]:
     return sql, params
 
 
+# A bought ticket that still counts: neither it, its booking nor its receipt is cancelled.
+# Shared by the ticket lists and the Tickets Bought card (aliases eti, et).
+LIVE_TICKET_SQL = (
+    " AND eti.status <> 'cancelled' AND et.status <> 'cancelled'"
+    " AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.id = et.receipt_id AND r.status = 'cancelled')"
+)
+
+
 def _build_list_sql(entity: str, filters: dict, page: int = 1,
                     page_size: int = PAGE_SIZE) -> tuple[str, tuple]:
     """
@@ -1889,7 +1897,7 @@ def load_list(
                 "JOIN events e ON e.id = et.event_id "
                 "LEFT JOIN users u ON u.id = et.user_id "
                 "WHERE eti.society_id=%s " + extra +
-                " AND e.event_date>=CURRENT_DATE"
+                " AND e.event_date>=CURRENT_DATE" + LIVE_TICKET_SQL +
                 " ORDER BY e.event_date ASC, eti.id DESC"
                 " LIMIT %s OFFSET %s",
                 params + [page_size, offset], fetch_all=True,
@@ -1898,7 +1906,7 @@ def load_list(
                 "SELECT COUNT(*) AS n FROM event_ticket_items eti "
                 "JOIN event_tickets et ON et.id = eti.event_ticket_id "
                 "JOIN events e ON e.id = et.event_id "
-                "WHERE eti.society_id=%s " + extra + " AND e.event_date>=CURRENT_DATE",
+                "WHERE eti.society_id=%s " + extra + " AND e.event_date>=CURRENT_DATE" + LIVE_TICKET_SQL,
                 params, fetch_one=True,
             )
             return rows, int((cnt or {}).get("n", len(rows)))
@@ -1963,9 +1971,11 @@ def load_list(
         # ── CONCERNS ────────────────────────────────────────────────────────
         if entity == "concerns":
             extra, params = "", [sid]
-            creator_id = filters.get("concern_creator_id")
-            assigned_vnd_id = filters.get("assigned_vnd_id")
-            assigned_sec_id = filters.get("assigned_sec_id")
+            # Total Concerns is society-wide on every portal that shows it; same rule as _build_list_sql().
+            society_wide = filters.get("society_wide")
+            creator_id = None if society_wide else filters.get("concern_creator_id")
+            assigned_vnd_id = None if society_wide else filters.get("assigned_vnd_id")
+            assigned_sec_id = None if society_wide else filters.get("assigned_sec_id")
             assigned_status = filters.get("assigned_status")
             if creator_id:
                 extra += " AND c.created_by=%s"
@@ -1984,14 +1994,16 @@ def load_list(
                     extra += " AND ca.status=%s"
                     params.append(assigned_status)
                 extra += ")"
-            elif apt_id:
+            elif apt_id and not society_wide:
                 extra += " AND c.apartment_id=%s"
                 params.append(apt_id)
             if s:
                 extra += " AND (a.flat_number ILIKE %s OR c.concern_type ILIKE %s)"
                 params += [f"%{s}%", f"%{s}%"]
             status_filter = filters.get("status")
-            if status_filter:
+            if status_filter == "all":
+                pass   # closed concerns included
+            elif status_filter:
                 extra += " AND c.status=%s"
                 params.append(status_filter)
             else:
