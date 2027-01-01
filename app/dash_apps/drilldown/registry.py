@@ -95,7 +95,8 @@ ENTITY_MAP: dict = {
     "channels": "channel",
     "polls": "poll",
     "visitors": "visitor",
-    "event_ticket_items": "event_ticket",
+    "event_ticket_items": "event_ticket_item",
+    "event_tickets": "event_ticket",
     "patrol_locations": "patrol_location",
     "compliance_settings": "compliance_setting",
     "apartment_users": "apartment_user",
@@ -222,8 +223,7 @@ DRILLDOWN_MAP: dict = {
     },
     "kpi_concerns_total": {
         "target": "list_concerns", "label": "Total Concerns",
-        # Deliberately society-wide even on the Owner portal — see the
-        # Concerns workflow spec and card_catalogue.py's kpi_concerns_total.
+        # society_wide is dropped for own-scope portals by _apply_portal_filters.
         "filter": {"status": "all", "society_wide": True},
     },
     # Supervisor's triage queue: open concerns nobody has taken on, oldest first (needs concern.triage).
@@ -578,7 +578,7 @@ DRILLDOWN_MAP: dict = {
         "label": "Visitor Profile",
     },
     "list_event_ticket_items": {
-        "target": "profile_event_ticket",
+        "target": "profile_event_ticket_item",
         "label": "Ticket Details",
     },
     "list_patrol_locations": {
@@ -633,6 +633,7 @@ DRILLDOWN_MAP: dict = {
     "profile_event": {
         "actions": {
             "edit": {"target": "form_event_edit", "prefill": {"*": "*"}},
+            "cancel_event": {"target": None, "prefill": {}},
         }
     },
     "profile_society": {
@@ -679,6 +680,11 @@ DRILLDOWN_MAP: dict = {
     },
     "profile_noc": {
         "actions": {}
+    },
+    "profile_event_ticket_item": {
+        "actions": {
+            "verify_event_ticket": {"target": None, "prefill": {}},
+        }
     },
     "profile_event_ticket": {
         "actions": {
@@ -749,7 +755,7 @@ def build_breadcrumb(nav_stack: list) -> list:
 #   - concern: highly-customized profile layout in renderers.py that embeds
 #     its own workflow action buttons (Assign, Bid, Resolve), skipping the
 #     generic footer entirely.
-_NO_AUTO_ACTIONS = {"concern", "visitor", "event_ticket", "ledger", "channel", "noc",
+_NO_AUTO_ACTIONS = {"concern", "visitor", "event_ticket", "event_ticket_item", "ledger", "channel", "noc",
                     # read-only registers (curated.py): written by their own workflows, never by a generic form
                     "tenant", "owner_loan", "apartment_transfer", "owner_admission", "borrowing_approval",
                     "compliance_flag", "aoa_statutory_filing", "service_cutoff_proceeding", "todo_task"}

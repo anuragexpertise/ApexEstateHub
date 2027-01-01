@@ -354,8 +354,20 @@ def _todo_return(store, auth, ok, msg):
 
 
 def _owner_may_see_profile(singular: str, pk, record: dict) -> bool:
-    """An owner opens only their own flat, bills and receipts. The record id comes from the browser."""
-    if get_current_user_role() != "apartment" or singular not in ("apartment", "receivable", "receipt"):
+    """An owner opens only their own flat, bills, receipts, concerns and tickets; a vendor or guard only their own
+    tickets; and nobody outside an event's open_to opens it. The record id comes from the browser."""
+    role = get_current_user_role()
+    if singular == "event":
+        if role == "security":
+            return True   # the gate scan opens the event of any ticket it admits
+        return loaders.event_visible(record.get("open_to"), role)
+    if singular in ("event_ticket", "event_ticket_item") and role in ("apartment", "vendor", "security"):
+        return record.get("user_id") == get_current_user_id()
+    if singular == "concern" and role == "apartment":
+        row = db._execute("SELECT created_by FROM concerns WHERE id=%s AND society_id=%s",
+                          (pk, get_current_society_id()), fetch_one=True)
+        return bool(row) and row.get("created_by") == get_current_user_id()
+    if role != "apartment" or singular not in ("apartment", "receivable", "receipt"):
         return True
     own = get_current_linked_id()
     if not own:
@@ -1709,7 +1721,7 @@ def register_drilldown_callbacks(app):
                     return store, content, bc, {"display": "none"}, toast
                 user_id = get_current_user_id()
                 entity = id_dict.get("entity")
-                if entity == "event_ticket_items":
+                if entity in ("event_ticket_items", "event_ticket_item"):
                     # pk is event_ticket_items.id — verify only THIS item.
                     et_row = db._execute(
                         "SELECT status FROM event_ticket_items WHERE id = %s",
@@ -1901,6 +1913,27 @@ def register_drilldown_callbacks(app):
                 hide_kpis = True
 
             # ── Sell tickets (admin portal — from event profile) ──────────────────
+            elif action == "cancel_event":
+                if not _require_admin(auth):
+                    toast = {"_toast": {"type": "error", "message": "Admin only — cannot cancel events"}}
+                    return store, content, bc, {"display": "none"}, toast
+                if store.get("confirm_cancel_event") != str(pk):
+                    store["confirm_cancel_event"] = str(pk)
+                    toast = {"_toast": {"type": "warning", "message": (
+                        "Cancelling voids every unused ticket and cannot be undone. Click Cancel Event again to confirm.")}}
+                    return store, no_update, no_update, no_update, toast
+                store.pop("confirm_cancel_event", None)
+                ok, msg = loaders.cancel_event(int(pk), sid, get_current_user_id())
+                if ok and len(store.get("stack", [])) > 1 and store["stack"][-1].get("card_id") == "profile_event":
+                    store = nav_state.navigate_back(store, len(store["stack"]) - 2)
+                store["refresh"] = True
+                toast = {"_toast": {"type": "success" if ok else "error", "message": msg}}
+                content, bc, db_err = _render_current(store, auth)
+                store["refresh"] = False
+                invalidate_kpi_cache()
+                return store, content, bc, {"display": "none"}, toast
+
+            # ── Sell tickets (admin) ─────────────────────────────────────────────
             elif action == "sell_event_ticket":
                 store = nav_state.navigate_to(
                     store, "form_event_ticket_new", "Sell Tickets",
@@ -7573,8 +7606,8 @@ def _apply_portal_filters(filters: dict, auth: dict) -> dict:
     f.pop("triage", None)
     f.pop("spv_assignee_id", None)   # set below from the session, never taken from the browser
     f.pop("stf_assignee_id", None)
-    # Vendor and security portals have no Total Concerns card, so the browser cannot widen their own-scope.
-    if role in ("vendor", "security"):
+    # Owner, vendor and security only ever see their own concerns, on Total Concerns too.
+    if role in ("apartment", "vendor", "security"):
         f.pop("society_wide", None)
     if filters.get("triage") and role in ("supervisor", "admin"):
         from app.security.authorization import Cap

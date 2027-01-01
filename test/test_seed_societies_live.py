@@ -7,6 +7,7 @@ pytestmark = [pytest.mark.skipif(not live_db_enabled(), reason=LIVE_DB_REASON), 
 
 # Columns that stay NULL by design (state that does not exist for these rows).
 OK_EMPTY = {
+    "events": {"cancelled_at", "cancelled_by"},
     "vendors": {"rcm_category", "msme_udyam_number"},
     "committee_offices": {"term_end", "elected_via_poll_id", "ended_at", "ended_reason"},
     "assets": {"last_depreciation_date", "disposed_at", "sale_value", "sale_acc_id", "disposed_by",

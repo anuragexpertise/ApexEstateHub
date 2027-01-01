@@ -79,6 +79,7 @@ _ENTITY_BANNERS = {
     "patrol_location": "Manage NFC/QR checkpoints for security guard patrol tracking.",
     "patrol_locations": "Manage NFC/QR checkpoints for security guard patrol tracking.",
     "event_ticket": "View details of this purchased event ticket.",
+    "event_ticket_item": "View details of this purchased event ticket.",
     "event_ticket_items": "View details of this purchased event ticket.",
 }
 
@@ -214,6 +215,7 @@ _PORTAL_PERMS: dict[tuple[str, str], set[str]] = {
     # through to ("vendor","*")=set(), so row_actions_allowed was empty
     # and the list rendered with no View/eye button at all.
     ("vendor", "event_ticket_items"): {"view"},
+    ("vendor", "event_tickets"):      {"view"},
     ("vendor", "*"):              set(),
 
     # ── SECURITY: view most lists + can create receipts ───────────────────
@@ -228,11 +230,13 @@ _PORTAL_PERMS: dict[tuple[str, str], set[str]] = {
     ("security", "visitors"):           {"view"},
     ("security", "patrol_locations"):   {"view"},
     ("security", "event_ticket_items"): {"view"},
+    ("security", "event_tickets"):      {"view"},
     ("security", "receipts"): {"view", "new", "delete"},   # only receipts they raised (server-checked)
     ("security", "channels"):     {"view"},
     # Owner portal: bought event tickets are visible (list + profile) so the
     # owner can see/verify what they bought; admin covered by ("admin","*").
     ("apartment", "event_ticket_items"): {"view"},
+    ("apartment", "event_tickets"):      {"view"},
     ("security", "cashbook"):     {"view"},
     ("security", "ledger"):       set(),
     # ("security", "financials") removed (2026-08) along with the tab —
@@ -272,6 +276,7 @@ _PORTAL_PERMS: dict[tuple[str, str], set[str]] = {
     ("supervisor", "concerns"):    {"view"},
     ("supervisor", "events"):      {"view"},
     ("supervisor", "event_ticket_items"): {"view"},
+    ("supervisor", "event_tickets"):      {"view"},
     ("supervisor", "channels"):    {"view"},
     ("supervisor", "*"):           set(),
 
@@ -279,6 +284,7 @@ _PORTAL_PERMS: dict[tuple[str, str], set[str]] = {
     ("staff", "concerns"):         {"view"},
     ("staff", "events"):           {"view"},
     ("staff", "event_ticket_items"): {"view"},
+    ("staff", "event_tickets"):      {"view"},
     ("staff", "channels"):         {"view"},
     ("staff", "*"):                set(),
 
@@ -1946,7 +1952,7 @@ def _render_profile_card_inner(card_id: str, title: str, icon: str,
         f for f in fields
         if f.get("field") not in hidden
         and _field_visible(entity_plural, f.get("field"), role)
-        and not (entity in ("concern", "event_ticket") and f.get("field") == "qr_payload")
+        and not (entity in ("concern", "event_ticket", "event_ticket_item") and f.get("field") == "qr_payload")
         and (not f.get("admin_only") or role == "admin")
     ]
     image_fields = [
@@ -2016,7 +2022,7 @@ def _render_profile_card_inner(card_id: str, title: str, icon: str,
     # item rows carry ticket_type/qr_payload. For parents we render every item's
     # QR; for items we render the single item's QR.
     event_ticket_qr_section = []
-    if entity == "event_ticket" and pk_val:
+    if entity in ("event_ticket", "event_ticket_item") and pk_val:
         try:
             from app.services.qr_service import generate_qr_code
             qr_society_id = record_dict.get("society_id") or society_id

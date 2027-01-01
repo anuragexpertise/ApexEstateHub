@@ -1244,6 +1244,28 @@ LIVE_TICKET_SQL = (
 )
 
 
+# Who sees an event, by events.open_to. Roles not listed (admin, master) see every event.
+_STAFF_ROLES = ("staff", "supervisor", "accountant", "auditor", "ca", "adviser", "security")
+_EVENT_AUDIENCE = {
+    "apartment": ["all", "resident_only", "resident_and_staff"],
+    **{r: ["all", "resident_and_staff"] for r in _STAFF_ROLES},
+    "vendor": ["all"],
+}
+
+
+def event_visible(open_to, role) -> bool:
+    return role not in _EVENT_AUDIENCE or (open_to or "all") in _EVENT_AUDIENCE[role]
+
+
+def events_list_sql(select: str, sid, search, role) -> tuple[str, list]:
+    """fn_events_list() narrowed to what `role` may see. Shared by the list, its count and the inspector."""
+    sql, params = f"SELECT {select} FROM fn_events_list(%s,%s)", [sid, search]
+    if role in _EVENT_AUDIENCE:
+        sql += " WHERE COALESCE(open_to,'all') = ANY(%s)"
+        params.append(_EVENT_AUDIENCE[role])
+    return sql, params
+
+
 def _build_list_sql(entity: str, filters: dict, page: int = 1,
                     page_size: int = PAGE_SIZE) -> tuple[str, tuple]:
     """
@@ -1313,8 +1335,8 @@ def _build_list_sql(entity: str, filters: dict, page: int = 1,
 
     # ── EVENTS ──────────────────────────────────────────────────────────
     if entity == "events":
-        return ("SELECT * FROM fn_events_list(%s,%s) LIMIT %s OFFSET %s",
-                (sid, s, page_size, offset))
+        sql, params = events_list_sql("*", sid, s, filters.get("portal_role"))
+        return (sql + " LIMIT %s OFFSET %s", (*params, page_size, offset))
 
     # ── POLLS ──────────────────────────────────────────────────────
     if entity == "polls":
@@ -1862,13 +1884,11 @@ def load_list(
 
         # ── EVENTS ──────────────────────────────────────────────────────────
         if entity == "events":
-            rows = db._execute(
-                "SELECT * FROM fn_events_list(%s,%s) LIMIT %s OFFSET %s",
-                (sid, s, page_size, offset), fetch_all=True,
-            ) or []
-            cnt = db._execute(
-                "SELECT COUNT(*) AS n FROM fn_events_list(%s,%s)", (sid, s), fetch_one=True,
-            )
+            role = filters.get("portal_role")   # server-set by _apply_portal_filters
+            sql, params = events_list_sql("*", sid, s, role)
+            rows = db._execute(sql + " LIMIT %s OFFSET %s", (*params, page_size, offset), fetch_all=True) or []
+            sql, params = events_list_sql("COUNT(*) AS n", sid, s, role)
+            cnt = db._execute(sql, tuple(params), fetch_one=True)
             return rows, int((cnt or {}).get("n", len(rows)))
 
         # ── EVENT TICKET ITEMS (the owner's bought tickets) ────────────────
@@ -3022,33 +3042,20 @@ def load_profile(entity_singular: str, pk, society_id=None, user_id=None) -> dic
             return dict(r) if r else None
 
         # ── EVENT TICKET ITEM ───────────────────────────────────────────
-        # pk = event_ticket_items.id (matches the -EVT-<id> QR payload).
-        # Surfaces the parent event + booking so the scan profile has the
-        # date / venue / ticket-type context a gate guard needs.
-        # Non-admin callers pass user_id to scope to their own bought tickets.
-        if entity_singular == "event_ticket":
-            if user_id:
-                r = db._execute(
-                    "SELECT eti.*, "
-                    "  e.title AS event_title, e.event_date, e.event_time, e.venue, "
-                    "  et.booking_reference, et.quantity_adult, et.quantity_child, et.amount AS booking_amount "
-                    "FROM event_ticket_items eti "
-                    "JOIN event_tickets et ON et.id=eti.event_ticket_id "
-                    "JOIN events e ON e.id=et.event_id "
-                    "WHERE eti.id=%s AND eti.society_id=%s AND eti.user_id=%s",
-                    (pk, society_id, user_id), fetch_one=True,
-                )
-            else:
-                r = db._execute(
-                    "SELECT eti.*, "
-                    "  e.title AS event_title, e.event_date, e.event_time, e.venue, "
-                    "  et.booking_reference, et.quantity_adult, et.quantity_child, et.amount AS booking_amount "
-                    "FROM event_ticket_items eti "
-                    "JOIN event_tickets et ON et.id=eti.event_ticket_id "
-                    "JOIN events e ON e.id=et.event_id "
-                    "WHERE eti.id=%s AND eti.society_id=%s",
-                    (pk, society_id), fetch_one=True,
-                )
+        # pk = event_ticket_items.id (list rows and the -EVT-<id> QR). The booking is "event_ticket"
+        # (event_tickets.id): the two id sequences overlap, so they are separate entities.
+        # user_id is the buyer; _owner_may_see_profile() checks it for own-scope portals.
+        if entity_singular == "event_ticket_item":
+            r = db._execute(
+                "SELECT eti.*, et.user_id, "
+                "  e.title AS event_title, e.event_date, e.event_time, e.venue, "
+                "  et.booking_reference, et.quantity_adult, et.quantity_child, et.amount AS booking_amount "
+                "FROM event_ticket_items eti "
+                "JOIN event_tickets et ON et.id=eti.event_ticket_id "
+                "JOIN events e ON e.id=et.event_id "
+                "WHERE eti.id=%s AND eti.society_id=%s",
+                (pk, society_id), fetch_one=True,
+            )
             return dict(r) if r else None
 
         # ── PATROL LOCATION ─────────────────────────────────────────────
@@ -3260,7 +3267,7 @@ def delete_entity(entity_plural: str, pk, society_id=None, reason: str | None = 
                 (pk, society_id), fetch_one=True,
             )
             if (has_tickets or {}).get("n", 0) > 0:
-                return False, "Cannot delete an event that has sold tickets — cancel the event instead."
+                return False, "This event has sold tickets, so it cannot be deleted. Use Cancel Event."
             db._execute("DELETE FROM events WHERE id=%s AND society_id=%s", (pk, society_id))
             return True, "Event deleted"
 
@@ -3703,6 +3710,23 @@ def verify_expense(expense_id: int, confirmed_by: int, mode: str | None = None, 
 # ════════════════════════════════════════════════════════════════════════════
 # VERIFY EVENT TICKET
 # ════════════════════════════════════════════════════════════════════════════
+
+def cancel_event(event_id: int, society_id: int, user_id: int) -> tuple[bool, str]:
+    """Cancel an event and its unused tickets, then tell the buyers. Receipts are left for the admin to reverse."""
+    try:
+        r = db._execute("SELECT * FROM fn_cancel_event(%s,%s,%s)", (event_id, society_id, user_id), fetch_one=True) or {}
+    except Exception as e:  # noqa: BLE001
+        print(f"❌ cancel_event({event_id}): {e}")
+        return False, "Could not cancel this event."
+    if not r.get("ok"):
+        return False, r.get("msg") or "Could not cancel this event."
+    if r.get("buyer_ids"):
+        from app.services.push_service import send_bulk_push
+        row = db._execute("SELECT title FROM events WHERE id=%s", (event_id,), fetch_one=True) or {}
+        send_bulk_push(r["buyer_ids"], "Event cancelled", f"{row.get('title', 'An event')} has been cancelled.",
+                       url="/dashboard/events", society_id=society_id)
+    return True, r["msg"]
+
 
 def verify_event_ticket(event_ticket_id: int, confirmed_by: int, mode: str | None = None) -> tuple[bool, str]:
     """Admin verifies a pending event ticket purchase → verifies receipt and activates tickets."""

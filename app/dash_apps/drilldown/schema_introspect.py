@@ -58,6 +58,7 @@ ENTITY_TABLE_MAP: dict[str, str] = {
     "polls":        "polls",
     "visitors":     "visitors",
     "event_ticket_items": "event_ticket_items",
+    "event_tickets": "event_tickets",
     "patrol_locations": "patrol_locations",
     "apartment_users": "vw_apartment_users",
     "tds_rates": "tds_section_rates",
@@ -119,7 +120,7 @@ NO_EDIT_ACTION = {
     "ledger",
     # Scan-only / event-managed entities: no CRUD forms, profile shown
     # read-only from the gate scan result.
-    "visitors", "event_ticket_items", "patrol_locations", "nocs",
+    "visitors", "event_ticket_items", "event_tickets", "patrol_locations", "nocs",
     # Channel lifecycle (create / subscribe / trigger / approve-deny) all
     # go through dedicated, validated flows in channel_callbacks.py and
     # alert_service.py — notably the apartment_id requirement for
@@ -256,6 +257,9 @@ _COMPUTED_FIELDS: dict[str, list[dict]] = {
     "visitors": [
         {"label": "Flat",           "field": "flat_number", "icon": "fa-home"},
         {"label": "Owner",          "field": "owner_name",  "icon": "fa-user"},
+    ],
+    "event_tickets": [
+        {"label": "Event",        "field": "event_title",   "icon": "fa-calendar-alt"},
     ],
     "event_ticket_items": [
         {"label": "Event",        "field": "event_title",   "icon": "fa-calendar-alt"},

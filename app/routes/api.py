@@ -108,7 +108,7 @@ def get_kpis(current_user):
             (SELECT COUNT(*) FROM apartments WHERE society_id = %s AND active = TRUE) as total_apartments,
             (SELECT COUNT(*) FROM users WHERE society_id = %s AND role = 'vendor') as total_vendors,
             (SELECT COUNT(*) FROM users WHERE society_id = %s AND role = 'security') as total_security,
-            (SELECT COUNT(*) FROM events WHERE society_id = %s AND event_date >= CURRENT_DATE) as upcoming_events,
+            (SELECT COUNT(*) FROM events WHERE society_id = %s AND event_date >= CURRENT_DATE AND cancelled_at IS NULL) as upcoming_events,
             (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE society_id = %s AND status = 'paid' AND trx_date >= date_trunc('month', CURRENT_DATE)) as monthly_receipts
     """, (society_id, society_id, society_id, society_id, society_id), fetch_one=True)
 

@@ -13,11 +13,11 @@ Rules
 """
 from __future__ import annotations
 
-_STAFF_READ = frozenset({"concerns", "events", "event_ticket_items", "channels"})
+_STAFF_READ = frozenset({"concerns", "events", "event_ticket_items", "event_tickets", "channels"})
 
 _SUPERVISOR_READ = frozenset({
     "security", "security_roster", "gate_logs", "visitors", "patrol_locations",
-    "concerns", "events", "event_ticket_items", "channels", "apartments", "vendors",
+    "concerns", "events", "event_ticket_items", "event_tickets", "channels", "apartments", "vendors",
 })
 
 READ_ALLOW = {
@@ -26,7 +26,7 @@ READ_ALLOW = {
 }
 
 _NON_BOOKS = frozenset({
-    "gate_logs", "visitors", "patrol_locations", "security_roster", "event_ticket_items", "polls", "channels",
+    "gate_logs", "visitors", "patrol_locations", "security_roster", "event_ticket_items", "event_tickets", "polls", "channels",
 })
 
 READ_DENY = {

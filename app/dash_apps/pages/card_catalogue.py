@@ -502,7 +502,7 @@ KPI_CARDS = {
     "kpi_events_total": {
         "query": """
             SELECT COUNT(*) AS v FROM events
-            WHERE society_id=%s AND event_date>=CURRENT_DATE
+            WHERE society_id=%s AND event_date>=CURRENT_DATE AND cancelled_at IS NULL
         """,
         "params": 1, "format": "number",
         "icon": "fa-calendar-check", "color": "#8e44ad",
@@ -549,10 +549,8 @@ KPI_CARDS = {
         "title": "Not Closed Concerns", "group": "Concerns",
     },
 
-    # Admin/Owner: every concern regardless of status. Deliberately
-    # society-wide for BOTH portals (per the Concerns workflow spec, this
-    # KPI is never apartment-scoped, unlike kpi_concerns_not_closed/
-    # kpi_concerns_open) — no per-role override needed.
+    # Every concern regardless of status. Society-wide for admin / supervisor / staff; the Owner portal override in
+    # card_catalogue_callbacks.py counts only the concerns that owner raised.
     "kpi_concerns_total": {
         "query": """
             SELECT COUNT(*) AS v FROM concerns

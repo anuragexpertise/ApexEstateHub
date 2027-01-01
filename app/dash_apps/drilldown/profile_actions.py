@@ -453,6 +453,14 @@ PROFILE_ACTIONS: dict[str, list[dict]] = {
             # controls whether the action button/card appears at all.
             "roles": ["apartment", "staff", "supervisor", "accountant", "auditor", "ca", "adviser", "security"],
         },
+        {
+            "label": "Cancel Event",
+            "action_id": "cancel_event",
+            "target_card": None,           # server-side; asks for a second click
+            "icon": "fa-ban",
+            "color": "danger",
+            "roles": ["admin"],
+        },
     ],
 
     # ── EVENT TICKETS (purchased tickets) ─────────────────────────────────────

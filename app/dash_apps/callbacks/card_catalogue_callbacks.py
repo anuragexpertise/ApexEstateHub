@@ -7,7 +7,7 @@ from datetime import date, datetime
 from dash import ALL, Input, Output, State, ctx, html, no_update
 from dash.exceptions import PreventUpdate
 
-from app.dash_apps.drilldown.loaders import _is_db_error
+from app.dash_apps.drilldown.loaders import _EVENT_AUDIENCE, _is_db_error
 from app.security.audit_context import (
     get_current_user_id,
     get_server_auth,
@@ -119,7 +119,7 @@ SCOPED_CARD_IDS = {
     "apartment": {
         "kpi_apartments_dues", "kpi_receivables_total", "kpi_advance_credits",
         "kpi_my_pending_dues", "kpi_my_overdue_dues", "kpi_receipts_month", "kpi_my_receipts",
-        "kpi_concerns_open", "kpi_concerns_not_closed", "kpi_gate_logs", "kpi_owner_member_since",
+        "kpi_concerns_open", "kpi_concerns_not_closed", "kpi_concerns_total", "kpi_gate_logs", "kpi_owner_member_since",
         "kpi_events_tickets",
     },
     "vendor": {
@@ -378,6 +378,11 @@ def register_card_catalogue_callbacks(app):
             if card_id == "kpi_todo_tasks":
                 # Personal to the signed-in user, whatever the role (an owner who is an office-bearer, an admin, a guard).
                 return (("SELECT COUNT(*)::INT AS v FROM fn_todo_tasks(%s, %s)"), (sid, own_user_id)) if own_user_id else None
+            if card_id == "kpi_events_total":
+                # Only events this role may attend (events.open_to); the same for everyone in the role.
+                audience = _EVENT_AUDIENCE.get(role)
+                return ((KPI_CARDS[card_id]["query"] + " AND COALESCE(open_to,'all') = ANY(%s)", (sid, audience))
+                        if audience else None)
             if role == "admin" and own_user_id:
                 overrides = {
                     "kpi_concerns_assigned": (
@@ -452,9 +457,10 @@ def register_card_catalogue_callbacks(app):
         "kpi_events_tickets": (
             (KPI_CARDS["kpi_events_tickets"]["query"] + " AND et.user_id=%s", (sid, own_user_id)),
         ),
-                    # kpi_concerns_total is deliberately NOT overridden here —
-                    # per the Concerns workflow spec it stays society-wide
-                    # even on the Owner portal (see card_catalogue.py).
+                    "kpi_concerns_total": (
+                        "SELECT COUNT(*)::INT AS v FROM concerns WHERE society_id=%s AND created_by=%s",
+                        (sid, own_user_id),
+                    ),
                     "kpi_gate_logs": (
                         # FIX: gate_access rows for apartment owners are
                         # inserted by qr_callbacks.py's validate_qr_scanned
@@ -648,7 +654,7 @@ def register_card_catalogue_callbacks(app):
                 active_groups.add(group)
 
             override = _scoped_override(card_id)
-            entity_for_key = scope_entity_id if override else None
+            entity_for_key = scope_entity_id if override and card_id != "kpi_events_total" else None
             ckey = _cache_key(sid, role, card_id, entity_for_key)
 
             # Manual "Refresh KPI" click: force a live DB fetch for every
