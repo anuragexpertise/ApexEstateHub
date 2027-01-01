@@ -119,7 +119,7 @@ def get_bank_account_options(sid) -> list[dict]:
     rows = db.execute(
         """SELECT id, name, tab_name FROM accounts
            WHERE society_id=%s AND drcr_account='Dr'
-             AND (tab_name IN ('BkAc','SBI','ICICI','CiH') OR name ILIKE ANY(ARRAY['%bank%','%cash%']))
+             AND (tab_name IN ('BkAc','SBI','ICICI','CiH') OR name ILIKE ANY(ARRAY['%%bank%%','%%cash%%']))
            ORDER BY (id=%s) DESC, id""",
         (sid, primary), fetch_all=True,
     ) or []
