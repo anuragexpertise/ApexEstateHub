@@ -12,7 +12,7 @@ import dash_bootstrap_components as dbc
 from dash import Input, Output, State, dcc, html, no_update
 
 from app.dash_apps.callbacks.drilldown_callbacks import get_entity_meta
-from app.dash_apps.pages.card_catalogue import KPI_CARDS
+from app.dash_apps.pages.card_catalogue import DEFAULT_LAYOUTS, KPI_CARDS
 from app.security.audit_context import get_current_society_id, get_current_user_role
 from app.security.authorization import Cap
 from app.security.guards import require_session
@@ -225,7 +225,10 @@ def get_portals() -> list[str]:
 
 
 def get_tabs_for_portal(portal: str) -> list[str]:
-    return sorted({t for _, p, t, _ in _KPI_PORTAL_ENTRIES if p == portal})
+    tabs = {t for _, p, t, _ in _KPI_PORTAL_ENTRIES if p == portal}
+    if portal == "admin":
+        tabs |= {t for t, ids in DEFAULT_LAYOUTS["admin"].items() if ids}
+    return sorted(tabs)
 
 
 def get_kpi_ids_for_portal_tab(portal: str, tab: str) -> list[str]:
@@ -236,6 +239,8 @@ def get_kpi_ids_for_portal_tab(portal: str, tab: str) -> list[str]:
         if p == portal and t == tab and cid not in seen:
             seen.add(cid)
             result.append(cid)
+    if portal == "admin":
+        result += [cid for cid in DEFAULT_LAYOUTS["admin"].get(tab, []) if cid not in seen]
     return result
 
 

@@ -205,7 +205,7 @@ DRILLDOWN_MAP: dict = {
     "kpi_security_off_duty": {
         "target": "list_security",
         "label": "Security Off Duty",
-        "filter": {"gate_pass": False},
+        "filter": {"gate_pass": False, "active": True},
     },
     "kpi_events_total": {"target": "list_events", "label": "Upcoming Events"},
     "kpi_events_tickets": {

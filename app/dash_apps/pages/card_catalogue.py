@@ -470,13 +470,13 @@ KPI_CARDS = {
 
     "kpi_security_off_duty": {
         "query": """
-            SELECT GREATEST(
-                (SELECT COUNT(*) FROM security_staff WHERE society_id=%s AND security_staff.active=TRUE) -
-                (SELECT COUNT(*) FROM gate_access WHERE society_id=%s AND role='SEC' AND time_out IS NULL),
-                0
-            ) AS v
+            -- Active guards with no open check-in, as in the list this card opens.
+            SELECT COUNT(*) AS v FROM security_staff s
+            WHERE s.society_id=%s AND s.active=TRUE AND NOT EXISTS (
+                SELECT 1 FROM gate_access ga
+                WHERE ga.entity_id=s.id AND ga.role='SEC' AND ga.time_out IS NULL)
         """,
-        "params": 2, "format": "number",
+        "params": 1, "format": "number",
         "icon": "fa-user-clock", "color": "#8a8f98",
         "title": "Off Duty", "group": "Users",
     },
@@ -1000,8 +1000,9 @@ KPI_CARDS = {
  
     "kpi_attendance_count": {
         "query": """
+            -- All employees, employed directly or through an agency (same roles as the attendance list).
             SELECT COUNT(*) AS v FROM gate_access
-            WHERE society_id=%s AND role='SEC'
+            WHERE society_id=%s AND role IN ('SEC','ACC','SPV','STF')
               AND time_in < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month'
               AND time_out >= DATE_TRUNC('month', CURRENT_DATE)
               AND time_out < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month'
@@ -1261,7 +1262,6 @@ DEFAULT_LAYOUTS = {
         "dashboard": [
             "kpi_todo_tasks",
             "kpi_apartments_dues",
-            "kpi_vendors_passes",
             "kpi_security_on_duty",
             "kpi_attendance_count",
             "kpi_events_total",
@@ -1270,7 +1270,6 @@ DEFAULT_LAYOUTS = {
             "kpi_gate_logs",
             "kpi_assets_count",
             "kpi_receipts_pending",
-            "kpi_channels_total",
             "kpi_nocs_total",
             "kpi_receivables_overdue",
         ],

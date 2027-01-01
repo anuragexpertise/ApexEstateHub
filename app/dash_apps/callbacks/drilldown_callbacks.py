@@ -204,7 +204,6 @@ def _compute_dynamic_filter(card_id: str, static_filter: dict, society_id: int) 
         start_of_month = today.replace(day=1)
         start_of_next_month = start_of_month + relativedelta(months=1)
         return {
-            "shift_role": "SEC",   # the card counts security shifts only
             "shift_time_in_to": start_of_next_month.isoformat(),
             "shift_time_out_from": start_of_month.isoformat(),
             "shift_time_out_to": start_of_next_month.isoformat(),

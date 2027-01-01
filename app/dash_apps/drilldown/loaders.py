@@ -1202,6 +1202,22 @@ def _shape_cashbook_month_rows(raw_rows: list[dict]) -> tuple[list[dict], int]:
     return shaped, total
 
 
+def _security_where(filters: dict) -> str:
+    """WHERE over fn_security_list() for the on/off duty cards; shared by load_list() and _build_list_sql()."""
+    conds = []
+    gate_pass = filters.get("gate_pass")
+    if isinstance(gate_pass, dict):
+        if gate_pass.get("eq") is True or gate_pass.get("gt") is not None:
+            conds.append("gate_pass = TRUE")
+        elif gate_pass.get("eq") is False:
+            conds.append("gate_pass = FALSE")
+    elif str(gate_pass).lower() in ("true", "false"):
+        conds.append(f"gate_pass = {str(gate_pass).upper()}")
+    if filters.get("active"):
+        conds.append("active = TRUE")
+    return " WHERE " + " AND ".join(conds) if conds else ""
+
+
 def _attendance_where(filters: dict, sec_id) -> tuple[str, list]:
     """Extra WHERE for the attendance list, shared by load_list() and _build_list_sql()."""
     sql, params = "", []
@@ -1210,7 +1226,6 @@ def _attendance_where(filters: dict, sec_id) -> tuple[str, list]:
         sql = " AND g.entity_id=%s AND g.role='SEC'"
         params.append(sec_id)
     for key, cond in (
-        ("shift_role", "g.role = %s"),
         ("shift_time_in_to", "g.time_in < %s"),
         ("shift_time_out_from", "g.time_out >= %s"),
         ("shift_time_out_to", "g.time_out < %s"),
@@ -1285,7 +1300,7 @@ def _build_list_sql(entity: str, filters: dict, page: int = 1,
         if sec_id:
             return ("SELECT * FROM fn_security_list(%s,%s) WHERE id=%s",
                     (sid, s, sec_id))
-        return ("SELECT * FROM fn_security_list(%s,%s) LIMIT %s OFFSET %s",
+        return ("SELECT * FROM fn_security_list(%s,%s)" + _security_where(filters) + " LIMIT %s OFFSET %s",
                 (sid, s, page_size, offset))
 
     # ── EVENTS ──────────────────────────────────────────────────────────
@@ -1818,18 +1833,7 @@ def load_list(
                 ) or []
                 return rows, len(rows)
 
-            gate_pass = filters.get("gate_pass")
-            extra = ""
-            if gate_pass is not None:
-                if isinstance(gate_pass, dict):
-                    if gate_pass.get("eq") is True or gate_pass.get("gt") is not None:
-                        extra = " WHERE gate_pass = TRUE"
-                    elif gate_pass.get("eq") is False:
-                        extra = " WHERE gate_pass = FALSE"
-                elif str(gate_pass).lower() == "true":
-                    extra = " WHERE gate_pass = TRUE"
-                elif str(gate_pass).lower() == "false":
-                    extra = " WHERE gate_pass = FALSE"
+            extra = _security_where(filters)
 
             rows = db._execute(
                 "SELECT * FROM fn_security_list(%s,%s)" + extra + " LIMIT %s OFFSET %s",
