@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gate outage register</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; color: #000; background: #fff; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  p { margin: 4px 0; font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  th, td { border: 1px solid #000; font-size: 11px; padding: 3px; }
+  td { height: 30px; }
+  @media print { @page { size: A4 landscape; margin: 10mm; } button { display: none; } }
+</style>
+</head>
+<body>
+<button onclick="window.print()">Print / छापें</button>
+<h1>Gate outage register / गेट आपात रजिस्टर</h1>
+<p>Society / सोसाइटी: ______________________ &nbsp; Gate / गेट: ________ &nbsp; Date / तारीख: ________ &nbsp; Guard / गार्ड: ______________</p>
+<p>Internet off from / इंटरनेट बंद: ________ &nbsp; to / से ________ &nbsp; Sheet / पन्ना: ____</p>
+<table>
+  <thead><tr>
+    <th>#</th><th>Name / नाम</th><th>Flat / फ्लैट</th><th>Mobile / मोबाइल</th><th>Vehicle / वाहन</th><th>Purpose / कारण</th>
+    <th>Approved by (resident) / किसने हां कहा</th><th>In / अंदर</th><th>Out / बाहर</th>
+  </tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<p>Do not write Aadhaar or other ID numbers. / आधार या कोई पहचान संख्या न लिखें।</p>
+<p>Guard signature / गार्ड के हस्ताक्षर: ______________ &nbsp; Received by Secretary / सचिव को मिला: ______________</p>
+<script>
+  var body = document.getElementById("rows");
+  for (var i = 1; i <= 15; i++) { body.insertRow().innerHTML = "<td>" + i + "</td>" + "<td></td>".repeat(8); }
+</script>
+</body>
+</html>
