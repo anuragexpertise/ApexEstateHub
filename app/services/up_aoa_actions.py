@@ -68,6 +68,8 @@ def save_filing(society_id: int, user_id: int | None, fy_start_year, published, 
     pub, auth, summ, signed = _d(published), _d(authority), _d(summaries), _d(audit_signed_off)
     if audit_signed_off and not signed:
         return False, "The audit sign-off date is not a valid date."
+    if signed and signed > today_ist():
+        return False, "The audit sign-off date cannot be in the future."
     if pub and auth and auth < pub:
         return False, "The copy to the competent authority cannot be dated before the statements were published."
     # Bye-law 49(3) publishes an AUDITED statement: recording one as published needs a named auditor and a sign-off
@@ -408,7 +410,8 @@ def record_borrowing(society_id: int, user_id: int, principal: float, loan_sourc
     needs_approval = bool(chk.get("needs_approval"))
     has_approval = bool(chk.get("has_approval"))
 
-    if needs_approval and not has_approval:
+    brings_approval = bool((ca_approval_ref or "").strip() and _d(ca_approved_on))
+    if needs_approval and not has_approval and not brings_approval:
         # Enforce the bye-law 44(d) gate: a borrowing that requires CA approval
         # cannot be booked until the approval is recorded. Do not insert a
         # "recorded for follow-up" row here — that silently books the principal
@@ -453,6 +456,10 @@ def record_tenant(society_id: int, user_id: int, apartment_id: int, tenant_name:
         return False, "Enter the tenancy start date."
     if not (tenant_name or "").strip():
         return False, "Enter the tenant name."
+    if end_date and not e:
+        return False, "The tenancy end date is not a valid date."
+    if e and e < d:
+        return False, "The tenancy cannot end before it starts."
     db._execute(
         """INSERT INTO tenants (society_id, apartment_id, tenant_name, tenant_mobile, tenancy_start, tenancy_end, is_active, created_by)
            VALUES (%s, %s, %s, %s, %s, %s, TRUE, %s)
@@ -562,7 +569,8 @@ def load_card_data(society_id: int) -> dict:
         # Tenants
         tenants=q("""SELECT t.id, a.flat_number, t.tenant_name, t.tenancy_start, t.tenancy_end, t.is_active
                      FROM tenants t JOIN apartments a ON a.id = t.apartment_id
-                    WHERE t.society_id=%s AND t.is_active ORDER BY t.tenancy_start DESC LIMIT 10""", society_id),
+                    WHERE t.society_id=%s AND t.is_active
+                      AND (t.tenancy_end IS NULL OR t.tenancy_end >= fn_today_ist()) ORDER BY t.tenancy_start DESC LIMIT 10""", society_id),
         # Board election candidates
         board_candidates=q("""SELECT bc.id, a.flat_number, bc.candidate_name, bc.position, bc.vote_basis, bc.votes_weight AS vote_weight
                               FROM board_candidates bc JOIN apartments a ON a.id = bc.apartment_id

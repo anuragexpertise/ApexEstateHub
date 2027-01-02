@@ -339,6 +339,11 @@ DEFAULT_STRINGS = {k: v["en"] for k, v in STRINGS.items()}
 # cards, the Customize palette and the global search all render through
 # kpi_title()/kpi_group() so the label stays in one translation table.
 KPI_TITLES: dict[str, dict[str, str]] = {
+    "Active Tenants": {"en": "Active Tenants", "hi": "सक्रिय किरायेदार"},
+    "Loans Outstanding": {"en": "Loans Outstanding", "hi": "बकाया ऋण"},
+    "Admission Fees Pending": {"en": "Admission Fees Pending", "hi": "लंबित प्रवेश शुल्क"},
+    "Audits Pending": {"en": "Audits Pending", "hi": "लंबित ऑडिट"},
+    "Cut-offs In Progress": {"en": "Cut-offs In Progress", "hi": "चालू सेवा विच्छेद"},
     "Total Receivables": {"en": "Total Receivables", "hi": "कुल प्राप्त राशि"},
     "PTL to Scan": {"en": "PTL to Scan", "hi": "स्कैन के लिए पीटीएल"},
     "Alert Channels": {"en": "Alert Channels", "hi": "अलर्ट चैनल"},

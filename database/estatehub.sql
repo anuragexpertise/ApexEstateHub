@@ -20290,47 +20290,38 @@ BEGIN
     RETURNING id INTO v_adm_id;
 
     -- Retrieve the existing receivable_id (if any) from the admission row
-    SELECT receivable_id INTO v_rec_id
-    FROM owner_admissions
-    WHERE id = v_adm_id;
+    SELECT oa.receivable_id INTO v_rec_id
+    FROM owner_admissions oa
+    WHERE oa.id = v_adm_id;
 
     -- If the fee is > 0 and there is no receivable yet, create one now so that
     -- the amount appears in the flat's outstanding dues immediately (bye-law 4).
-    IF v_fee > 0 AND v_rec_id IS NULL THEN
-        -- Resolve the income account for entrance fees (tag: ENTRANCE_FEE or fallback to COMMON_PROFITS)
+    -- A fee already collected raises no demand; an unpaid one becomes a receivable, paid through Pay Dues.
+    IF v_fee > 0 AND v_rec_id IS NULL AND NOT p_fee_paid THEN
+        -- A dedicated entrance-fee account if the society made one, else the Capital Account (bye-laws 5 and 46).
         SELECT id INTO v_inc_acc FROM accounts
         WHERE society_id = p_society_id
-          AND (tab_name IN ('ENTRANCE_FEE', 'COMMON_PROFITS') OR name ILIKE '%entrance%fee%')
-          AND active = TRUE
-        ORDER BY CASE WHEN tab_name = 'ENTRANCE_FEE' THEN 0
-                      WHEN tab_name = 'COMMON_PROFITS' THEN 1
-                      ELSE 2 END
+          AND (tab_name IN ('ENTRANCE_FEE', 'CapAc') OR name ILIKE '%entrance%fee%')
+          AND is_active
+        ORDER BY (tab_name = 'CapAc'), id
         LIMIT 1;
 
         IF v_inc_acc IS NOT NULL THEN
             INSERT INTO receivables
-                (society_id, entity_id, role, description, amount, paid_amount,
-                 balance, due_date, status, charge_kind, source_table, source_id)
+                (society_id, entity_id, role, acc_id, description, base_amount, amount, due_date, status, charge_kind)
             VALUES
-                (p_society_id, p_apartment_id, 'apartment',
+                (p_society_id, p_apartment_id, 'apartment', v_inc_acc,
                  'Entrance fee — bye-law 4 (owner admission: ' || COALESCE(p_owner_name, 'new owner') || ')',
-                 v_fee, CASE WHEN p_fee_paid THEN v_fee ELSE 0 END,
-                 CASE WHEN p_fee_paid THEN 0 ELSE v_fee END,
-                 p_admission_date,
-                 CASE WHEN p_fee_paid THEN 'paid' ELSE 'pending' END,
-                 'other', 'owner_admissions', v_adm_id)
+                 v_fee, v_fee, p_admission_date, 'pending', 'other')
             RETURNING id INTO v_rec_id;
 
             -- Link back so fn_entrance_fee_due can find the receivable
             UPDATE owner_admissions SET receivable_id = v_rec_id WHERE id = v_adm_id;
 
-            -- Accrue to the income account if not already paid
-            IF NOT p_fee_paid THEN
-                PERFORM fn_post_receivable_accrual(
-                    p_society_id, v_rec_id, p_apartment_id, 'apartment', v_inc_acc, v_fee,
-                    'Entrance fee — bye-law 4 (' || COALESCE(p_owner_name, 'new owner') || ')'
-                );
-            END IF;
+            PERFORM fn_post_receivable_accrual(
+                p_society_id, v_rec_id, p_apartment_id, 'apartment', v_inc_acc, v_fee,
+                'Entrance fee — bye-law 4 (' || COALESCE(p_owner_name, 'new owner') || ')'
+            );
         END IF;
     END IF;
 
@@ -20341,7 +20332,7 @@ BEGIN
         WHEN v_fee = 0 THEN 'Admission recorded (entrance fee is zero for this regime).'
         WHEN v_rec_id IS NOT NULL AND NOT p_fee_paid THEN
             format('Admission recorded. Entrance fee ₹%s posted as pending receivable (bye-law 4).', trim_scale(v_fee))
-        WHEN v_rec_id IS NOT NULL AND p_fee_paid THEN
+        WHEN p_fee_paid THEN
             format('Admission recorded. Entrance fee ₹%s marked paid (bye-law 4).', trim_scale(v_fee))
         ELSE 'Admission recorded (income account not configured; receivable not posted).'
     END;

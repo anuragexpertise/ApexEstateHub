@@ -31,6 +31,11 @@ def _pf(label, field, icon="fa-circle-dot", **extra):
     return {"label": label, "field": field, "icon": icon, **extra}
 
 
+# What still counts as open on a register. Each is used by its card, and to list those rows first.
+_TENANT_LIVE = "(t.is_active AND (t.tenancy_end IS NULL OR t.tenancy_end >= fn_today_ist()))"
+_ADMISSION_UNPAID = ("(NOT t.share_paid OR (NOT t.entrance_fee_paid AND NOT EXISTS ("
+                     "SELECT 1 FROM receivables r WHERE r.id = t.receivable_id AND r.status = 'paid')))")
+
 # ── 1a. team logins (users.role in accountant / supervisor / staff) ──────────────────────────────────────────────
 TEAM_ENTITIES = {
     # plural -> (singular/role, title, colour, icon)
@@ -128,8 +133,8 @@ _APT_COLS = "a.flat_number AS flat_number, a.owner_name AS owner_name"
 REGISTERS: dict[str, dict] = {
     "tenants": {
         "singular": "tenant", "table": "tenants", "title": "Tenants", "icon": "fa-key", "color": "#0891b2",
-        "kpi_title": "Tenants", "kpi_where": "t.is_active", "kpi_filter_label": "Active Tenants",
-        "select": f"t.id, t.tenant_name, t.tenant_mobile, t.tenancy_start, t.tenancy_end, t.is_active, {_APT_COLS}",
+        "kpi_title": "Active Tenants", "kpi_where": _TENANT_LIVE, "kpi_filter_label": "Active Tenants",
+        "select": f"t.id, t.tenant_name, t.tenant_mobile, t.tenancy_start, t.tenancy_end, {_TENANT_LIVE} AS is_active, {_APT_COLS}",
         "joins": _APT_JOIN, "order": "t.tenancy_start DESC, t.id DESC",
         "search": ["t.tenant_name", "t.tenant_mobile", "a.flat_number"],
         "list": [_col("Flat", "flat_number"), _col("Tenant", "tenant_name"), _col("Mobile", "tenant_mobile"),
@@ -144,7 +149,7 @@ REGISTERS: dict[str, dict] = {
     },
     "owner_loans": {
         "singular": "owner_loan", "table": "owner_loans", "title": "Owner Loans", "icon": "fa-hand-holding-usd",
-        "color": "#b45309", "kpi_title": "Owner Loans", "kpi_where": "t.principal > t.repaid_amount",
+        "color": "#b45309", "kpi_title": "Loans Outstanding", "kpi_where": "t.principal > t.repaid_amount",
         "kpi_filter_label": "Loans Outstanding",
         "select": f"t.id, t.loan_date, t.principal, t.interest_rate_pct, t.repaid_amount, "
                   f"(t.principal - t.repaid_amount) AS outstanding, t.due_date, t.purpose, {_APT_COLS}",
@@ -188,8 +193,8 @@ REGISTERS: dict[str, dict] = {
     },
     "owner_admissions": {
         "singular": "owner_admission", "table": "owner_admissions", "title": "Owner Admissions",
-        "icon": "fa-user-check", "color": "#16a34a", "kpi_title": "Owner Admissions",
-        "kpi_where": "(NOT t.entrance_fee_paid OR NOT t.share_paid)", "kpi_filter_label": "Fees Pending",
+        "icon": "fa-user-check", "color": "#16a34a", "kpi_title": "Admission Fees Pending",
+        "kpi_where": _ADMISSION_UNPAID, "kpi_filter_label": "Fees Pending",
         "select": f"t.id, t.admission_date, t.owner_name AS admitted_name, t.entrance_fee, t.entrance_fee_paid, "
                   f"t.share_count, t.share_paid, {_APT_COLS}",
         "joins": _APT_JOIN, "order": "t.admission_date DESC, t.id DESC",
@@ -238,7 +243,7 @@ REGISTERS: dict[str, dict] = {
     },
     "aoa_statutory_filings": {
         "singular": "aoa_statutory_filing", "table": "aoa_statutory_filings", "title": "Statutory Filings",
-        "icon": "fa-file-signature", "color": "#0f766e", "kpi_title": "Statutory Filings",
+        "icon": "fa-file-signature", "color": "#0f766e", "kpi_title": "Audits Pending",
         "kpi_where": "t.audit_signed_off_on IS NULL", "kpi_filter_label": "Audit Not Signed Off",
         "select": "t.id, t.fy_start_year, (t.fy_start_year || '-' || RIGHT((t.fy_start_year + 1)::text, 2)) AS fy_label, "
                   "t.statements_published_on, t.copy_to_authority_on, t.owner_summaries_sent_on, t.auditor_name, "
@@ -262,7 +267,8 @@ REGISTERS: dict[str, dict] = {
     "service_cutoff_proceedings": {
         "singular": "service_cutoff_proceeding", "table": "service_cutoff_proceedings",
         "title": "Service Cut-off Proceedings", "icon": "fa-plug", "color": "#9333ea",
-        "kpi_title": "Service Cut-offs", "kpi_where": "t.cut_off_on IS NULL", "kpi_filter_label": "Not Yet Cut Off",
+        "kpi_title": "Cut-offs In Progress", "kpi_where": "(t.status = 'in_progress' AND t.cut_off_on IS NULL)",
+        "kpi_filter_label": "In Progress",
         "select": f"t.id, t.service_type, t.arrears_amount, t.default_since, t.notice_served_on, t.status, "
                   f"t.cut_off_on, {_APT_COLS}",
         "joins": _APT_JOIN, "order": "t.default_since DESC NULLS LAST, t.id DESC",
@@ -447,7 +453,9 @@ def list_register(plural: str, sid, search, page_size, offset):
     if search:
         base += " AND (" + " OR ".join(f"{c}::text ILIKE %s" for c in d["search"]) + ")"
         params += [_like(search)] * len(d["search"])
-    rows = db._execute(f"SELECT {d['select']} {base} ORDER BY {d['order']} LIMIT %s OFFSET %s",
+    # The list keeps the full history; the rows the card counts come first.
+    order = d["order"] if d["kpi_where"] == "TRUE" else f"{d['kpi_where']} DESC, {d['order']}"
+    rows = db._execute(f"SELECT {d['select']} {base} ORDER BY {order} LIMIT %s OFFSET %s",
                        params + [page_size, offset], fetch_all=True) or []
     cnt = db._execute(f"SELECT COUNT(*) AS n {base}", params, fetch_one=True)
     return rows, int((cnt or {}).get("n", len(rows)))

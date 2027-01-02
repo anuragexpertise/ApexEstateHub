@@ -15,6 +15,7 @@ from app.security.audit_context import (
     get_current_user_role,
 )
 from app.security.guards import require_session
+from app.dash_apps.callbacks.card_catalogue_callbacks import invalidate_kpi_cache
 from app.services import up_aoa_actions as act
 
 _TOAST = Output("upc-toast", "children", allow_duplicate=True)
@@ -45,6 +46,8 @@ def _run(fn):
         ok, msg = fn(sid, uid)
     except Exception as exc:                                    # surface DB rule violations to the admin, never a blank page  # noqa: BLE001
         return _alert(f"Could not save: {exc}", "danger"), no_update
+    if ok:
+        invalidate_kpi_cache()   # the Registers cards count what these forms write
     body = render_up_compliance_body(act.load_card_data(sid)) if ok else no_update
     return _alert(msg, "success" if ok else "danger"), body
 
