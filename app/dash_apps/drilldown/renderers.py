@@ -119,6 +119,9 @@ _PORTAL_PERMS: dict[tuple[str, str], set[str]] = {
     # Edit/Delete buttons that would only ever fail. "new" is kept — it's
     # the "+ New" shortcut into the receipt form, a deliberate convenience.
     ("admin", "cashbook"):     {"view", "new"},
+    # Bought tickets are written by sell / cancel event only; there is no edit, delete or new form for them.
+    ("admin", "event_ticket_items"): {"view"},
+    ("admin", "event_tickets"):      {"view"},
     # Receipts: a posted receipt is frozen by trg_source_doc_guard, and the save handler has no
     # edit path (it used to insert a SECOND receipt on "Edit"). Admin may record, view and cancel
     # (delete = cancel, see loaders.delete_entity); a wrong receipt is cancelled and re-entered.

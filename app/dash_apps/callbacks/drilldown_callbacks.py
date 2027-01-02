@@ -1737,8 +1737,8 @@ def register_drilldown_callbacks(app):
                 else:
                     # pk is event_tickets.id — verify the full purchase.
                     et_row = db._execute(
-                        "SELECT status FROM event_tickets WHERE id = %s",
-                        (int(pk),), fetch_one=True,
+                        "SELECT status FROM event_tickets WHERE id = %s AND society_id = %s",
+                        (int(pk), sid), fetch_one=True,
                     )
                     if not et_row:
                         toast = {"_toast": {"type": "error", "message": "Event ticket not found"}}
@@ -6475,7 +6475,7 @@ def _save_event(db, d, sid, is_edit, pk):
         _ev_date = d.get("event_date")
         if _ev_date:
             try:
-                if dt_date.fromisoformat(str(_ev_date)[:10]) < dt_date.today():
+                if dt_date.fromisoformat(str(_ev_date)[:10]) < today_ist():
                     return False, "Event date cannot be in the past", None
             except (ValueError, TypeError):
                 return False, "Invalid event date", None

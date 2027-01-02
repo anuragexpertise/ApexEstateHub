@@ -8106,7 +8106,7 @@ CREATE OR REPLACE FUNCTION fn_sell_event_ticket(
     p_quantity_child  INT DEFAULT 0,
     p_mode         VARCHAR DEFAULT 'cash',
     p_created_by   INT DEFAULT NULL,
-    p_issued_date  DATE DEFAULT CURRENT_DATE,
+    p_issued_date  DATE DEFAULT fn_today_ist(),
     p_particulars  TEXT DEFAULT NULL,
     p_cheque_no       VARCHAR DEFAULT NULL,
     p_transaction_id  VARCHAR DEFAULT NULL
@@ -8174,7 +8174,7 @@ BEGIN
         END IF;
     END IF;
 
-    IF v_event.event_date < CURRENT_DATE THEN
+    IF v_event.event_date < fn_today_ist() THEN
         RAISE EXCEPTION 'Cannot sell tickets for past events';
     END IF;
 
@@ -8301,7 +8301,9 @@ BEGIN
         event_ticket_id := p_event_ticket_id; receipt_id := NULL; msg := 'Error: Event ticket not found'; RETURN NEXT; RETURN;
     END IF;
     
-    IF v_et.status = 'active' THEN
+    -- A booking left 'active' over an unconfirmed receipt still has its money to verify.
+    IF v_et.status = 'active' AND NOT EXISTS (
+        SELECT 1 FROM receipts r WHERE r.id = v_et.receipt_id AND r.status = 'pending') THEN
         event_ticket_id := p_event_ticket_id; receipt_id := v_et.receipt_id; msg := 'Already verified'; RETURN NEXT; RETURN;
     END IF;
     
@@ -8333,14 +8335,14 @@ BEGIN
     SET status = 'active'
     WHERE id = p_event_ticket_id;
     
-    -- Update event_ticket_items to active
-    UPDATE event_ticket_items
+    -- Update event_ticket_items to active (never revive a used or cancelled ticket)
+    UPDATE event_ticket_items i
     SET status = 'active'
-    WHERE event_ticket_id = p_event_ticket_id;
+    WHERE i.event_ticket_id = p_event_ticket_id AND i.status = 'pending';
     
     event_ticket_id := p_event_ticket_id;
     receipt_id := v_et.receipt_id;
-    msg := 'Verified: event ticket #' || p_event_ticket_id::TEXT || ' and ' || COALESCE(v_et.receipt_id, 0)::TEXT || ' items updated to active';
+    msg := 'Verified: event ticket #' || p_event_ticket_id::TEXT || ' and its tickets are active';
     RETURN NEXT;
 END;
 $$;
