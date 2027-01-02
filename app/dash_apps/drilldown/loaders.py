@@ -1266,6 +1266,12 @@ def events_list_sql(select: str, sid, search, role) -> tuple[str, list]:
     return sql, params
 
 
+def _open_poll_sql(status) -> str:
+    """The "active" list holds what is still open for voting, like the Active Polls card: a poll past ends_at but not
+    yet declared by the scheduler is not open. ends_at is IST wall-clock time."""
+    return " AND (ends_at IS NULL OR ends_at > (NOW() AT TIME ZONE 'Asia/Kolkata'))" if status == "active" else ""
+
+
 def _build_list_sql(entity: str, filters: dict, page: int = 1,
                     page_size: int = PAGE_SIZE) -> tuple[str, tuple]:
     """
@@ -1341,7 +1347,8 @@ def _build_list_sql(entity: str, filters: dict, page: int = 1,
     # ── POLLS ──────────────────────────────────────────────────────
     if entity == "polls":
         from app.security.audit_context import get_current_user_id as _uid
-        return ("SELECT l.* FROM fn_polls_list(%s,%s,%s) l WHERE fn_poll_visible_to(l.id, %s) LIMIT %s OFFSET %s",
+        return ("SELECT l.* FROM fn_polls_list(%s,%s,%s) l WHERE fn_poll_visible_to(l.id, %s)"
+                + _open_poll_sql(filters.get("status")) + " LIMIT %s OFFSET %s",
                 (sid, s, filters.get("status"), _uid(), page_size, offset))
 
     # ── CONCERNS ────────────────────────────────────────────────────────
@@ -1977,13 +1984,14 @@ def load_list(
             p_status = filters.get("status")
             from app.security.audit_context import get_current_user_id as _uid
             rows = db._execute(
-                "SELECT l.* FROM fn_polls_list(%s,%s,%s) l WHERE fn_poll_visible_to(l.id, %s) LIMIT %s OFFSET %s",
+                "SELECT l.* FROM fn_polls_list(%s,%s,%s) l WHERE fn_poll_visible_to(l.id, %s)"
+                + _open_poll_sql(p_status) + " LIMIT %s OFFSET %s",
                 (sid, s, p_status, _uid(), page_size, offset), fetch_all=True,
             ) or []
             cnt_query = "SELECT COUNT(*) AS n FROM polls WHERE society_id=%s AND fn_poll_visible_to(id, %s)"
             cnt_params = [sid, _uid()]
             if p_status:
-                cnt_query += " AND status=%s"
+                cnt_query += " AND status=%s" + _open_poll_sql(p_status)
                 cnt_params.append(p_status)
             cnt = db._execute(cnt_query, tuple(cnt_params), fetch_one=True)
             return rows, int((cnt or {}).get("n", len(rows)))

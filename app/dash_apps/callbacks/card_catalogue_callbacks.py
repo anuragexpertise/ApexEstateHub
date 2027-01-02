@@ -111,7 +111,7 @@ def _style_kpi_value(card_id, value, raw):
 # refresh_kpi_values() would use, without duplicating any SQL here.
 SCOPED_CARD_IDS = {
     "admin": {
-        "kpi_concerns_assigned",
+        "kpi_concerns_assigned", "kpi_polls_total", "kpi_polls_active",
     },
     # Supervisor / staff: their own concerns_assigns rows (SPV / STF, entity_id = users.id)
     "supervisor": {"kpi_concerns_assigned", "kpi_concerns_resolved"},
@@ -120,7 +120,7 @@ SCOPED_CARD_IDS = {
         "kpi_apartments_dues", "kpi_receivables_total", "kpi_advance_credits",
         "kpi_my_pending_dues", "kpi_my_overdue_dues", "kpi_receipts_month", "kpi_my_receipts",
         "kpi_concerns_open", "kpi_concerns_not_closed", "kpi_concerns_total", "kpi_gate_logs", "kpi_owner_member_since",
-        "kpi_events_tickets",
+        "kpi_events_tickets", "kpi_polls_total", "kpi_polls_active",
     },
     "vendor": {
         "kpi_receipts_month", "kpi_receivables_total", "kpi_my_pass_expiry",
@@ -378,6 +378,10 @@ def register_card_catalogue_callbacks(app):
             if card_id == "kpi_todo_tasks":
                 # Personal to the signed-in user, whatever the role (an owner who is an office-bearer, an admin, a guard).
                 return (("SELECT COUNT(*)::INT AS v FROM fn_todo_tasks(%s, %s)"), (sid, own_user_id)) if own_user_id else None
+            if card_id in ("kpi_polls_total", "kpi_polls_active"):
+                # Same visibility rule as the list: committee polls are for the committee and the society admin.
+                return ((KPI_CARDS[card_id]["query"] + " AND fn_poll_visible_to(id, %s)", (sid, own_user_id))
+                        if sid and own_user_id else None)
             if card_id == "kpi_events_total":
                 # Only events this role may attend (events.open_to); the same for everyone in the role.
                 audience = _EVENT_AUDIENCE.get(role)

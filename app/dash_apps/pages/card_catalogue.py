@@ -627,7 +627,8 @@ KPI_CARDS = {
     },
 
     "kpi_polls_active": {
-        "query": "SELECT COUNT(*) AS v FROM polls WHERE society_id=%s AND status='active'",
+        "query": "SELECT COUNT(*) AS v FROM polls WHERE society_id=%s AND status='active' "
+                 "AND (ends_at IS NULL OR ends_at > (NOW() AT TIME ZONE 'Asia/Kolkata'))",
         "params": 1, "format": "number",
         "icon": "fa-circle-check", "color": "#2ecc71",
         "title": "Active Polls", "group": "Polls",

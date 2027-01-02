@@ -12,6 +12,7 @@ from app.security.audit_context import (
 from app.security.authorization import Cap
 from app.security.guards import require_session
 from app.security.service_guard import audit_event, authorize_resource, blocks, check
+from app.utils import now_ist
 from app.utils.ux_toasts import error_toast
 from database.db_manager import db
 
@@ -208,13 +209,13 @@ def register_poll_callbacks(app):
         if ends_at:
             try:
                 _naive = _dt.datetime.strptime(ends_at, "%Y-%m-%dT%H:%M")  # noqa: DTZ007
-                _utc = _naive.astimezone().astimezone(_dt.timezone.utc)
-                if _utc <= _dt.datetime.now(_dt.timezone.utc):
+                # The picker gives IST wall-clock time and polls.ends_at stores exactly that.
+                if _naive <= now_ist().replace(tzinfo=None):
                     return html.Div([
                         html.I(className="fas fa-exclamation-triangle me-2", style={"color": "#e59620"}),
                         "Poll end time must be in the future.",
                     ], className="alert alert-warning mt-2")
-                ends_at = _utc.strftime("%Y-%m-%d %H:%M:%S")
+                ends_at = _naive.strftime("%Y-%m-%d %H:%M:%S")
             except ValueError:
                 return html.Div([
                     html.I(className="fas fa-exclamation-triangle me-2", style={"color": "#e59620"}),

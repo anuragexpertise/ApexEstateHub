@@ -42,26 +42,22 @@ def _get_next_poll_event_time():
             logger.error(f"Error fetching next poll event time: {e}")
         return None
 
+# The longest a poll can stay undeclared after ends_at if its own wake-up is missed (restart, sleep, lock held).
+POLL_SWEEP_SECONDS = 300
+
+
 def poll_scheduler_loop():
     logger.info("Event-driven poll scheduler loop started.")
     while True:
         poll_event_signal.clear()
-        next_run = _get_next_poll_event_time()
-        
-        if not next_run:
-            poll_event_signal.wait()
-            continue
-            
-        now = now_ist()
-        wait_seconds = (as_ist(next_run) - now).total_seconds()
-        
-        if wait_seconds > 0:
-            poll_event_signal.wait(timeout=wait_seconds)
-            if poll_event_signal.is_set():
-                continue
-                
+        # Run first: the next-event query only looks forward, so polls that ended while the app was down
+        # would otherwise stay 'active' until some other poll came due.
         expire_polls_job()
-        time.sleep(1)
+        next_run = _get_next_poll_event_time()
+        wait_seconds = POLL_SWEEP_SECONDS
+        if next_run:
+            wait_seconds = min(max((as_ist(next_run) - now_ist()).total_seconds(), 1), POLL_SWEEP_SECONDS)
+        poll_event_signal.wait(timeout=wait_seconds)
 
 
 def retention_sweep_loop():
