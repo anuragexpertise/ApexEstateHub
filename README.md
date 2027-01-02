@@ -72,6 +72,87 @@ source code. Treat any value that appears in `git log -p` as compromised.
 **What an owner can now do, in one place:** see the passbook (opening arrears included), get a push when each bill is raised, open and print / save / e-mail an invoice, and see their own payments. The committee gets correcting journals (Treasurer prepares, President or Secretary approves) and a read-only journal register for the auditor.
 
 ---
+## Recent Changes — 1–2 Jan 2027: Admin portal KPI reviews
+
+The KPI cards on the Admin portal were checked one by one against the lists they open. Tabs covered: **Dashboard, Channels, Assets, Events, Concerns, Polls, Registers**. The Enrolled, Financials, Receipts, Expenses and Settings tabs have no review in this round.
+
+**Existing databases:** several fixes are in `database/estatehub.sql`. Run `pg_dump` first, then `python3 database/alter_database.py --upsert --dry-run`, then `--upsert`, then `python3 database/app_role.py --apply`.
+
+Last full test run (2 Jan 2027, with live database tests): 3753 passed, 14 failed, 3 skipped. The failures were there before these changes (`test_committee_service`, `test_icai_engine`, `test_icai_live`, `test_seed_societies_live`).
+
+### Dashboard
+
+| Change | Files | Description |
+|---|---|---|
+| **A card and its list agree** | `app/dash_apps/pages/card_catalogue.py`, `app/dash_apps/drilldown/loaders.py`, `app/dash_apps/callbacks/card_catalogue_callbacks.py` | Vendor Passes counts active vendors holding a valid pass. Security On Duty and Off Duty count guards, not gate rows. Attendance covers all employees (`SEC`, `ACC`, `SPV`, `STF`). Pending receipts open only unreconciled rows. List totals follow the search box. |
+| **Personal cards stay personal** | `app/dash_apps/callbacks/card_catalogue_callbacks.py` | To-do and "assigned to me" counts are cached under the signed-in user, so one admin is never shown another's number. |
+| **Indian date** | `app/dash_apps/drilldown/loaders.py` | The month filter uses the IST date. |
+| **Names in the gate log** | `database/estatehub.sql` | Office employees show by name. |
+| **Customize editor** | `app/dash_apps/callbacks/customize_callbacks.py`, `app/dash_apps/callbacks/customize_kpi_callbacks.py` | The 12-card limit is gone, a card cannot be added twice, and a removed default card can be added back. |
+
+### Channels
+
+| Change | Files | Description |
+|---|---|---|
+| **Pending cards count channels** | `app/dash_apps/pages/card_catalogue.py`, `app/dash_apps/drilldown/loaders.py` | A channel counts once while it has an open alert (`pending` or `calling`, not expired). This applies to all pending, school bus and taxi. "Pending Gate Approvals" is renamed **Pending Channel Alerts**. |
+| **Contacts hidden from residents** | `app/dash_apps/drilldown/loaders.py` | Residents see a subscriber's flat, name and status, not phone or email. |
+| **Owner and visitor rows** | `database/estatehub.sql`, `app/dash_apps/drilldown/loaders.py` | A visitor login is no longer shown as a flat's owner. Admins can only view visitors. |
+
+### Assets
+
+| Change | Files | Description |
+|---|---|---|
+| **Disposed Assets card** | `app/dash_apps/pages/card_catalogue.py`, `app/dash_apps/drilldown/registry.py` | Opens disposed assets only. |
+| **Posted assets cannot be deleted** | `app/dash_apps/drilldown/loaders.py` | An asset with ledger entries or expenses cannot be hard-deleted. Use Sell / Dispose. |
+
+### Events
+
+| Change | Files | Description |
+|---|---|---|
+| **Cancel Event** | `database/estatehub.sql`, `app/dash_apps/drilldown/loaders.py`, `app/dash_apps/callbacks/drilldown_callbacks.py` | Admin-only, asks for a second click. It cancels the event and its unused tickets and tells the buyers. Money is not moved: reverse or refund receipts through maker-checker. A past event cannot be cancelled. |
+| **Cancelled tickets** | `app/dash_apps/drilldown/loaders.py`, `app/dash_apps/pages/card_catalogue.py`, `app/services/qr_service.py` | Ticket cards and lists leave out cancelled tickets, bookings and receipts. The gate refuses a ticket whose receipt was cancelled. |
+| **Who sees what** | `app/dash_apps/drilldown/loaders.py`, `app/dash_apps/callbacks/drilldown_callbacks.py` | `open_to` is applied to the event list, count and profile. Owners, vendors and security open only their own tickets. A booking and a single ticket are separate records. |
+| **Verify confirms the booking** | `app/dash_apps/drilldown/loaders.py`, `database/estatehub.sql` | Verify on one ticket confirms the whole booking's receipt. Booking verification is limited to the admin's own society. Admin ticket lists are view-only. |
+| **Vendor tickets** | `database/estatehub.sql`, `app/dash_apps/callbacks/drilldown_callbacks.py` | A vendor cannot buy a ticket; the society admin can issue one. |
+| **Indian date** | `app/dash_apps/pages/card_catalogue.py`, `app/dash_apps/drilldown/loaders.py`, `database/estatehub.sql` | Upcoming events, ticket cards, event creation and ticket sale use the IST date. |
+
+### Concerns
+
+| Change | Files | Description |
+|---|---|---|
+| **Total Concerns scope** | `app/dash_apps/callbacks/card_catalogue_callbacks.py`, `app/dash_apps/callbacks/drilldown_callbacks.py` | Society-wide for admin, supervisor and staff, closed concerns included. Owners, vendors and security see only their own. |
+| **Personal counts** | `app/dash_apps/callbacks/card_catalogue_callbacks.py` | Concern cards that depend on the signed-in user are cached per login. |
+
+### Polls
+
+| Change | Files | Description |
+|---|---|---|
+| **Expired polls are not "active"** | `app/dash_apps/pages/card_catalogue.py`, `app/dash_apps/drilldown/loaders.py` | Active Polls and its list drop a poll once `ends_at` (IST) has passed, even before results are declared. The scheduler declares overdue polls as soon as it starts. |
+| **Same visibility as the list** | `app/dash_apps/callbacks/card_catalogue_callbacks.py`, `app/dash_apps/drilldown/loaders.py` | Committee polls are counted only for the committee and the society admin. |
+| **Voted polls are kept** | `app/dash_apps/drilldown/loaders.py`, `database/estatehub.sql` | A poll with votes cannot be deleted (`trg_polls_keep_voted`). Removing a whole society still works. |
+
+### Registers
+
+| Change | Files | Description |
+|---|---|---|
+| **Cards match the register** | `app/dash_apps/pages/card_catalogue.py`, `app/dash_apps/drilldown/loaders.py` | Clicking a card opens the full register with the counted rows first. Saving on the compliance card refreshes the counts. |
+| **Active Tenants** | `app/dash_apps/pages/card_catalogue.py` | Ended tenancies are not counted. |
+| **Admission Fees Pending** | `database/estatehub.sql` | `fn_record_admission` no longer crashes. A fee paid through Pay Dues clears the card. An unpaid fee is posted to the Capital Account unless a dedicated entrance-fee account exists (confirm the treatment with your CA). |
+| **Borrowing Approvals** | `database/estatehub.sql` | An approval given with reference and date is accepted. |
+| **Audits Pending** | `database/estatehub.sql` | A future sign-off date is refused. A zero does not mean the return was filed. |
+| **Cut-offs In Progress** | `app/dash_apps/pages/card_catalogue.py` | Withdrawn proceedings are not counted. |
+| **Compliance Flags** | `app/dash_apps/pages/card_catalogue.py` | The card only counts. No screen clears a flag yet. |
+| **New entry forms** | `app/dash_apps/pages`, `app/dash_apps/callbacks` | Tenants, owner admissions and borrowings can now be recorded on the [UP AOA Compliance card](#up-aoa-compliance-card-admin--financials), for `UP_AOA_2010` societies. |
+
+### Also changed (added, not part of the review)
+
+| Change | Files | Description |
+|---|---|---|
+| **Patrol Compliance tab** | `app/dash_apps/pages/card_catalogue.py`, `app/dash_apps/callbacks/card_catalogue_callbacks.py` | New Admin tab with Scans Today and Tasks Completed / Missed / Pending, plus patrol locations. "Today" on these cards is the database date (`CURRENT_DATE`). |
+| **Emergency alert** | `app/services/push_service.py` | Goes to residents, admin, staff and guards, not vendors or visitors, and reports when it could not be saved. |
+
+---
+
 ## Recent Changes — 25 Dec 2026: event & event-ticket workflow hardening
 
 | Change | Files | Description |
@@ -80,7 +161,7 @@ source code. Treat any value that appears in `git log -p` as compromised.
 | **Event ticket buyer roles redefined** | `app/dash_apps/callbacks/drilldown_callbacks.py` (`_SPECIAL_ENTITY_ROLES`), `app/services/push_service.py` | `event_ticket`/`event_ticket_new` write permission now includes `apartment, staff, supervisor, accountant, auditor, ca, adviser, security` (vendor removed — vendors are "outsiders" under the new scheme). Staff roles gained self-buy capability. Vendors can no longer buy tickets. |
 | **Visitor logins blocked from buying** | `database/estatehub.sql` (`fn_sell_event_ticket`) | The function now rejects `user_type = 'visitor'` buyers, closing the gap where a visitor login (role=`apartment`, user_type=`visitor`) could pass the role check but has no purchasing entitlement. |
 | **Ticket profile renders every item's QR** | `app/dash_apps/drilldown/loaders.py`, `app/dash_apps/drilldown/renderers.py` | The post-save toast links to the parent `event_tickets.id`, but the profile previously rendered only one QR using that id as a ticket-item id (wrong ticket, or no ticket at all). It now discriminates parent vs item: parent profiles render a QR card per ticket item (Adult + Child), item profiles render the single item's QR, print and email flow use the item id. |
-| **Verify branches parent vs item** | `app/dash_apps/callbacks/drilldown_callbacks.py` (`verify_event_ticket`) | The Verify action always queried `event_ticket_items`, so verifying from a parent ticket profile verified a random/unrelated item. It now branches: parent `event_tickets.id` → `fn_verify_event_ticket` (receipt + all items → active); item `event_ticket_items.id` → `verify_event_ticket_item` (single item only). |
+| **Verify branches parent vs item** | `app/dash_apps/callbacks/drilldown_callbacks.py` (`verify_event_ticket`) | The Verify action always queried `event_ticket_items`, so verifying from a parent ticket profile verified a random/unrelated item. It now branches: parent `event_tickets.id` → `fn_verify_event_ticket` (receipt + all items → active); item `event_ticket_items.id` → `verify_event_ticket_item` (since 1 Jan 2027 this confirms the whole booking). |
 | **Ticket list scoped to buyer for every resident role** | `app/dash_apps/callbacks/drilldown_callbacks.py` (`_apply_portal_filters`), `app/dash_apps/drilldown/loaders.py` | `list_event_ticket_items` was owner-scoped only; vendor/security now get `owner_user_id` too, so each resident sees only their own tickets (and `qr_payload` stays off the list). Item profiles are additionally scoped to the caller's `user_id` unless admin. |
 | **Free tickets confirm immediately** | `database/estatehub.sql` (`fn_sell_event_ticket`) | Zero-amount bookings now confirm to `active` straight away instead of sitting `pending` awaiting admin verification. Paid bookings by non-admin still await verification. |
 | **Booking reference persisted** | `database/estatehub.sql` (`fn_sell_event_ticket`) | `EVT-REF-<society>-<user>-<event>` is now written to `event_tickets.booking_reference` (was generated in-memory only and never stored). |
@@ -1865,7 +1946,7 @@ Everything derived from a pack is generated or validated from it: the SQL seed b
 - Meetings and resolutions are recorded by Master; there is no admin/secretary entry screen and no read-only mirror on the Admin UP AOA Compliance card.
 - A poll that carries does not create a resolution; ratification at a GBM is manual.
 - Voting for Board elections with undivided-interest weighting (bye-law 8) is implemented in SQL (`fn_board_election_eligibility`, `fn_declare_board_election_results`) but has no UI on the compliance card yet; advisory polls still use one-apartment-one-vote.
-- Daily cashbook signatures (bye-law 23(f)), tenant records (s.18(2)), borrowing approvals (bye-law 44(d)), investment checks (bye-law 45), and entrance fee / share capital (bye-laws 4, 5) are tracked in tables and checked by functions, but have no write side on the compliance card yet.
+- Daily cashbook signatures (bye-law 23(f)) and investment checks (bye-law 45) are tracked in tables and checked by functions, but have no write side on the compliance card yet.
 
 > Confirm bye-law numbers and the statute-backed clause list with an advocate before relying on them in a filing.
 
@@ -1884,12 +1965,18 @@ The card **records and checks**; it never files with an authority, never disqual
 | 5 | Cutting an essential service (s.22) | Opens a proceeding, records each of the 7 steps, and sees the exact blocker list + earliest lawful cut-off date | `upc-s22-*` |
 | 6 | Loans to owners (bye-law 3(1)(f)) | Records a disbursement and repayments — see below | `upc-ln-*`, `upc-rp-*` |
 | 7 | Cash & cheque limits | **Read-only**: petty-cash badge + the last 10 `compliance_flags` | — |
-| 8 | Entrance fee + share capital (bye-laws 4, 5) | Records owner admission; checks and marks entrance fee (₹1,000) and share capital (one share per owner) paid | `upc-ef-*`, `upc-sc-*` |
+| 8 | Entrance fee + share capital (bye-laws 4, 5) | Records owner admission; marks entrance fee (₹1,000) and share capital (one share per owner) received | `upc-ad-*`, `upc-ap-*` |
 | 9 | Cashbook signature (bye-law 23(f)) | Checks daily cashbook signed; signs a day via the action service | `upc-cb-*` |
 | 10 | Investments (bye-law 45) | Validates new deposits against permitted institution types | `upc-in-*` |
-| 11 | Borrowing (bye-law 44(d)) | Records borrowing and checks CA approval status | `upc-br-*` |
-| 12 | Tenant liability (s.18(2)) | Records tenant of record; shows joint liability status per flat | `upc-te-*` |
+| 11 | Borrowing (bye-law 44(d)) | Records a borrowing with its CA approval reference and date | `upc-br-*` |
+| 12 | Tenant liability (s.18(2)) | Records tenants and sets a tenancy's end date | `upc-tn-*` |
 | 13 | Board elections (bye-law 8) | Weighted voting by undivided interest; declares results | `upc-be-*`, `upc-vt-*` |
+
+**Admissions and borrowings: what the forms do and do not do**
+
+- **Entrance fee:** an unpaid fee goes to the flat's dues. You collect it through Pay Dues, and the admission form won't let you tick it off by hand.
+- **Money:** ticking "already received", or recording a borrowing, only updates the register. Record the money through Receipts.
+- **New owner:** entering a different owner name for a flat raises a new fee, but replaces the earlier admission row, because the database allows one per flat.
 
 Python side is `app/services/up_aoa_actions.py` (every handler returns `(ok, message)` and re-checks society ownership via `_owns()` before touching a browser-supplied id) plus `app/dash_apps/pages/up_compliance_card.py` (renderer). **The rules are enforced in SQL**; `up_aoa_actions` only validates form input and calls them.
 
@@ -3361,17 +3448,19 @@ The following tables map every user-reachable workflow in the application, organ
 
 | Name of Workflow | Sequence of Interaction on UI/UX | Goal of Workflow |
 |---|---|---|
-| **Admin → Society Dashboard** | Sidebar: Dashboard → 12 KPI cards (`kpi_apartments_dues`, `kpi_vendors_passes`, `kpi_security_on_duty`, `kpi_attendance_count`, `kpi_events_total`, `kpi_concerns_not_closed`, `kpi_concerns_assigned`, `kpi_gate_logs`, `kpi_assets_count`, `kpi_receipts_pending`, `kpi_channels_total`, `kpi_nocs_total`) → drill panel | High-level society health overview; one-click drill into any entity |
+| **Admin → Society Dashboard** | Sidebar: Dashboard → 12 default KPI cards (`kpi_todo_tasks`, `kpi_apartments_dues`, `kpi_security_on_duty`, `kpi_attendance_count`, `kpi_events_total`, `kpi_concerns_not_closed`, `kpi_concerns_assigned`, `kpi_gate_logs`, `kpi_assets_count`, `kpi_receipts_pending`, `kpi_nocs_total`, `kpi_receivables_overdue`) → drill panel. More can be added in Customize | High-level society health overview; one-click drill into any entity |
 | **Admin → Enrolled Members** | Sidebar: Enrolled → 3 KPI cards (`kpi_apartments_total`, `kpi_vendors_total`, `kpi_security_total`) → `list_apartments` / `list_vendors` / `list_security` → profile → Edit / Gate Pass / Pay Dues / Sell Pass / Toggle Duty | CRUD for apartments, vendors, security staff; sidebar `+` quick-link for New |
 | **Admin → Financials** | Sidebar: Financials → 10 KPI cards (`kpi_receipts_month`, `kpi_receipts_total`, `kpi_expenses_month`, `kpi_expenses_total`, `kpi_security_salaries_due`, `kpi_cash_in_hand`, `kpi_bank_balance`, `kpi_cashbook_open`, `kpi_ledger_open`, `kpi_fy_closing_report`) → lists / reports; sidebar `+` New Receipt / `−` New Expense | Track income/expenses, cashbook, ledger; create receipts/expenses; FY closing report |
 | **Admin → Fund Management** | Sidebar: Financials → `kpi_fund_management` nav tile → `form_fund_management` card: Fund Balances (gross / statutory lock / drawable) → **Utilize Fund** (honours `statutory_lock_pct`) → **Appropriate Income → Fund** (Dr income / Cr fund; non-admins get a `pending` row) → **Fund Deposit Routing** (per-fund destination bank account) → Recent Utilizations + Recent Appropriations logs with Confirm/Cancel on pending rows; **Reload Data** refreshes all four surfaces | Admin-only. See [§9 Financial Module](#9-financial-module) for the accounting and segregation rules |
 | **Admin → Bank Reconcile** | Receipts / Expenses list → **Bulk Reconcile** (or per-row **Reconcile**) → pick the **Bank Account** the statement is from → download template → upload Excel → auto-matched / needs-review / unmatched summary; **Post Unmatched** / **Delete Unreconciled** | Reconcile an uploaded statement against receipts/expenses, restricted to rows whose money actually landed in the chosen account |
-| **Admin → UP AOA Compliance** | Sidebar: Financials → `kpi_up_compliance` nav tile → `form_up_compliance` card, 7 sections: ① **Bye-law 49 filings** — record the 3 filing dates + auditor, tick the owner/loanee annexures, **download the Owners + Loanees XLSX** ② **Undivided interest & billing basis** — backfill missing % from area, switch society-wide maintenance to per-% billing with a monthly budget ③ **Transfers & No Dues** — record a flat transfer (auto-levies the ½% Major Repair Fund fee), set No Dues requested/refused/issued ④ **Bye-law 7** — election date + year basis → the list of flats barred from voting/standing ⑤ **s.22 service cut-off** — open a proceeding, record each of the 7 steps, see the blocker list and earliest lawful date ⑥ **Loans to owners** — record a disbursement (resolution ref mandatory) and repayments ⑦ **Cash & cheque limits** — read-only petty-cash badge + compliance flags. **Reload Data** refreshes the whole card | Admin-only, and only for societies whose `society_legal_regime` is `UP_AOA_2010` — otherwise the card says so and hides. The card records and checks; it never files, disqualifies or cuts. See [§9](#up-aoa-compliance-card-admin--financials) |
+| **Admin → UP AOA Compliance** | Sidebar: Financials → `kpi_up_compliance` nav tile → `form_up_compliance` card, including forms for tenants, owner admissions and borrowings, and these 7 sections: ① **Bye-law 49 filings** — record the 3 filing dates + auditor, tick the owner/loanee annexures, **download the Owners + Loanees XLSX** ② **Undivided interest & billing basis** — backfill missing % from area, switch society-wide maintenance to per-% billing with a monthly budget ③ **Transfers & No Dues** — record a flat transfer (auto-levies the ½% Major Repair Fund fee), set No Dues requested/refused/issued ④ **Bye-law 7** — election date + year basis → the list of flats barred from voting/standing ⑤ **s.22 service cut-off** — open a proceeding, record each of the 7 steps, see the blocker list and earliest lawful date ⑥ **Loans to owners** — record a disbursement (resolution ref mandatory) and repayments ⑦ **Cash & cheque limits** — read-only petty-cash badge + compliance flags. **Reload Data** refreshes the whole card | Admin-only, and only for societies whose `society_legal_regime` is `UP_AOA_2010` — otherwise the card says so and hides. The card records and checks; it never files, disqualifies or cuts. See [§9](#up-aoa-compliance-card-admin--financials) |
 | **Admin → Channels** | Sidebar: Channels → 4 KPI cards (`kpi_channels_total`, `kpi_channels_active`, `kpi_channels_pending` → `list_channels` → `profile_channel`; `kpi_presumed_visitor` → `list_visitors`) → Create / Subscribe / Trigger Alert / View Subscribers | Manage school bus, taxi, visitor alert channels and subscriptions |
 | **Admin → Assets** | Sidebar: Assets → 3 KPI cards (`kpi_assets_count`, `kpi_assets_value` → `list_active_assets`; `kpi_assets_disposed` → `list_assets`) → `profile_asset` → Edit / Dispose | Buy, manage, depreciate, and dispose of society assets |
-| **Admin → Events** | Sidebar: Events → 2 KPI cards (`kpi_events_total`, `kpi_events_tickets`) → `list_events` / `list_event_ticket_items` → profile → Edit / Sell Tickets | Create/edit events, sell/manage event tickets |
-| **Admin → Concerns** | Sidebar: Concerns → 2 KPI cards (`kpi_concerns_not_closed`, `kpi_concerns_total`) → `list_concerns` → `profile_concern` → Invite / Assign / Accept / Decline / Resolved / Close (Close appears only once every assignee has resolved) | Full concern lifecycle management |
-| **Admin → Polls** | Sidebar: Polls → 2 KPI cards (`kpi_polls_total`, `kpi_polls_active`) → `list_polls` → `profile_poll` → Edit / Declare Results / Close | Create, manage, and close community polls |
+| **Admin → Events** | Sidebar: Events → 2 KPI cards (`kpi_events_total`, `kpi_events_tickets`) → `list_events` / `list_event_ticket_items` → profile → Edit / Sell Tickets / Cancel Event | Create, edit and cancel events; sell and verify tickets |
+| **Admin → Concerns** | Sidebar: Concerns → 2 KPI cards (`kpi_concerns_not_closed`, `kpi_concerns_total`, closed ones included) → `list_concerns` → `profile_concern` → Invite / Assign / Accept / Decline / Resolved / Close (Close appears only once every assignee has resolved) | Full concern lifecycle management |
+| **Admin → Polls** | Sidebar: Polls → 2 KPI cards (`kpi_polls_total`, `kpi_polls_active`, open for voting only) → `list_polls` → `profile_poll` → Edit / Declare Results / Close | Create, manage, and close community polls; a poll with votes cannot be deleted |
+| **Admin → Registers** | Sidebar: Registers → 8 KPI cards (`kpi_tenants_count`, `kpi_owner_loans_count`, `kpi_apartment_transfers_count`, `kpi_owner_admissions_count`, `kpi_borrowing_approvals_count`, `kpi_compliance_flags_count`, `kpi_aoa_statutory_filings_count`, `kpi_service_cutoff_proceedings_count`) → full register, counted rows first | Read the statutory registers; entries are made on the UP AOA Compliance card |
+| **Admin → Patrol Compliance** | Sidebar: Patrol Compliance → 5 KPI cards (`kpi_patrol_scans_today`, `kpi_patrol_tasks_completed`, `kpi_patrol_tasks_missed`, `kpi_patrol_tasks_pending`, `kpi_patrol_locations`) → lists | See guard scans and patrol tasks |
 | **Admin → Evaluate Pass** | Sidebar: Evaluate Pass → QR Scanner → Entry IN / Exit OUT / NFC Patrol; Manual QR entry; Recent Scans; KPIs (`kpi_events_total`, `kpi_concerns_assigned`) | Gate access control via QR scanning (shared with Security portal) |
 | **Admin → Customize** | Sidebar: Customize → Layout Editor → Select Portal/Tab → Drag-and-drop KPIs → Save/Reset | Customize KPI dashboard layout per portal/tab per society |
 | **Admin → Settings** | Sidebar: Settings → 10 KPI cards (`kpi_societies_calc_start_date`, `kpi_plan_validity`, `kpi_accounts_count`, `kpi_apt_charges_count`, `kpi_ven_charges_count`, `kpi_compliance_settings`, `kpi_time_qr`, `kpi_patrol_locations`, `kpi_tds_rates`, `kpi_qr_reissue`) → drill into respective entities | Society config: accounts, charge rules, compliance, attendance QR, patrol, TDS, QR reissue |
