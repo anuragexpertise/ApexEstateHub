@@ -8142,6 +8142,14 @@ BEGIN
         RAISE EXCEPTION 'Visitors cannot buy event tickets';
     END IF;
 
+    SELECT (role = 'admin' OR is_master_admin) INTO v_is_admin
+      FROM users WHERE id = p_created_by;
+
+    -- Vendors are outsiders: they never buy for themselves; the society admin may issue them tickets (open_to 'all').
+    IF v_role = 'vendor' AND v_is_admin IS NOT TRUE THEN
+        RAISE EXCEPTION 'Vendors cannot buy event tickets. Ask the society admin to issue them.';
+    END IF;
+
     SELECT e.* INTO v_event FROM events e
     WHERE e.id = p_event_id AND e.society_id = v_society_id;
     IF NOT FOUND THEN RAISE EXCEPTION 'Event not found'; END IF;
@@ -8159,7 +8167,7 @@ BEGIN
         END IF;
     ELSIF v_event.open_to = 'all' THEN
         IF NOT (
-            v_role = 'apartment'
+            v_role IN ('apartment', 'vendor')
             OR v_role IN ('staff', 'supervisor', 'accountant', 'auditor', 'ca', 'adviser', 'security')
         ) THEN
             RAISE EXCEPTION 'This event is open to all society members';
@@ -8201,9 +8209,6 @@ BEGIN
 
     v_bank_acc   := fn_resolve_bank_leg(v_society_id, p_mode);
     v_journal_id := NEXTVAL('seq_transaction_number');
-
-    SELECT (role = 'admin' OR is_master_admin) INTO v_is_admin
-      FROM users WHERE id = p_created_by;
 
     IF v_is_admin THEN
         v_status := 'confirmed';
@@ -13625,7 +13630,7 @@ BEGIN
     FROM events e
     WHERE e.society_id = p_society_id
       AND (p_search IS NULL OR e.title ILIKE '%'||p_search||'%')
-      AND e.event_date >= CURRENT_DATE
+      AND e.event_date >= fn_today_ist()
       AND e.cancelled_at IS NULL
     ORDER BY e.event_date ASC;
 END;

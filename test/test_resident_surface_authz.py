@@ -70,7 +70,7 @@ def test_concern_create_matrix(who, allowed):
     assert bool(authorize(who, Cap.CONCERN_CREATE, "concern", target_society_id=SOC)) is allowed
 
 
-@pytest.mark.parametrize("who,allowed", [(OWNER, True), (TENANT, True), (VENDOR, True),
+@pytest.mark.parametrize("who,allowed", [(OWNER, True), (TENANT, True), (VENDOR, False),
                                          (VISITOR, False), (GUARD, False)])
 def test_event_ticket_purchase_matrix(who, allowed):
     assert bool(authorize(who, Cap.EVENT_TICKET_PURCHASE, "event_ticket",

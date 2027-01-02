@@ -1441,26 +1441,19 @@ def register_qr_callbacks(app):
         if role not in ("admin", "master", "security"):
             return {"type": "error", "message": "Not authorized."}
 
-        from database.db_manager import db
         society_id = get_current_society_id()
-        user_id = get_current_user_id()
-
         if not society_id:
             return {"type": "error", "message": "No society selected"}
-        
+
+        call = "Call 112 and the society admin now."
         try:
-            # Create emergency event for ALL entities
-            db._execute(
-                """INSERT INTO events 
-                   (society_id, title, description, event_date, open_to, created_by)
-                   VALUES (%s, 'SECURITY EMERGENCY', 
-                           'Emergency alert triggered by security at gate', 
-                           CURRENT_DATE, 'all', %s)""",
-                (society_id, user_id)
-            )
-            return {"type": "warning", "message": "🚨 EMERGENCY ALERT SENT TO ALL"}
+            from app.services.push_service import notify_emergency
+            sent, saved = notify_emergency(society_id, get_current_user_id())
         except Exception as e:  # noqa: BLE001
-            return error_toast(e, "Unable to trigger the emergency alert. Please contact support if this continues.")
+            return error_toast(e, f"The emergency alert was NOT sent. {call}")
+        if not saved:
+            return {"type": "error", "message": f"The emergency alert was NOT sent. {call}"}
+        return {"type": "warning", "message": f"🚨 Emergency alert sent to {sent} people. {call}"}
 
 
     # ── 5f. Read NFC (Web NFC API) + Geolocation Fallback ──────────

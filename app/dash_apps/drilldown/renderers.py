@@ -7604,7 +7604,7 @@ def render_event_ticket_card(
     generic one-line identity string used for vendor/security instead.
 
     2026-08 Tweak 1: admin's buyer field is now the entity_id/role
-    drill-in (DRILLIN_CONFIG[("event_ticket_items","entity_id")]) instead of a
+    drill-in (DRILLIN_CONFIG[("event_tickets","entity_id")]) instead of a
     flat apartment-only dropdown — which roles it offers is narrowed to
     this event's own open_to at the moment the picker is opened (see
     drillin_callbacks.py's drillin_navigate special-case), not computed

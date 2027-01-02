@@ -297,7 +297,7 @@ def register_drillin_callbacks(app):
                 elif open_to == "resident_and_staff":
                     allowed = {"apartment", "security"}
                 else:  # 'all'
-                    allowed = {"apartment", "security"}
+                    allowed = {"apartment", "security", "vendor"}   # vendors: admin issue only
                 cfg = dict(cfg)
                 cfg["roles"] = {k: v for k, v in cfg["roles"].items() if k in allowed}
 

@@ -220,7 +220,7 @@ DEFAULT_CAPABILITIES: dict[str, frozenset[str]] = {
     RESIDENT_VISITOR: frozenset({Cap.RESIDENT_SELF_VIEW}),
     VENDOR: frozenset({
         Cap.VENDOR_SELF_VIEW, Cap.VENDOR_SELF_UPDATE, Cap.CONCERN_BID_SUBMIT,
-        Cap.FINANCE_SELF_VIEW, Cap.EVENT_TICKET_PURCHASE,
+        Cap.FINANCE_SELF_VIEW,
     }),
     SECURITY_STAFF: frozenset({Cap.GATE_VISITOR_PROCESS}),
 }

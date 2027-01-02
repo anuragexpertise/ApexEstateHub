@@ -528,6 +528,33 @@ def notify_event_created(society_id, event_title, open_to="all", event_date=None
     return send_bulk_push(targets, "📅 New Event", body, url="/dashboard/events", society_id=society_id)
 
 
+def notify_emergency(society_id, raised_by):
+    """Alert everyone inside the society: residents, admin, team and guards. Vendors are outsiders and visitors are
+    not members, so neither gets it. Returns (recipients, saved); saved is False if nothing reached the inbox."""
+    from app.security.service_guard import audit_event
+    from app.utils import now_ist
+
+    rows = db._execute(
+        "SELECT id FROM users WHERE society_id=%s AND COALESCE(active, TRUE) AND role <> 'vendor' "
+        "AND COALESCE(user_type, 'owner') <> 'visitor' AND id IS DISTINCT FROM %s",
+        (society_id, raised_by), fetch_all=True,
+    ) or []
+    ids = [r["id"] for r in rows]
+    if not ids:
+        return 0, False
+    with collect_push_problems() as problems:
+        send_bulk_push(ids, "🚨 SECURITY EMERGENCY",
+                       f"Emergency alert raised at {now_ist():%H:%M on %d/%m/%Y}. Stay alert and contact security.",
+                       url="/dashboard/", society_id=society_id)
+    saved = not any(p.startswith("In-app notifications could not be saved") for p in problems)
+    try:
+        audit_event("security.emergency_alert", "society", society_id,
+                    after={"raised_by": raised_by, "recipients": len(ids), "saved": saved})
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"emergency alert audit failed: {e}")   # never hold up the alert for the audit row
+    return len(ids), saved
+
+
 def notify_concern_created(society_id, apartment_id, concern_type):
     """Notify all admins in the society, plus the apartment owner (if the
     concern wasn't raised by the owner themself, e.g. admin raised it on

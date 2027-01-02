@@ -1917,7 +1917,7 @@ def load_list(
                 "JOIN events e ON e.id = et.event_id "
                 "LEFT JOIN users u ON u.id = et.user_id "
                 "WHERE eti.society_id=%s " + extra +
-                " AND e.event_date>=CURRENT_DATE" + LIVE_TICKET_SQL +
+                " AND e.event_date>=fn_today_ist()" + LIVE_TICKET_SQL +
                 " ORDER BY e.event_date ASC, eti.id DESC"
                 " LIMIT %s OFFSET %s",
                 params + [page_size, offset], fetch_all=True,
@@ -1926,7 +1926,7 @@ def load_list(
                 "SELECT COUNT(*) AS n FROM event_ticket_items eti "
                 "JOIN event_tickets et ON et.id = eti.event_ticket_id "
                 "JOIN events e ON e.id = et.event_id "
-                "WHERE eti.society_id=%s " + extra + " AND e.event_date>=CURRENT_DATE" + LIVE_TICKET_SQL,
+                "WHERE eti.society_id=%s " + extra + " AND e.event_date>=fn_today_ist()" + LIVE_TICKET_SQL,
                 params, fetch_one=True,
             )
             return rows, int((cnt or {}).get("n", len(rows)))

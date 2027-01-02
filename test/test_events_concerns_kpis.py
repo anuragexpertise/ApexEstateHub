@@ -112,3 +112,69 @@ def test_cancel_event_voids_tickets_and_blocks_sale_and_revival():
     finally:
         conn.rollback()
         conn.close()
+
+
+def test_buyer_picker_resolves_for_the_sell_ticket_form():
+    from app.dash_apps.callbacks.drillin_callbacks import _physical_table
+    from app.dash_apps.drilldown.drillin import get_drillin_config
+
+    for field in ("entity_id", "acc_id"):
+        assert get_drillin_config(_physical_table("event_ticket"), field), field
+
+
+@pytest.mark.parametrize("saved", [True, False])
+def test_emergency_alert_skips_vendors_and_reports_an_unsaved_alert(monkeypatch, saved):
+    from app.services import push_service as ps
+
+    seen = {}
+
+    def execute(sql, params=None, **kw):
+        seen["sql"] = sql
+        return [{"id": 2}, {"id": 3}]
+
+    def send(ids, title, body, **kw):
+        if not saved:
+            ps.report_push_problem("In-app notifications could not be saved for 2 user(s).")
+        return 0, 0
+
+    monkeypatch.setattr(ps.db, "_execute", execute)
+    monkeypatch.setattr(ps, "send_bulk_push", send)
+    monkeypatch.setattr("app.security.service_guard.audit_event", lambda *a, **k: None)
+    assert ps.notify_emergency(1, 9) == (2, saved)
+    assert "role <> 'vendor'" in seen["sql"] and "'visitor'" in seen["sql"]
+
+
+@pytest.mark.skipif(not live_db_enabled(), reason=LIVE_DB_REASON)
+def test_only_an_admin_can_issue_a_vendor_a_ticket():
+    import psycopg2
+    import psycopg2.extras
+
+    from database.db_config import connection_params
+
+    conn = psycopg2.connect(**connection_params(), cursor_factory=psycopg2.extras.RealDictCursor)
+    try:
+        cur = conn.cursor()
+
+        def one(sql, *params):
+            cur.execute(sql, params)
+            return cur.fetchone()
+
+        vendor = one("SELECT id, society_id FROM users WHERE role='vendor' ORDER BY id LIMIT 1")
+        sid = vendor["society_id"]
+        admin = one("SELECT id FROM users WHERE role='admin' AND society_id=%s LIMIT 1", sid)["id"]
+        acc = one("SELECT a.id FROM accounts a LEFT JOIN accounts p ON p.society_id=a.society_id AND p.id=a.parent_account_id "
+                  "WHERE a.society_id=%s AND (a.tab_name='EventT' OR p.tab_name='EventT') LIMIT 1", sid)["id"]
+        add = "INSERT INTO events(society_id,title,event_date,open_to,account_id,ticket_price) VALUES (%s,'E',CURRENT_DATE+5,%s,%s,0) RETURNING id"
+        public = one(add, sid, "all", acc)["id"]
+        private = one(add, sid, "resident_only", acc)["id"]
+        sell = "SELECT * FROM fn_sell_event_ticket(%s,%s,1,0,'cash',%s)"
+
+        assert one(sell, vendor["id"], public, admin)["status"] == "confirmed"
+        for event, creator, reason in ((public, vendor["id"], "Vendors cannot"), (private, admin, "residents")):
+            cur.execute("SAVEPOINT s")
+            with pytest.raises(psycopg2.Error, match=reason):
+                cur.execute(sell, (vendor["id"], event, creator))
+            cur.execute("ROLLBACK TO SAVEPOINT s")
+    finally:
+        conn.rollback()
+        conn.close()

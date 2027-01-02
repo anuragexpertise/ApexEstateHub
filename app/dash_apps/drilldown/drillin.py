@@ -250,7 +250,7 @@ DRILLIN_CONFIG: dict[tuple[str, str], dict] = {
     # event's open_to ('all' / 'resident_only' / 'resident_and_staff') — not
     # something a static config entry can express on its own since the
     # same entry is shared by every event regardless of its own open_to.
-    ("event_ticket_items", "entity_id"): {
+    ("event_tickets", "entity_id"): {
         "mode": "role",
         "role_field": "role",
         "roles": {

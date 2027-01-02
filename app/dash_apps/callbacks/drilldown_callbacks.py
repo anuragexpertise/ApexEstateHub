@@ -2356,7 +2356,7 @@ def register_drilldown_callbacks(app):
             "deposit_dispose": {"admin"}, "deposit_dispose_new": {"admin"},
             "disposal_reverse": {"admin"}, "disposal_reverse_new": {"admin"},
             "vendor_pass": {"admin", "vendor"}, "vendor_pass_new": {"admin", "vendor"},
-            "event_ticket": {"admin", "apartment", "vendor", "security", "staff", "supervisor", "accountant", "auditor", "ca", "adviser"}, "event_ticket_new": {"admin", "apartment", "vendor", "security", "staff", "supervisor", "accountant", "auditor", "ca", "adviser"},
+            "event_ticket": {"admin", "apartment", "security", "staff", "supervisor", "accountant", "auditor", "ca", "adviser"}, "event_ticket_new": {"admin", "apartment", "security", "staff", "supervisor", "accountant", "auditor", "ca", "adviser"},
             "master_society": {"master"},
         }
         _actor_role = get_current_user_role()
