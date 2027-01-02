@@ -153,6 +153,7 @@ ROLE_CONFIG = {
             {"label": "Registers",     "href": "/dashboard/registers",        "icon": "fa-book-open"},
             {"label": "Customize",     "href": "/dashboard/customize",      "icon": "fa-edit"},
             {"label": "Settings",      "href": "/dashboard/settings",       "icon": "fa-cog"},
+            {"label": "Patrol Compliance", "href": "/dashboard/admin-patrol-compliance", "icon": "fa-route"},
         ],
     },
     "apartment": {
@@ -191,6 +192,7 @@ ROLE_CONFIG = {
         "icon": "fa-shield-alt",
         "tabs": [
             {"label": "Pass Eval",   "href": "/dashboard/pass-evaluation",  "icon": "fa-qrcode"},
+            {"label": "My Patrol Log", "href": "/dashboard/security-patrol-log", "icon": "fa-route"},
             {"label": "Channels",    "href": "/dashboard/security-channels", "icon": "fa-bullhorn"},
             {"label": "Attendance",  "href": "/dashboard/attendance",        "icon": "fa-clock"},
             {"label": "Receipts",    "href": "/dashboard/security-receipts",  "icon": "fa-plus-circle"},
@@ -226,7 +228,8 @@ ROLE_CONFIG = {
             {"label": "Concerns",        "href": "/dashboard/supervisor-concerns", "icon": "fa-hand-point-up"},
             {"label": "Events",          "href": "/dashboard/supervisor-events",   "icon": "fa-calendar-alt"},
             {"label": "Channels",        "href": "/dashboard/supervisor-channels", "icon": "fa-bullhorn"},
-               {"label": "Attendance",      "href": "/dashboard/supervisor-attendance", "icon": "fa-clock"},
+            {"label": "Patrol Compliance", "href": "/dashboard/supervisor-patrol-compliance", "icon": "fa-route"},
+                {"label": "Attendance",      "href": "/dashboard/supervisor-attendance", "icon": "fa-clock"},
         ],
     },
     "staff": {

@@ -44,6 +44,8 @@ PK_MAP: dict = {
     "visitors": "id",
     "event_ticket_items": "id",
     "patrol_locations": "id",
+    "patrol_scans": "id",
+    "patrol_tasks": "id",
     "compliance_settings": "id",
     "apartment_users": "id",
     "tds_rates": "id",
@@ -98,6 +100,8 @@ ENTITY_MAP: dict = {
     "event_ticket_items": "event_ticket_item",
     "event_tickets": "event_ticket",
     "patrol_locations": "patrol_location",
+    "patrol_scans": "patrol_scan",
+    "patrol_tasks": "patrol_task",
     "compliance_settings": "compliance_setting",
     "apartment_users": "apartment_user",
     "tds_rates": "tds_rate",
@@ -245,6 +249,21 @@ DRILLDOWN_MAP: dict = {
     },
     "kpi_patrol_locations": {
         "target": "list_patrol_locations", "label": "Patrol Locations",
+    },
+    "kpi_patrol_scans_today": {
+        "target": "list_patrol_scans", "label": "Patrol Scans Today",
+    },
+    "kpi_patrol_tasks_completed": {
+        "target": "list_patrol_tasks", "label": "Patrol Tasks Completed",
+        "filter": {"status": "COMPLETED"},
+    },
+    "kpi_patrol_tasks_missed": {
+        "target": "list_patrol_tasks", "label": "Patrol Tasks Missed",
+        "filter": {"status": "MISSED"},
+    },
+    "kpi_patrol_tasks_pending": {
+        "target": "list_patrol_tasks", "label": "Patrol Tasks Pending",
+        "filter": {"status": "PENDING"},
     },
     "kpi_gate_logs": {"target": "list_gate_logs", "label": "Gate Logs Today"},
     "kpi_presumed_visitor": {
@@ -585,6 +604,14 @@ DRILLDOWN_MAP: dict = {
         "target": "profile_patrol_location",
         "label": "Patrol Location",
     },
+    "list_patrol_scans": {
+        "target": "profile_patrol_scan",
+        "label": "Patrol Scan",
+    },
+    "list_patrol_tasks": {
+        "target": "profile_patrol_task",
+        "label": "Patrol Task",
+    },
     "list_compliance_settings": {
         "target": "profile_compliance_setting",
         "label": "Compliance Settings",
@@ -692,6 +719,12 @@ DRILLDOWN_MAP: dict = {
         }
     },
     "profile_patrol_location": {
+        "actions": {}
+    },
+    "profile_patrol_scan": {
+        "actions": {}
+    },
+    "profile_patrol_task": {
         "actions": {}
     },
     "profile_accountant": {"actions": {"edit": {"target": "form_accountant_edit", "prefill": {"*": "*"}}}},

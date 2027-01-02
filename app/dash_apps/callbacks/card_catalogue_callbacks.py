@@ -625,6 +625,27 @@ def register_card_catalogue_callbacks(app):
                     "kpi_events_tickets": (
                         (KPI_CARDS["kpi_events_tickets"]["query"] + " AND et.user_id=%s", (sid, own_user_id)),
                     ) if own_user_id else None,
+                    # Patrol KPIs scoped to this guard's user_id
+                    "kpi_patrol_scans_today": (
+                        ("SELECT COUNT(*) AS v FROM patrol_scans "
+                        "WHERE society_id=%s AND security_user_id=%s AND scanned_at >= CURRENT_DATE"),
+                        (sid, own_user_id),
+                    ) if own_user_id else None,
+                    "kpi_patrol_tasks_completed": (
+                        ("SELECT COUNT(*) AS v FROM patrol_tasks "
+                        "WHERE society_id=%s AND security_user_id=%s AND status='COMPLETED' AND assigned_at >= CURRENT_DATE"),
+                        (sid, own_user_id),
+                    ) if own_user_id else None,
+                    "kpi_patrol_tasks_missed": (
+                        ("SELECT COUNT(*) AS v FROM patrol_tasks "
+                        "WHERE society_id=%s AND security_user_id=%s AND status='MISSED' AND assigned_at >= CURRENT_DATE"),
+                        (sid, own_user_id),
+                    ) if own_user_id else None,
+                    "kpi_patrol_tasks_pending": (
+                        ("SELECT COUNT(*) AS v FROM patrol_tasks "
+                        "WHERE society_id=%s AND security_user_id=%s AND status='PENDING' AND assigned_at >= CURRENT_DATE"),
+                        (sid, own_user_id),
+                    ) if own_user_id else None,
                 }
                 return overrides.get(card_id)
 

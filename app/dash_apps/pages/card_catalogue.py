@@ -63,6 +63,50 @@ KPI_CARDS = {
         "scoped": True,
     },
 
+    "kpi_patrol_scans_today": {
+        "query": """
+            SELECT COUNT(*) AS v
+            FROM patrol_scans ps
+            WHERE ps.society_id = %s AND ps.scanned_at >= CURRENT_DATE
+        """,
+        "params": 1, "format": "number",
+        "icon": "fa-qrcode", "color": "#1d74d8",
+        "title": "Patrol Scans Today", "group": "Patrol",
+    },
+
+    "kpi_patrol_tasks_completed": {
+        "query": """
+            SELECT COUNT(*) AS v
+            FROM patrol_tasks pt
+            WHERE pt.society_id = %s AND pt.status = 'COMPLETED' AND pt.assigned_at >= CURRENT_DATE
+        """,
+        "params": 1, "format": "number",
+        "icon": "fa-check-circle", "color": "#17976e",
+        "title": "Patrol Tasks Completed", "group": "Patrol",
+    },
+
+    "kpi_patrol_tasks_missed": {
+        "query": """
+            SELECT COUNT(*) AS v
+            FROM patrol_tasks pt
+            WHERE pt.society_id = %s AND pt.status = 'MISSED' AND pt.assigned_at >= CURRENT_DATE
+        """,
+        "params": 1, "format": "number",
+        "icon": "fa-times-circle", "color": "#de5c52",
+        "title": "Patrol Tasks Missed", "group": "Patrol",
+    },
+
+    "kpi_patrol_tasks_pending": {
+        "query": """
+            SELECT COUNT(*) AS v
+            FROM patrol_tasks pt
+            WHERE pt.society_id = %s AND pt.status = 'PENDING' AND pt.assigned_at >= CURRENT_DATE
+        """,
+        "params": 1, "format": "number",
+        "icon": "fa-clock", "color": "#e59620",
+        "title": "Patrol Tasks Pending", "group": "Patrol",
+    },
+
     "kpi_channels_total": {
         "query": """
             SELECT COUNT(*) AS v FROM alert_channels WHERE society_id=%s
@@ -1354,6 +1398,13 @@ DEFAULT_LAYOUTS = {
             "kpi_channels_active",
             "kpi_channels_pending",
         ],
+        "patrol_compliance": [
+            "kpi_patrol_scans_today",
+            "kpi_patrol_tasks_completed",
+            "kpi_patrol_tasks_missed",
+            "kpi_patrol_tasks_pending",
+            "kpi_patrol_locations",
+        ],
     },
     "owner": {
         "dashboard": [
@@ -1453,6 +1504,13 @@ DEFAULT_LAYOUTS = {
                      "kpi_concerns_open", "kpi_concerns_not_closed", "kpi_concerns_total"],
         "events": ["kpi_events_total", "kpi_events_tickets"],
         "channels": ["kpi_channels_total", "kpi_channels_active", "kpi_channels_pending", "kpi_presumed_visitor"],
+        "patrol_compliance": [
+            "kpi_patrol_scans_today",
+            "kpi_patrol_tasks_completed",
+            "kpi_patrol_tasks_missed",
+            "kpi_patrol_tasks_pending",
+            "kpi_patrol_locations",
+        ],
     },
     # ── Staff: read-only operations view ────────────────────────────────────────────────────────────────────
     "staff": {
@@ -1510,6 +1568,13 @@ DEFAULT_LAYOUTS = {
         # matching route added in shell_callbacks.py (see admin's /admin-settings
         # -> tab "settings" mapping for the pattern) before this will render.
         "settings": ["kpi_time_qr"],
+        # NEW — My Patrol Log tab for security guards
+        "patrol_log": [
+            "kpi_patrol_scans_today",
+            "kpi_patrol_tasks_completed",
+            "kpi_patrol_tasks_missed",
+            "kpi_patrol_tasks_pending",
+        ],
     },
 }
 

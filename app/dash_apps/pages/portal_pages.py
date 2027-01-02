@@ -1354,6 +1354,17 @@ def admin_portal_page(active_tab: str = "dashboard", sid=None) -> html.Div:
             _divider(), _drill_panel(),
         ], className="portal-page")
 
+    # ── Patrol Compliance ───────────────────────────────────────────────────────
+    if active_tab in ("patrol_compliance", "patrol"):
+        return html.Div([
+            _page_title("fa-route", c, "Patrol Compliance", "guard scans, task completion & missed patrols"),
+            _kpi_row_dynamic(
+                "admin", "patrol_compliance", sid,
+                cols=KPI_GRID_COLS,
+            ),
+            _divider(), _drill_panel(),
+        ], className="portal-page")
+
     # ── Polls ──────────────────────────────────────────────────────────
     # NOTE (2026-08): "create_poll"/"poll_detail"/"poll_results" tabs
     # removed — they were dead-end duplicates of this "polls"/"admin_polls"
@@ -1719,6 +1730,20 @@ def security_portal_page(active_tab: str = "pass_evaluation", sid=None, lang: st
 
     if active_tab == "attendance":
         return _attendance_tab(c, sid)
+
+    # ── My Patrol Log ────────────────────────────────────────────────────────
+    if active_tab in ("patrol_log", "my_patrol_log"):
+        from app.security.audit_context import get_current_user_id
+        own_user_id = get_current_user_id()
+        return html.Div([
+            _page_title("fa-route", c, "My Patrol Log", "your scans & assigned tasks for today"),
+            _kpi_row_dynamic(
+                "security", "patrol_log", sid,
+                cols=KPI_GRID_COLS,
+                entity_id=own_user_id,
+            ),
+            _divider(), _drill_panel(),
+        ], className="portal-page")
 
     if active_tab == "dashboard":
         return html.Div([
@@ -2133,6 +2158,7 @@ _EMPLOYEE_TABS = {
         "concerns":  ("fa-hand-point-up", "Concerns", "open and unresolved concerns"),
         "events":    ("fa-calendar-alt", "Events", "upcoming events and tickets"),
         "channels":  ("fa-bullhorn", "Alert Channels", "bus, taxi and visitor alerts"),
+        "patrol_compliance": ("fa-route", "Patrol Compliance", "guard scans, task completion & missed patrols"),
     },
     "staff": {
         "dashboard": ("fa-th-large", "Staff Dashboard", "what is going on today"),

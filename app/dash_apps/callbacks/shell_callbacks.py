@@ -594,6 +594,7 @@ def _portal_content(role, society_id, pathname, auth=None):
             "evaluate_pass" if "/evaluate-pass" in p else
             "customize"     if "/customize"     in p else
             "settings"      if "/settings"      in p else
+            "patrol_compliance" if "/admin-patrol-compliance" in p else
             "dashboard"
         )
         return admin_portal_page(tab, sid=society_id)
@@ -630,6 +631,7 @@ def _portal_content(role, society_id, pathname, auth=None):
     if role == "security":
         tab = (
             "pass_evaluation" if "/pass-evaluation"     in p else
+            "patrol_log"      if "/security-patrol-log" in p else
             "security_channels" if "/security-channels" in p else
             "attendance"      if "/attendance"          in p else
             "security_receipts" if "/security-receipts" in p else
@@ -660,6 +662,7 @@ def _portal_content(role, society_id, pathname, auth=None):
             "concerns" if "/supervisor-concerns" in p else
             "events"   if "/supervisor-events"   in p else
             "channels" if "/supervisor-channels" in p else
+            "patrol_compliance" if "/supervisor-patrol-compliance" in p else
             "attendance" if "/supervisor-attendance" in p else
             "dashboard"
         )
