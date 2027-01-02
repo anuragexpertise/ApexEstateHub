@@ -1496,7 +1496,7 @@ def _build_list_sql(entity: str, filters: dict, page: int = 1,
 
         sql = f"""
             SELECT ps.id, ps.scanned_at, pl.location_name, u.name AS guard_name,
-                   u.code AS guard_code, ps.notes
+                   u.id AS guard_code, ps.notes
             FROM patrol_scans ps
             JOIN patrol_locations pl ON ps.location_id = pl.id
             JOIN users u ON ps.security_user_id = u.id
@@ -1540,7 +1540,7 @@ def _build_list_sql(entity: str, filters: dict, page: int = 1,
 
         sql = f"""
             SELECT pt.id, pt.assigned_at, pt.expires_at, pt.status,
-                   pl.location_name, u.name AS guard_name, u.code AS guard_code,
+                   pl.location_name, u.name AS guard_name, u.id AS guard_code,
                    ps.scanned_at AS completed_at
             FROM patrol_tasks pt
             JOIN patrol_locations pl ON pt.location_id = pl.id
@@ -2768,12 +2768,12 @@ def load_list(
 
             rows = db._execute(
                 f"""SELECT ps.id, ps.scanned_at, pl.location_name, u.name AS guard_name,
-                          u.code AS guard_code, ps.notes
-                   FROM patrol_scans ps
-                   JOIN patrol_locations pl ON ps.location_id = pl.id
-                   JOIN users u ON ps.security_user_id = u.id
-                   WHERE ps.society_id = %s {where}
-                   ORDER BY ps.scanned_at DESC LIMIT %s OFFSET %s""",
+                          u.id AS guard_code, ps.notes
+                     FROM patrol_scans ps
+                     JOIN patrol_locations pl ON ps.location_id = pl.id
+                     JOIN users u ON ps.security_user_id = u.id
+                     WHERE ps.society_id = %s {where}
+                     ORDER BY ps.scanned_at DESC LIMIT %s OFFSET %s""",
                 tuple(params + [page_size, offset]), fetch_all=True,
             ) or []
             cnt = db._execute(
@@ -2811,17 +2811,17 @@ def load_list(
 
             rows = db._execute(
                 f"""SELECT pt.id, pt.assigned_at, pt.expires_at, pt.status,
-                          pl.location_name, u.name AS guard_name, u.code AS guard_code,
+                          pl.location_name, u.name AS guard_name, u.id AS guard_code,
                           ps.scanned_at AS completed_at
-                   FROM patrol_tasks pt
-                   JOIN patrol_locations pl ON pt.location_id = pl.id
-                   JOIN users u ON pt.security_user_id = u.id
-                   LEFT JOIN patrol_scans ps
-                     ON ps.security_user_id = pt.security_user_id
-                     AND ps.location_id = pt.location_id
-                     AND ps.scanned_at BETWEEN pt.assigned_at AND pt.expires_at
-                   WHERE pt.society_id = %s {where}
-                   ORDER BY pt.assigned_at DESC LIMIT %s OFFSET %s""",
+                     FROM patrol_tasks pt
+                     JOIN patrol_locations pl ON pt.location_id = pl.id
+                     JOIN users u ON pt.security_user_id = u.id
+                     LEFT JOIN patrol_scans ps
+                       ON ps.security_user_id = pt.security_user_id
+                       AND ps.location_id = pt.location_id
+                       AND ps.scanned_at BETWEEN pt.assigned_at AND pt.expires_at
+                     WHERE pt.society_id = %s {where}
+                     ORDER BY pt.assigned_at DESC LIMIT %s OFFSET %s""",
                 tuple(params + [page_size, offset]), fetch_all=True,
             ) or []
             cnt = db._execute(
