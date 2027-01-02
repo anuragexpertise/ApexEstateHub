@@ -13,6 +13,7 @@ from app.security.audit_context import (
     get_server_auth,
 )
 from app.security.guards import require_session
+from app.services.patrol import task_count_sql
 from app.utils import today_ist
 from database.db_manager import db
 
@@ -632,18 +633,15 @@ def register_card_catalogue_callbacks(app):
                         (sid, own_user_id),
                     ) if own_user_id else None,
                     "kpi_patrol_tasks_completed": (
-                        ("SELECT COUNT(*) AS v FROM patrol_tasks "
-                        "WHERE society_id=%s AND security_user_id=%s AND status='COMPLETED' AND assigned_at >= CURRENT_DATE"),
+                        (task_count_sql("COMPLETED", own=True)),
                         (sid, own_user_id),
                     ) if own_user_id else None,
                     "kpi_patrol_tasks_missed": (
-                        ("SELECT COUNT(*) AS v FROM patrol_tasks "
-                        "WHERE society_id=%s AND security_user_id=%s AND status='MISSED' AND assigned_at >= CURRENT_DATE"),
+                        (task_count_sql("MISSED", own=True)),
                         (sid, own_user_id),
                     ) if own_user_id else None,
                     "kpi_patrol_tasks_pending": (
-                        ("SELECT COUNT(*) AS v FROM patrol_tasks "
-                        "WHERE society_id=%s AND security_user_id=%s AND status='PENDING' AND assigned_at >= CURRENT_DATE"),
+                        (task_count_sql("PENDING", own=True)),
                         (sid, own_user_id),
                     ) if own_user_id else None,
                 }

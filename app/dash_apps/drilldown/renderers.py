@@ -96,6 +96,11 @@ _PORTAL_PERMS: dict[tuple[str, str], set[str]] = {
     # create a new society or delete/expire the row they belong to. Master
     # retains full control via ("master","societies") below.
     ("admin", "societies"):    {"view", "edit"},
+    # Patrol evidence: nobody adds, edits or deletes it from a screen.
+    ("admin", "patrol_scans"):    {"view"},
+    ("admin", "patrol_tasks"):    {"view"},
+    ("security", "patrol_scans"): {"view"},
+    ("security", "patrol_tasks"): {"view"},
     # To Do Tasks: everybody sees their own list (the database function returns only what they can act on)
     ("apartment", "todo_tasks"): {"view"},
     ("security", "todo_tasks"):  {"view"},

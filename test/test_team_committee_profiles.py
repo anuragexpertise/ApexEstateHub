@@ -74,7 +74,7 @@ def test_curated_meta_has_no_secret_columns():
 def test_curated_meta_covers_all_new_entities():
     meta = curated.curated_meta()
     # todo_tasks is a curated entity too (curated.py: fn_todo_tasks), but it is not a table-backed register.
-    expected = {*curated.TEAM_ENTITIES, "committee_bearers", *curated.REGISTERS, "todo_tasks"}
+    expected = {*curated.TEAM_ENTITIES, "committee_bearers", *curated.REGISTERS, "todo_tasks", "patrol_scans", "patrol_tasks"}
     assert expected == set(meta)
     for plural in expected:
         assert meta[plural]["profile_fields"] and meta[plural]["list_columns"]

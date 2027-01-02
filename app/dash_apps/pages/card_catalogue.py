@@ -20,6 +20,8 @@ Running balance = SUM(Cr transactions) - SUM(Dr transactions) + BF balance.
 
 from dash import html
 
+from app.services.patrol import task_count_sql
+
 # ════════════════════════════════════════════════════════════════════════════
 # KPI CARDS — each entry has:
 #   query    : parametrised SQL returning a single column 'v'
@@ -75,33 +77,21 @@ KPI_CARDS = {
     },
 
     "kpi_patrol_tasks_completed": {
-        "query": """
-            SELECT COUNT(*) AS v
-            FROM patrol_tasks pt
-            WHERE pt.society_id = %s AND pt.status = 'COMPLETED' AND pt.assigned_at >= CURRENT_DATE
-        """,
+        "query": task_count_sql("COMPLETED"),
         "params": 1, "format": "number",
         "icon": "fa-check-circle", "color": "#17976e",
         "title": "Patrol Tasks Completed", "group": "Patrol",
     },
 
     "kpi_patrol_tasks_missed": {
-        "query": """
-            SELECT COUNT(*) AS v
-            FROM patrol_tasks pt
-            WHERE pt.society_id = %s AND pt.status = 'MISSED' AND pt.assigned_at >= CURRENT_DATE
-        """,
+        "query": task_count_sql("MISSED"),
         "params": 1, "format": "number",
         "icon": "fa-times-circle", "color": "#de5c52",
         "title": "Patrol Tasks Missed", "group": "Patrol",
     },
 
     "kpi_patrol_tasks_pending": {
-        "query": """
-            SELECT COUNT(*) AS v
-            FROM patrol_tasks pt
-            WHERE pt.society_id = %s AND pt.status = 'PENDING' AND pt.assigned_at >= CURRENT_DATE
-        """,
+        "query": task_count_sql("PENDING"),
         "params": 1, "format": "number",
         "icon": "fa-clock", "color": "#e59620",
         "title": "Patrol Tasks Pending", "group": "Patrol",
@@ -843,7 +833,7 @@ KPI_CARDS = {
         "query": "SELECT COUNT(*) AS v FROM patrol_locations WHERE society_id=%s AND patrol_locations.active=TRUE",
         "params": 1, "format": "number",
         "icon": "fa-map-location-dot", "color": "#17976e",
-        "title": "Patrol Locations", "group": "Settings",
+        "title": "Active Patrol Locations", "group": "Settings",
     },
 
     "kpi_tds_rates": {

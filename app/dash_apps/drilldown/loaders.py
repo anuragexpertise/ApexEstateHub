@@ -29,6 +29,7 @@ from datetime import date
 import psycopg2
 
 from app.dash_apps.drilldown import curated as _cur
+from app.services import patrol as _patrol
 from app.services.icai_statements import export_gate
 from app.utils import today_ist
 from database.db_manager import db
@@ -1464,103 +1465,17 @@ def _build_list_sql(entity: str, filters: dict, page: int = 1,
     if entity == "patrol_locations":
         if s:
             return (
-                "SELECT * FROM patrol_locations WHERE society_id=%s AND location_name ILIKE %s ORDER BY location_name LIMIT %s OFFSET %s",
+                "SELECT * FROM patrol_locations WHERE society_id=%s AND location_name ILIKE %s ORDER BY active DESC, location_name LIMIT %s OFFSET %s",
                 (sid, f"%{s}%", page_size, offset)
             )
         return (
-            "SELECT * FROM patrol_locations WHERE society_id=%s ORDER BY location_name LIMIT %s OFFSET %s",
+            "SELECT * FROM patrol_locations WHERE society_id=%s ORDER BY active DESC, location_name LIMIT %s OFFSET %s",
             (sid, page_size, offset)
         )
 
-    # ── PATROL SCANS ──────────────────────────────────────────────────────
-    if entity == "patrol_scans":
-        # Filters: date_from, date_to, security_user_id (for per-guard view)
-        sec_uid = filters.get("security_user_id") or filters.get("user_id")
-        date_from = filters.get("date_from")
-        date_to   = filters.get("date_to")
-        status    = filters.get("status")  # not used, kept for API consistency
-
-        where, params = "", [sid]
-        if sec_uid:
-            where += " AND ps.security_user_id = %s"
-            params.append(sec_uid)
-        if date_from:
-            where += " AND ps.scanned_at >= %s"
-            params.append(date_from)
-        if date_to:
-            where += " AND ps.scanned_at <= %s"
-            params.append(date_to)
-        if s:
-            where += " AND pl.location_name ILIKE %s"
-            params.append(f"%{s}%")
-
-        sql = f"""
-            SELECT ps.id, ps.scanned_at, pl.location_name, u.name AS guard_name,
-                   u.id AS guard_code, ps.notes
-            FROM patrol_scans ps
-            JOIN patrol_locations pl ON ps.location_id = pl.id
-            JOIN users u ON ps.security_user_id = u.id
-            WHERE ps.society_id = %s {where}
-            ORDER BY ps.scanned_at DESC
-            LIMIT %s OFFSET %s
-        """
-        count_sql = f"""
-            SELECT COUNT(*) AS n FROM patrol_scans ps
-            JOIN patrol_locations pl ON ps.location_id = pl.id
-            JOIN users u ON ps.security_user_id = u.id
-            WHERE ps.society_id = %s {where}
-        """
-        params.extend([page_size, offset])
-        return (sql, tuple(params)), (count_sql, tuple(params[:-2]))
-
-    # ── PATROL TASKS ──────────────────────────────────────────────────────
-    if entity == "patrol_tasks":
-        # Filters: date_from, date_to, security_user_id (for per-guard view), status
-        sec_uid = filters.get("security_user_id") or filters.get("user_id")
-        date_from = filters.get("date_from")
-        date_to   = filters.get("date_to")
-        status    = filters.get("status")
-
-        where, params = "", [sid]
-        if sec_uid:
-            where += " AND pt.security_user_id = %s"
-            params.append(sec_uid)
-        if date_from:
-            where += " AND pt.assigned_at >= %s"
-            params.append(date_from)
-        if date_to:
-            where += " AND pt.assigned_at <= %s"
-            params.append(date_to)
-        if status:
-            where += " AND pt.status = %s"
-            params.append(status)
-        if s:
-            where += " AND pl.location_name ILIKE %s"
-            params.append(f"%{s}%")
-
-        sql = f"""
-            SELECT pt.id, pt.assigned_at, pt.expires_at, pt.status,
-                   pl.location_name, u.name AS guard_name, u.id AS guard_code,
-                   ps.scanned_at AS completed_at
-            FROM patrol_tasks pt
-            JOIN patrol_locations pl ON pt.location_id = pl.id
-            JOIN users u ON pt.security_user_id = u.id
-            LEFT JOIN patrol_scans ps
-              ON ps.security_user_id = pt.security_user_id
-              AND ps.location_id = pt.location_id
-              AND ps.scanned_at BETWEEN pt.assigned_at AND pt.expires_at
-            WHERE pt.society_id = %s {where}
-            ORDER BY pt.assigned_at DESC
-            LIMIT %s OFFSET %s
-        """
-        count_sql = f"""
-            SELECT COUNT(*) AS n FROM patrol_tasks pt
-            JOIN patrol_locations pl ON pt.location_id = pl.id
-            JOIN users u ON pt.security_user_id = u.id
-            WHERE pt.society_id = %s {where}
-        """
-        params.extend([page_size, offset])
-        return (sql, tuple(params)), (count_sql, tuple(params[:-2]))
+    # ── PATROL SCANS / TASKS ──────────────────────────────────────────────
+    if entity in ("patrol_scans", "patrol_tasks"):
+        return _patrol.list_queries(entity, sid, filters, s, page_size, offset)[0]
 
     # ── GATE LOGS ───────────────────────────────────────────────────────
     if entity == "gate_logs":
@@ -2727,7 +2642,7 @@ def load_list(
         if entity == "patrol_locations":
             if s:
                 rows = db._execute(
-                    "SELECT * FROM patrol_locations WHERE society_id=%s AND location_name ILIKE %s ORDER BY location_name LIMIT %s OFFSET %s",
+                    "SELECT * FROM patrol_locations WHERE society_id=%s AND location_name ILIKE %s ORDER BY active DESC, location_name LIMIT %s OFFSET %s",
                     (sid, f"%{s}%", page_size, offset), fetch_all=True,
                 ) or []
                 cnt = db._execute(
@@ -2736,7 +2651,7 @@ def load_list(
                 )
             else:
                 rows = db._execute(
-                    "SELECT * FROM patrol_locations WHERE society_id=%s ORDER BY location_name LIMIT %s OFFSET %s",
+                    "SELECT * FROM patrol_locations WHERE society_id=%s ORDER BY active DESC, location_name LIMIT %s OFFSET %s",
                     (sid, page_size, offset), fetch_all=True,
                 ) or []
                 cnt = db._execute(
@@ -2745,92 +2660,11 @@ def load_list(
                 )
             return rows, int((cnt or {}).get("n", len(rows)))
 
-        # ── PATROL SCANS ──────────────────────────────────────────────────────
-        if entity == "patrol_scans":
-            sec_uid = filters.get("security_user_id") or filters.get("user_id")
-            date_from = filters.get("date_from")
-            date_to   = filters.get("date_to")
-            status    = filters.get("status")
-
-            where, params = "", [sid]
-            if sec_uid:
-                where += " AND ps.security_user_id = %s"
-                params.append(sec_uid)
-            if date_from:
-                where += " AND ps.scanned_at >= %s"
-                params.append(date_from)
-            if date_to:
-                where += " AND ps.scanned_at <= %s"
-                params.append(date_to)
-            if s:
-                where += " AND pl.location_name ILIKE %s"
-                params.append(f"%{s}%")
-
-            rows = db._execute(
-                f"""SELECT ps.id, ps.scanned_at, pl.location_name, u.name AS guard_name,
-                          u.id AS guard_code, ps.notes
-                     FROM patrol_scans ps
-                     JOIN patrol_locations pl ON ps.location_id = pl.id
-                     JOIN users u ON ps.security_user_id = u.id
-                     WHERE ps.society_id = %s {where}
-                     ORDER BY ps.scanned_at DESC LIMIT %s OFFSET %s""",
-                tuple(params + [page_size, offset]), fetch_all=True,
-            ) or []
-            cnt = db._execute(
-                f"""SELECT COUNT(*) AS n FROM patrol_scans ps
-                   JOIN patrol_locations pl ON ps.location_id = pl.id
-                   JOIN users u ON ps.security_user_id = u.id
-                   WHERE ps.society_id = %s {where}""",
-                tuple(params), fetch_one=True,
-            )
-            return rows, int((cnt or {}).get("n", len(rows)))
-
-        # ── PATROL TASKS ──────────────────────────────────────────────────────
-        if entity == "patrol_tasks":
-            sec_uid = filters.get("security_user_id") or filters.get("user_id")
-            date_from = filters.get("date_from")
-            date_to   = filters.get("date_to")
-            status    = filters.get("status")
-
-            where, params = "", [sid]
-            if sec_uid:
-                where += " AND pt.security_user_id = %s"
-                params.append(sec_uid)
-            if date_from:
-                where += " AND pt.assigned_at >= %s"
-                params.append(date_from)
-            if date_to:
-                where += " AND pt.assigned_at <= %s"
-                params.append(date_to)
-            if status:
-                where += " AND pt.status = %s"
-                params.append(status)
-            if s:
-                where += " AND pl.location_name ILIKE %s"
-                params.append(f"%{s}%")
-
-            rows = db._execute(
-                f"""SELECT pt.id, pt.assigned_at, pt.expires_at, pt.status,
-                          pl.location_name, u.name AS guard_name, u.id AS guard_code,
-                          ps.scanned_at AS completed_at
-                     FROM patrol_tasks pt
-                     JOIN patrol_locations pl ON pt.location_id = pl.id
-                     JOIN users u ON pt.security_user_id = u.id
-                     LEFT JOIN patrol_scans ps
-                       ON ps.security_user_id = pt.security_user_id
-                       AND ps.location_id = pt.location_id
-                       AND ps.scanned_at BETWEEN pt.assigned_at AND pt.expires_at
-                     WHERE pt.society_id = %s {where}
-                     ORDER BY pt.assigned_at DESC LIMIT %s OFFSET %s""",
-                tuple(params + [page_size, offset]), fetch_all=True,
-            ) or []
-            cnt = db._execute(
-                f"""SELECT COUNT(*) AS n FROM patrol_tasks pt
-                   JOIN patrol_locations pl ON pt.location_id = pl.id
-                   JOIN users u ON pt.security_user_id = u.id
-                   WHERE pt.society_id = %s {where}""",
-                tuple(params), fetch_one=True,
-            )
+        # ── PATROL SCANS / TASKS ──────────────────────────────────────────────
+        if entity in ("patrol_scans", "patrol_tasks"):
+            query, count = _patrol.list_queries(entity, sid, filters, s, page_size, offset)
+            rows = db._execute(*query, fetch_all=True) or []
+            cnt = db._execute(*count, fetch_one=True)
             return rows, int((cnt or {}).get("n", len(rows)))
 
         # ── APARTMENT USERS ───────────────────────────────────────────────────
@@ -3254,6 +3088,15 @@ def load_profile(entity_singular: str, pk, society_id=None, user_id=None) -> dic
                 (pk, society_id), fetch_one=True,
             )
             return dict(r) if r else None
+
+        # ── PATROL SCAN / TASK ─────────────────────────────────────────
+        if entity_singular in ("patrol_scan", "patrol_task"):
+            from app.security.audit_context import (
+                get_current_user_id,
+                get_current_user_role,
+            )
+            own = (get_current_user_id() or -1) if get_current_user_role() == "security" else None
+            return _patrol.get_record(entity_singular, pk, society_id, own_user_id=own)
 
         # ── CHANNEL ────────────────────────────────────────────────────
         # pk = alert_channels.id. Companion to the "channels" load_list

@@ -872,6 +872,7 @@ def validate_patrol_qr(location_id: int, society_id: int, security_user_id: int 
                 WHERE id = (
                     SELECT id FROM patrol_tasks 
                     WHERE security_user_id = %s AND location_id = %s AND society_id = %s AND status = 'PENDING'
+                          AND expires_at >= NOW()  -- a late scan is logged, but the task stays missed
                     ORDER BY assigned_at DESC LIMIT 1
                 )
             """, (security_user_id, location_id, society_id))

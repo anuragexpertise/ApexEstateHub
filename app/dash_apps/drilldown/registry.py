@@ -248,22 +248,23 @@ DRILLDOWN_MAP: dict = {
         "filter": {"assigned_status": "resolved"},
     },
     "kpi_patrol_locations": {
-        "target": "list_patrol_locations", "label": "Patrol Locations",
+        "target": "list_patrol_locations", "label": "Active Patrol Locations",
     },
     "kpi_patrol_scans_today": {
         "target": "list_patrol_scans", "label": "Patrol Scans Today",
+        "filter": {"today": True},
     },
     "kpi_patrol_tasks_completed": {
         "target": "list_patrol_tasks", "label": "Patrol Tasks Completed",
-        "filter": {"status": "COMPLETED"},
+        "filter": {"status": "COMPLETED", "today": True},
     },
     "kpi_patrol_tasks_missed": {
         "target": "list_patrol_tasks", "label": "Patrol Tasks Missed",
-        "filter": {"status": "MISSED"},
+        "filter": {"status": "MISSED", "today": True},
     },
     "kpi_patrol_tasks_pending": {
         "target": "list_patrol_tasks", "label": "Patrol Tasks Pending",
-        "filter": {"status": "PENDING"},
+        "filter": {"status": "PENDING", "today": True},
     },
     "kpi_gate_logs": {"target": "list_gate_logs", "label": "Gate Logs Today"},
     "kpi_presumed_visitor": {

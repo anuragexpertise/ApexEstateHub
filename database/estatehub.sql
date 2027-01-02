@@ -7699,19 +7699,26 @@ BEGIN
 
     FOR rec IN
         SELECT sr.id AS roster_id, sr.security_id, sr.roster_date, ss.salary_per_shift, ss.ptl_penalty, sr.attendance_status,
-               EXTRACT(EPOCH FROM (ga.time_out - ga.time_in)) / 3600.0 AS duration_hours,
-               ga.time_in, ga.time_out, u2.id AS user_id
+               ga.duration_hours
         FROM security_roster sr
         JOIN security_staff ss ON ss.id = sr.security_id
-        JOIN users u2 ON u2.linked_id = sr.security_id AND u2.role = 'security'
-        LEFT JOIN gate_access ga
-             ON ga.entity_id = u2.id
-            AND ga.role = 'SEC'
-            AND ga.time_in::DATE = sr.roster_date
-            AND ga.time_out IS NOT NULL
+        -- One row per roster day however many times the guard clocked in and out. For a guard,
+        -- gate_access.entity_id is security_staff.id (not users.id).
+        CROSS JOIN LATERAL (
+            SELECT SUM(EXTRACT(EPOCH FROM (g.time_out - g.time_in))) / 3600.0 AS duration_hours
+              FROM gate_access g
+             WHERE g.society_id = sr.society_id AND g.entity_id = sr.security_id AND g.role = 'SEC'
+               AND g.time_in::DATE = sr.roster_date AND g.time_out IS NOT NULL
+        ) ga
         WHERE sr.society_id = p_society_id
           AND sr.roster_date <= CURRENT_DATE
-          AND (ga.id IS NOT NULL OR sr.attendance_status = 'leave_paid')
+          AND (ga.duration_hours IS NOT NULL OR sr.attendance_status = 'leave_paid')
+          AND EXISTS (SELECT 1 FROM users u WHERE u.role = 'security' AND u.linked_id = sr.security_id
+                                              AND u.society_id = sr.society_id)
+          -- Today's pay waits while the guard is still clocked in, or it would be fixed on part of the day.
+          AND NOT (sr.roster_date = CURRENT_DATE AND EXISTS (
+                SELECT 1 FROM gate_access o WHERE o.society_id = sr.society_id AND o.entity_id = sr.security_id
+                   AND o.role = 'SEC' AND o.time_in::DATE = sr.roster_date AND o.time_out IS NULL))
           AND NOT EXISTS (SELECT 1 FROM payables p WHERE p.roster_id = sr.id)
     LOOP
         v_desc := 'Salary ' || TO_CHAR(rec.roster_date, 'DD-Mon-YYYY');
@@ -7739,16 +7746,19 @@ BEGIN
             v_final_amount := COALESCE(rec.salary_per_shift, 0) * v_fraction;
 
             IF rec.attendance_status != 'leave_paid' AND v_fraction > 0 THEN
-                SELECT COALESCE(SUM(FLOOR((rec.duration_hours * 60.0) / NULLIF(pl.scan_interval, 120))), 0)
+                SELECT COALESCE(SUM(FLOOR((rec.duration_hours * 60.0) / COALESCE(NULLIF(pl.scan_interval, 0), 120))), 0)
                 INTO v_expected_scans
                 FROM patrol_locations pl
                 WHERE pl.society_id = p_society_id AND pl.active = TRUE;
 
                 SELECT COUNT(*) INTO v_actual_scans
-                FROM patrol_scans
-                WHERE security_user_id = rec.user_id
-                  AND scanned_at >= rec.time_in
-                  AND scanned_at <= rec.time_out;
+                FROM patrol_scans ps
+                JOIN users u ON u.id = ps.security_user_id AND u.role = 'security' AND u.linked_id = rec.security_id
+                WHERE ps.society_id = p_society_id
+                  AND EXISTS (SELECT 1 FROM gate_access g
+                               WHERE g.society_id = p_society_id AND g.entity_id = rec.security_id AND g.role = 'SEC'
+                                 AND g.time_in::DATE = rec.roster_date
+                                 AND ps.scanned_at BETWEEN g.time_in AND g.time_out);
 
                 IF v_actual_scans < v_expected_scans THEN
                     v_missed_scans := v_expected_scans - v_actual_scans;

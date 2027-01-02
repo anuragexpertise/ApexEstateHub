@@ -7606,6 +7606,9 @@ def _apply_portal_filters(filters: dict, auth: dict) -> dict:
     f.pop("triage", None)
     f.pop("spv_assignee_id", None)   # set below from the session, never taken from the browser
     f.pop("stf_assignee_id", None)
+    # A guard's patrol lists match their own KPI cards: never another guard's rows.
+    if role == "security":
+        f["security_user_id"] = get_current_user_id() or -1
     # Owner, vendor and security only ever see their own concerns, on Total Concerns too.
     if role in ("apartment", "vendor", "security"):
         f.pop("society_wide", None)

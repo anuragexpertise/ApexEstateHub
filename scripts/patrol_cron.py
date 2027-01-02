@@ -6,17 +6,21 @@ to on-duty security guards and send push notifications.
 Also checks for expired tasks and generates missed alerts.
 """
 
+import logging
 import sys
 import os
 import secrets
-from datetime import datetime, timedelta
 
 # Ensure app path is in sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from database.db_manager import db
+from app.services.patrol import TASK_MINUTES
 from app.services.push_service import send_push_notification
 from app.utils import now_ist
+
+
+log = logging.getLogger(__name__)
 
 
 def _ist_naive_now():
@@ -42,31 +46,36 @@ def init_db():
     """)
 
 def check_missed_tasks():
-    """Mark expired pending tasks as MISSED and alert admins."""
+    """Mark expired pending tasks as MISSED and alert admins.
+
+    One statement, so a task completed meanwhile is never overwritten and an overlapping run cannot alert twice."""
     expired_tasks = db._execute("""
-        SELECT pt.id, pt.society_id, pt.security_user_id, u.name AS guard_name, pl.location_name
-        FROM patrol_tasks pt
-        JOIN users u ON pt.security_user_id = u.id
-        JOIN patrol_locations pl ON pt.location_id = pl.id
-        WHERE pt.status = 'PENDING' AND pt.expires_at < NOW()
+        WITH missed AS (
+            UPDATE patrol_tasks SET status = 'MISSED'
+             WHERE status = 'PENDING' AND expires_at < NOW()
+         RETURNING society_id, security_user_id, location_id
+        )
+        SELECT m.society_id, u.name AS guard_name, pl.location_name
+          FROM missed m
+          LEFT JOIN users u ON u.id = m.security_user_id
+          LEFT JOIN patrol_locations pl ON pl.id = m.location_id
     """, fetch_all=True) or []
 
     for task in expired_tasks:
-        db._execute("UPDATE patrol_tasks SET status = 'MISSED' WHERE id = %s", (task["id"],))
-        
-        # Optionally send an alert to Admin (role='admin' or 'master')
-        # For simplicity, we just generate a missed event or notification
         admin_users = db._execute(
             "SELECT id FROM users WHERE society_id = %s AND role IN ('admin', 'master')",
             (task["society_id"],), fetch_all=True
         ) or []
-        
+
         for admin in admin_users:
-            send_push_notification(
-                user_id=admin["id"],
-                title="Missed Patrol Alert",
-                body=f"Guard {task['guard_name']} missed patrol at {task['location_name']}."
-            )
+            try:
+                send_push_notification(
+                    user_id=admin["id"],
+                    title="Missed Patrol Alert",
+                    body=f"Guard {task['guard_name']} missed patrol at {task['location_name']}."
+                )
+            except Exception:  # the task is already MISSED; one failed alert must not stop the rest
+                log.exception("missed-patrol alert to user %s failed", admin["id"])
 
 def assign_random_patrols():
     """Assign a random active patrol location to each on-duty guard."""
@@ -110,17 +119,16 @@ def assign_random_patrols():
         # Prefer overdue locations, fallback to any active location
         pool = overdue_locations if overdue_locations else locations
         loc = secrets.choice(pool)
-        expires_at = _ist_naive_now() + timedelta(minutes=15)
         
         db._execute("""
             INSERT INTO patrol_tasks (society_id, security_user_id, location_id, assigned_at, expires_at, status)
-            VALUES (%s, %s, %s, NOW(), %s, 'PENDING')
-        """, (society_id, user_id, loc["id"], expires_at))
+            VALUES (%s, %s, %s, NOW(), NOW() + make_interval(mins => %s), 'PENDING')
+        """, (society_id, user_id, loc["id"], TASK_MINUTES))
 
         send_push_notification(
             user_id=user_id,
             title="New Patrol Assignment",
-            body=f"Please scan {loc['location_name']} within the next 15 minutes."
+            body=f"Please scan {loc['location_name']} within the next {TASK_MINUTES} minutes."
         )
 
 if __name__ == "__main__":

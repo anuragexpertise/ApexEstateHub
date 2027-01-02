@@ -339,6 +339,23 @@ def curated_meta() -> dict:
             "profile_actions": [],          # read-only: written by their own workflows
             "form_fields": {"new": [], "edit": []},
         }
+    # Patrol scans and tasks are written by scanning and by the patrol job, so they are read-only here.
+    for plural, (title, icon, columns) in {
+        "patrol_scans": ("Patrol Scan", "fa-qrcode", [
+            ("Scanned At", "scanned_at"), ("Location", "location_name"), ("Guard", "guard_name"),
+            ("Guard Code", "guard_code"), ("Notes", "notes")]),
+        "patrol_tasks": ("Patrol Task", "fa-list-check", [
+            ("Assigned At", "assigned_at"), ("Due By", "expires_at"), ("Status", "status"),
+            ("Location", "location_name"), ("Guard", "guard_name"), ("Guard Code", "guard_code"),
+            ("Completed At", "completed_at")]),
+    }.items():
+        meta[plural] = {
+            "list_title": f"{title}s", "list_icon": icon,
+            "list_columns": [_col(label, field) for label, field in columns],
+            "profile_title": title, "profile_icon": icon, "profile_color": "#1d74d8",
+            "profile_fields": [_pf(label, field, "fa-circle-dot") for label, field in columns],
+            "profile_actions": [], "form_fields": {"new": [], "edit": []},
+        }
     meta["todo_tasks"] = {
         "list_title": "To Do Tasks", "list_icon": "fa-list-check",
         "list_columns": [_col("Priority", "priority_label"), _col("Task", "title"),
