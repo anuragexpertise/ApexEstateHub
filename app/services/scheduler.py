@@ -24,6 +24,18 @@ def _is_missing_schema(exc: BaseException) -> bool:
     schema has not been installed, which is an install problem to report once, not a traceback every sweep."""
     return getattr(exc, "pgcode", None) in ("42P01", "42883") or type(exc).__name__ in ("UndefinedTable", "UndefinedFunction")
 
+def _is_db_unavailable(exc: BaseException) -> bool:
+    """No connection could be had. The job runs again on its next cycle, so one warning line is enough."""
+    return type(exc).__name__ in ("DatabaseUnavailable", "OperationalError")
+
+
+def _log_job_failure(message: str, exc: BaseException) -> None:
+    if _is_db_unavailable(exc):
+        logger.warning("%s: database unavailable, will retry (%s)", message, str(exc).strip())
+    else:
+        logger.error(message, exc_info=exc)
+
+
 def _get_next_poll_event_time():
     query = '''
     SELECT MIN(event_time) AS next_run FROM (
@@ -129,8 +141,8 @@ def _run_poll_expiry():
                         "poll expiry notification failed (poll_id=%s, society_id=%s)",
                         poll.get("id"), society_id,
                     )
-    except Exception:
-        logger.exception("poll expiry job failed")
+    except Exception as exc:  # noqa: BLE001
+        _log_job_failure("poll expiry job failed", exc)
 
     try:
         societies = db._execute("SELECT id FROM societies", fetch_all=True) or []
@@ -159,8 +171,8 @@ def _run_poll_expiry():
                             f"Poll '{soon['title']}' ends at {soon['ends_at']}",
                             url="/dashboard/polls", society_id=society_id,
                         )
-    except Exception:
-        logger.exception("poll reminder job failed")
+    except Exception as exc:  # noqa: BLE001
+        _log_job_failure("poll reminder job failed", exc)
 
 STALE_SWEEP_INTERVAL_SECONDS = 6 * 3600
 
@@ -173,16 +185,15 @@ def sweep_stale_reversals_job():
         try:
             mcs.flag_sod_conflicts()            # one person ran a vendor's whole enrol -> approve -> pay chain
         except Exception as exc:  # noqa: BLE001
-            if not _is_missing_schema(exc):
-                logger.exception("segregation-of-duties sweep failed")
-            else:
-                raise
+            if _is_missing_schema(exc) or _is_db_unavailable(exc):
+                raise                       # the second sweep would fail the same way
+            logger.exception("segregation-of-duties sweep failed")
         flagged = mcs.flag_stale_reversals()
     except Exception as exc:  # noqa: BLE001
         if _is_missing_schema(exc):
             logger.warning("stale reversal sweep skipped: database schema is not installed (run `python3 database/migrate.py`).")
         else:
-            logger.exception("stale reversal sweep failed")
+            _log_job_failure("stale reversal sweep failed", exc)
         return []
     by_society: dict = {}
     for r in flagged:

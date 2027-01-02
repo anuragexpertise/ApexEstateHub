@@ -14822,7 +14822,7 @@ BEGIN
      WHERE society_id = p_society_id AND acc_id = p_acc_id AND status = 'confirmed';
     check_name := 'chain_integrity';
     passed := TRUE;
-    details := FORMAT('OK: %d confirmed receipts verified', v_count);
+    details := FORMAT('OK: %s confirmed receipts verified', v_count);
     RETURN NEXT;
 
     -- 2. Double-entry reconciliation
@@ -14855,7 +14855,7 @@ BEGIN
     IF v_count > 0 THEN
         check_name := 'temporal_order';
         passed := FALSE;
-        details := FORMAT('FAIL: %d receipts confirmed out of chronological order', v_count);
+        details := FORMAT('FAIL: %s receipts confirmed out of chronological order', v_count);
     ELSE
         check_name := 'temporal_order';
         passed := TRUE;
@@ -15584,7 +15584,7 @@ BEGIN
      WHERE status = 'active'
        AND ends_at IS NOT NULL
        AND ends_at <= NOW()
-       AND (p_society_id IS NULL OR society_id = p_society_id)
+       AND (p_society_id IS NULL OR polls.society_id = p_society_id)
      RETURNING polls.id, polls.society_id, polls.title;
 END;
 $$;
@@ -20237,7 +20237,7 @@ BEGIN
         RETURN QUERY SELECT v_fee, v_paid, v_rec,
             CASE WHEN v_paid THEN 'paid' ELSE 'due' END;
     ELSE
-        RETURN QUERY SELECT v_fee, FALSE, NULL, 'no admission recorded for this flat';
+        RETURN QUERY SELECT v_fee, FALSE, NULL::INT, 'no admission recorded for this flat'::TEXT;
     END IF;
 END
 $$;

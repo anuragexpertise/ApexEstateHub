@@ -60,6 +60,10 @@ def _to_pyformat(sql: str, params: dict | None) -> tuple[str, tuple | None]:
     return sql, params
 
 
+class DatabaseUnavailable(RuntimeError):
+    """No connection pool could be built (network down, server full, bad credentials)."""
+
+
 # ── Connection pool wrapper ───────────────────────────────────────────────────
 
 class DatabaseManager:
@@ -68,6 +72,8 @@ class DatabaseManager:
     def __init__(self):
         self._pool: pool.ThreadedConnectionPool | None = None
         self._last_error: str = ""
+        self._init_lock = threading.Lock()
+        self._failed_at: float | None = None
         self._init_pool()
 
     @staticmethod
@@ -156,6 +162,17 @@ class DatabaseManager:
 
         return dsn
 
+    def _ensure_pool(self):
+        """Build the pool once. Without the lock every scheduler and request thread that found no pool opened its own
+        `minconn` connections at the same moment, which alone can fill a small server."""
+        with self._init_lock:
+            if self._pool is not None:
+                return
+            # Threads that queued behind a failed attempt reuse its error instead of each dialling again.
+            if self._failed_at is not None and time.monotonic() - self._failed_at < 5:
+                return
+            self._init_pool()
+
     def _init_pool(self):
         dsn = ""
         try:
@@ -172,8 +189,8 @@ class DatabaseManager:
             if getattr(self, "_slots", None) is None:
                 self._slots = threading.BoundedSemaphore(_max)
                 self._slot_wait = float(os.getenv("DB_POOL_WAIT", "20"))
-            self._pool = pool.ThreadedConnectionPool(
-                minconn=_min,
+            build = lambda minconn: pool.ThreadedConnectionPool(
+                minconn=minconn,
                 maxconn=_max,
                 dsn=dsn,
                 cursor_factory=psycopg2.extras.RealDictCursor,
@@ -183,6 +200,14 @@ class DatabaseManager:
                 keepalives_interval=10,
                 keepalives_count=5,
             )
+            try:
+                self._pool = build(_min)
+            except psycopg2.OperationalError as exc:
+                if _min == 1 or "connection slots" not in str(exc):
+                    raise
+                log.warning("Server is nearly full; starting the pool with 1 connection instead of %d", _min)
+                self._pool = build(1)
+            self._failed_at = None
             self._last_error = ""
             log.info("✅ DB pool initialised (%s)", self._safe_target(dsn))
         except Exception as exc:
@@ -193,6 +218,7 @@ class DatabaseManager:
             print(f"❌ DB pool init failed for {target}: {self._last_error}")
             log.error("❌ DB pool init failed for %s: %s", target, self._last_error)
             self._pool = None
+            self._failed_at = time.monotonic()
 
     # ── Connection context manager ────────────────────────────────────────────
 
@@ -239,10 +265,10 @@ class DatabaseManager:
     @contextmanager
     def _conn(self):
         if self._pool is None:
-            self._init_pool()
+            self._ensure_pool()
         p = self._pool                      # the pool this connection comes from; putconn must go back to the same one
         if p is None:
-            raise RuntimeError(
+            raise DatabaseUnavailable(
                 "Database connection pool unavailable"
                 + (f" ({self._last_error})" if self._last_error else "")
             )
