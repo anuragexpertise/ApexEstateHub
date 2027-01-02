@@ -74,3 +74,52 @@ def test_cards_match_what_each_viewer_can_list():
     finally:
         conn.rollback()
         conn.close()
+
+
+@pytest.mark.parametrize("voted", [True, False])
+def test_a_poll_with_votes_is_not_deleted(monkeypatch, voted):
+    ran = []
+
+    def execute(sql, params=None, **kw):
+        ran.append(sql)
+        return {"v": 1} if voted and sql.startswith("SELECT") else None
+
+    monkeypatch.setattr(loaders.db, "_execute", execute)
+    ok, message = loaders.delete_entity("polls", 5, 1)
+    assert ok is not voted and any(sql.startswith("DELETE") for sql in ran) is not voted
+    assert ("votes" in message) is voted
+
+
+@pytest.mark.skipif(not live_db_enabled(), reason=LIVE_DB_REASON)
+def test_database_keeps_voted_polls_but_lets_a_society_be_removed():
+    import psycopg2
+    import psycopg2.extras
+
+    from database.db_config import connection_params
+
+    conn = psycopg2.connect(**connection_params(), cursor_factory=psycopg2.extras.RealDictCursor)
+    try:
+        cur = conn.cursor()
+
+        def one(sql, *params):
+            cur.execute(sql, params)
+            return cur.fetchone()
+
+        sid = one("INSERT INTO societies(name) VALUES ('Poll Guard Test') RETURNING id")["id"]
+        add = ("INSERT INTO polls(society_id,title,choice_count,choice_1,choice_2) "
+               "VALUES (%s,'P',2,'Yes','No') RETURNING id")
+        unvoted, voted = one(add, sid)["id"], one(add, sid)["id"]
+        cur.execute("INSERT INTO poll_ballots(poll_id,choice) VALUES (%s,1)", (voted,))
+
+        cur.execute("DELETE FROM polls WHERE id=%s", (unvoted,))
+        assert cur.rowcount == 1
+        cur.execute("SAVEPOINT s")
+        with pytest.raises(psycopg2.Error, match="cannot be deleted"):
+            cur.execute("DELETE FROM polls WHERE id=%s", (voted,))
+        cur.execute("ROLLBACK TO SAVEPOINT s")
+
+        cur.execute("DELETE FROM societies WHERE id=%s", (sid,))
+        assert one("SELECT COUNT(*) AS n FROM polls WHERE id=%s", voted)["n"] == 0
+    finally:
+        conn.rollback()
+        conn.close()

@@ -3280,6 +3280,15 @@ def delete_entity(entity_plural: str, pk, society_id=None, reason: str | None = 
             return True, "Event deleted"
 
         if entity_plural == "polls":
+            # Votes are a society record. trg_polls_keep_voted enforces this too; here it gets a readable refusal.
+            voted = db._execute(
+                "SELECT 1 AS v FROM polls p WHERE p.id=%s AND p.society_id=%s AND ("
+                "EXISTS (SELECT 1 FROM poll_participation x WHERE x.poll_id=p.id) OR "
+                "EXISTS (SELECT 1 FROM poll_ballots b WHERE b.poll_id=p.id))",
+                (pk, society_id), fetch_one=True,
+            )
+            if voted:
+                return False, "This poll has votes and is kept as a society record. It cannot be deleted."
             db._execute("DELETE FROM polls WHERE id=%s AND society_id=%s", (pk, society_id))
             return True, "Poll deleted"
 
